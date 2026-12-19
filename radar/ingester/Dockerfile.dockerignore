@@ -1,0 +1,6 @@
+# Build context is the repo root; send only what the ingester image needs.
+*
+!lib/radar/palette.json
+!radar/ingester/requirements.txt
+!radar/ingester/radar_core.py
+!radar/ingester/ingest.py

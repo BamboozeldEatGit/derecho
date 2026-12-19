@@ -28,7 +28,7 @@ NOAA MRMS S3 (public)  →  radar ingester (Python, Docker, localhost:8077)
 
 - **Source:** NOAA MRMS, public S3 bucket `noaa-mrms-pds` (anonymous HTTPS).
 - **Product:** `CONUS/MergedReflectivityQCComposite_00.50/YYYYMMDD/MRMS_MergedReflectivityQCComposite_00.50_YYYYMMDD-HHMMSS.grib2.gz`
-- **Loop:** lists the newest key, downloads, gunzips, decodes GRIB2 (eccodes/cfgrib), reads the valid time from the GRIB itself (not the clock).
+- **Loop:** lists the last 30 min of keys in today's UTC folder (the bucket holds years, so it lists with `start-after`), keeps the newest 12, downloads, gunzips, decodes GRIB2 (eccodes/cfgrib), reads the valid time from the GRIB itself (not the clock).
 - **Output per frame:** a PNG texture of dBZ quantized to 8 bits (0.5 dB steps, one reserved value for no-data) plus `meta.json`.
 - **Rolling window:** newest 12 frames. Frames older than 30 minutes are deleted. No invention, interpolation, extrapolation or smoothing.
 - **HTTP endpoint** (localhost only): `GET /radar/latest.json` (frame list + newest age in seconds) and `GET /radar/frames/<key>.png` (frame files).
@@ -37,9 +37,9 @@ NOAA MRMS S3 (public)  →  radar ingester (Python, Docker, localhost:8077)
 ### Run the ingester
 
 ```bash
-cd radar/ingester
-docker build -t derecho-radar-ingester .
-docker run -p 8077:8077 -e RADAR_PORT=8077 derecho-radar-ingester
+# from the repo root, so the shared lib/radar/palette.json is copied in
+docker build -f radar/ingester/Dockerfile -t derecho-radar-ingester .
+docker run --rm -p 127.0.0.1:8077:8077 derecho-radar-ingester
 ```
 
 Or via npm:
@@ -66,18 +66,19 @@ Single shared config file used by the renderer, the snapshot legend, and tests.
 | extreme | #C48CFF | 60–65 |
 | hail | #F4EFFF | 65+ |
 
-Below 5 dBZ is transparent. Breakpoints are editable in `lib/radar/palette.ts` and shared across renderer, snapshot and tests.
+Below 5 dBZ is transparent. Colours and breakpoints live in one file, `lib/radar/palette.json`, read by `lib/radar/palette.ts`, the ingester (`radar/ingester/radar_core.py`, copied into the image by the Dockerfile) and `scripts/test-radar.mjs`.
 
 ## Renderer (registered overlay)
 
 - **Overlay id:** `radar`, priority `0` (lowest — bug, lower thirds and alerts sit on top).
 - **Component:** `user/overlays/radar/RadarOverlay.tsx`.
-- **Map:** dark style built from radar tokens — background `#080E0C`, state lines `#1D2522`, county lines fainter, labels `#9EA7A4`. Public-domain boundaries only (US Census cartographic boundary files, Natural Earth populated places). No third-party tile service, no API keys.
+- **Map:** dark style built from radar tokens — background `#080E0C`, state lines `#1D2522`, county lines fainter, labels `#9EA7A4`. Public-domain boundaries only: US Census cartographic boundary state and county lines via the `us-atlas` package (counties drawn on regional and metro views). No third-party tile service, no API keys.
 - **Radar layer:** WebGL/canvas layer sampling the dBZ texture through the palette lookup (no colour blending between steps).
 - **Warning polygons:** from `api.weather.gov/alerts/active` (with `User-Agent` header), outlined in alert-tier colour, most severe on top. Toggle with the `warnings` prop.
 - **Loop:** 12 frames × 0.4 s each, hold the last frame 1.5 s, linear, no easing, no flashing.
 - **Updated label:** always shows `Updated <local time> <zone>` using the newest frame's valid time and the time zone of the view's centre.
-  - Newest frame over 10 min old → "Radar delayed" label.
+  - Exactly `Updated <h:mm AM/PM> <zone>` (e.g. `Updated 4:18 PM CST`), from `lib/radar/label.mjs`.
+  - Newest frame over 10 min old → a "Delayed" chip beside the label.
   - Over 30 min old → radar layer hidden (map stays).
   - Never shows an old frame as current.
 - **Props** (types the registry supports):
@@ -93,14 +94,14 @@ Fixed bounds only — no free-form coordinates. Metro presets: `okc`, `dfw`, `au
 
 ## The AI can see the radar
 
-**Snapshot flow:** every 30 s, and right after each view change or new frame, the radar overlay captures its canvas and posts a JPEG/PNG plus metadata to the hub. Metadata: `{ view, bounds, product, newestValidTimeUtc, ageSeconds, stale, warningsShown, frameCount, capturedAt }`. The hub keeps only the latest snapshot in memory.
+**Snapshot flow:** every 30 s, and right after each view change or new frame, the radar overlay captures its canvas and posts a PNG plus metadata to the server-side route `POST /api/radar/snapshot`, which adds `AGENT_API_KEY` and `args.view` and forwards `radar.snapshot` to the hub (the browser never holds the key). Metadata: `{ view, bounds, product, newestValidTimeUtc, ageSeconds, stale, warningsShown, frameCount, capturedAt }`. The hub keeps only the latest snapshot in memory.
 
 **Agent Mode commands** (agent key, read-only, not admin):
 
 | Command | Returns | Status codes |
 |---------|---------|--------------|
 | `radar.status` | metadata only | 200 on success; 503 if no snapshot or over 2 min old; 401 without key; 403 if Agent Mode off |
-| `radar.snapshot` | metadata + image URL | 200 on success; 503 if no snapshot or over 2 min old; 401 without key; 403 if Agent Mode off |
+| `radar.snapshot` | write: stores `{ view, meta, image }` from the overlay route | 200 on success; 400 without view/meta; 401 without key; 403 if Agent Mode off |
 
 The snapshot image URL is served by the hub at `GET /agent/radar/snapshot/:view` with the same auth.
 
@@ -108,7 +109,7 @@ The snapshot image URL is served by the hub at `GET /agent/radar/snapshot/:view`
 
 | Agent | Tool | What it does |
 |-------|------|--------------|
-| cheif-meteorologist | `view_radar` | Calls `radar.snapshot`, returns the image as a file part (Super VL has vision) plus metadata as text |
+| cheif-meteorologist | `view_radar` | Calls `radar.status`, fetches the PNG from `/agent/radar/snapshot/:view`, returns it inline as an image file part plus metadata as text |
 | gale-meteorologist | `view_radar` | Same as above |
 | cheif-presenter | `radar_status` | Calls `radar.status`, returns metadata as text (Lightning is text-only) |
 | gale-presenter | `radar_status` | Same as above |

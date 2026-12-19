@@ -1,6 +1,6 @@
 import { defineTool, toolOutput, toolOutputPart } from "eve/tools";
 import { z } from "zod";
-import { radarSnapshot, snapshotImageUrl, isHubConfigured } from "@/lib/radar/hub-client";
+import { radarSnapshot, fetchSnapshotPng, isHubConfigured } from "@/lib/radar/hub-client";
 
 export default defineTool({
   description:
@@ -19,50 +19,30 @@ export default defineTool({
         "Radar hub is not configured (AGENT_API_KEY not set). Cannot fetch radar snapshot.",
       );
     }
-    const result = await radarSnapshot(view);
-    if (!result.ok) {
+    let result;
+    try {
+      result = await radarSnapshot(view);
+    } catch {
       return toolOutput.errorText(
         `Radar snapshot unavailable for view "${view}": no snapshot yet or it is over 2 minutes old.`,
       );
     }
-    const { meta, imageUrl } = result;
+    const { meta } = result;
+    const summary = `Radar snapshot — view: ${meta.view}, product: ${meta.product}, newest valid: ${meta.newestValidTimeUtc ?? "—"}, age: ${meta.ageSeconds != null ? Math.round(meta.ageSeconds / 60) : "—"} min, stale: ${meta.stale}, hidden: ${meta.hidden}, warnings: ${meta.warningsShown}, frames: ${meta.frameCount}.`;
 
-    // Fetch the snapshot PNG from the hub with the agent key and return the
-    // bytes as an inline image part. The model cannot fetch a localhost URL itself.
-    let imageBase64: string | null = null;
+    // Return the PNG bytes inline; the model can't fetch a localhost URL itself.
+    let png: Uint8Array;
     try {
-      const imgRes = await fetch(imageUrl, {
-        headers: {
-          Authorization: `Bearer ${process.env.AGENT_API_KEY}`,
-        },
-      });
-      if (imgRes.ok) {
-        const buffer = await imgRes.arrayBuffer();
-        const bytes = new Uint8Array(buffer);
-        let binary = "";
-        for (let i = 0; i < bytes.length; i++) {
-          binary += String.fromCharCode(bytes[i]);
-        }
-        imageBase64 = btoa(binary);
-      }
+      png = await fetchSnapshotPng(view);
     } catch {
-      // Ignore image fetch errors; still return metadata.
+      return toolOutput.content([
+        toolOutputPart.text(summary),
+        toolOutputPart.text("The radar image could not be loaded from the hub, so only the metadata is available."),
+      ]);
     }
-
-    const parts = [
-      toolOutputPart.text(
-        `Radar snapshot — view: ${meta.view}, product: ${meta.product}, newest valid: ${meta.newestValidTimeUtc ?? "—"}, age: ${meta.ageSeconds != null ? Math.round(meta.ageSeconds / 60) : "—"} min, stale: ${meta.stale}, hidden: ${meta.hidden}, warnings: ${meta.warningsShown}, frames: ${meta.frameCount}.`,
-      ),
-    ];
-    if (imageBase64) {
-      parts.push(toolOutputPart.file(imageBase64, { mediaType: "image/png" }));
-    } else {
-      parts.push(
-        toolOutputPart.text(
-          `Image URL (fetch with agent key): ${imageUrl}`,
-        ),
-      );
-    }
-    return toolOutput.content(parts);
+    return toolOutput.content([
+      toolOutputPart.text(summary),
+      toolOutputPart.file(Buffer.from(png).toString("base64"), { mediaType: "image/png" }),
+    ]);
   },
 });

@@ -71,17 +71,25 @@ export async function radarStatus(view: string): Promise<RadarStatusResult> {
   });
 }
 
-/** Call radar.snapshot on the hub. Returns metadata plus image URL. */
+/**
+ * Read the latest radar snapshot for a view: metadata from radar.status plus
+ * the hub URL of its PNG (GET /agent/radar/snapshot/:view, agent key required).
+ * Read-only: radar.snapshot is the overlay's write command and is never sent here.
+ */
 export async function radarSnapshot(view: string): Promise<RadarSnapshotResult> {
-  if (process.env.NODE_ENV !== "test" && !AGENT_API_KEY) {
-    throw new Error("AGENT_API_KEY is not set");
-  }
-  // eslint-disable-next-line no-console
-  console.debug("[radar hub client] radar.snapshot view=", view, "key=", redactKey(AGENT_API_KEY));
-  return hubJson<RadarSnapshotResult>(`/agent/command`, {
-    command: "radar.snapshot",
-    args: { view },
+  const status = await radarStatus(view);
+  return { ...status, imageUrl: snapshotImageUrl(view) };
+}
+
+/** Fetch the snapshot PNG bytes from the hub with the agent key. */
+export async function fetchSnapshotPng(view: string): Promise<Uint8Array> {
+  const res = await fetch(snapshotImageUrl(view), {
+    headers: { Authorization: `Bearer ${AGENT_API_KEY}` },
   });
+  if (!res.ok) throw new Error(`hub ${res.status}`);
+  const type = res.headers.get("content-type") || "";
+  if (!type.startsWith("image/png")) throw new Error(`hub returned ${type || "no content type"}`);
+  return new Uint8Array(await res.arrayBuffer());
 }
 
 /** Base URL for snapshot images served by the hub. */
