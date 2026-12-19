@@ -1,6 +1,5 @@
 # Derecho radar ingester dependencies
 cfgrib==0.9.10.1
-ec codes==0.9.10.1
 numpy==1.26.4
 Pillow==10.2.0
 requests==2.31.0

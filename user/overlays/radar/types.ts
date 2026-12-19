@@ -54,6 +54,9 @@ export interface RadarFrameInfo {
   ageSeconds: number;
   textureUrl: string; // /radar/frames/<key>.png
   metaUrl: string; // /radar/frames/<key>.meta.json
+  width: number;
+  height: number;
+  bounds: [number, number, number, number]; // [west, south, east, north] from the frame meta
 }
 
 // Snapshot metadata posted to the hub.

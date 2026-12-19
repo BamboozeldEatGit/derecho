@@ -10,7 +10,7 @@
     "lint": "eslint",
     "test:agent": "node scripts/test-agent-mode.mjs",
     "test:radar": "node scripts/test-radar.mjs",
-    "radar:ingest": "cd radar/ingester && docker build -t derecho-radar-ingester . && docker run -p 8077:8077 -e RADAR_PORT=8077 derecho-radar-ingester",
+    "radar:ingest": "cd radar/ingester && docker build -t derecho-radar-ingester . && docker run -p 127.0.0.1:8077:8077 -e RADAR_PORT=8077 derecho-radar-ingester",
     "dev:cheif-presenter": "eve dev --agent cheif-presenter",
     "dev:gale-presenter": "eve dev --agent gale-presenter",
     "dev:cheif-meteorologist": "eve dev --agent cheif-meteorologist",

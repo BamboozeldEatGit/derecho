@@ -10,6 +10,7 @@ WORKDIR /app
 # System dependencies for GRIB2 decoding (eccodes) and image encoding (libpng).
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libeccodes-tools \
+    libeccodes-dev \
     libpng-dev \
     gcc \
     && rm -rf /var/lib/apt/lists/*

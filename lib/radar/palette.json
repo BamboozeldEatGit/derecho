@@ -1,0 +1,40 @@
+{
+  "background": "#080E0C",
+  "stateLines": "#1D2522",
+  "countyLines": "#1D2522",
+  "labels": "#9EA7A4",
+  "colours": {
+    "trace": "#2C8977",
+    "light": "#4ADB94",
+    "moderate": "#76BC1F",
+    "heavy": "#FADE4E",
+    "veryHeavy": "#FF9D36",
+    "intense": "#F84C41",
+    "severe": "#E8179B",
+    "extreme": "#C48CFF",
+    "hail": "#F4EFFF"
+  },
+  "breakpoints": [
+    [5, 15],
+    [15, 25],
+    [25, 35],
+    [35, 45],
+    [45, 50],
+    [50, 55],
+    [55, 60],
+    [60, 65],
+    [65, null]
+  ],
+  "levels": [
+    "trace",
+    "light",
+    "moderate",
+    "heavy",
+    "veryHeavy",
+    "intense",
+    "severe",
+    "extreme",
+    "hail"
+  ],
+  "noDataIndex": 255
+}

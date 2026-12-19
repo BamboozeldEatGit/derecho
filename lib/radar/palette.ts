@@ -1,60 +1,39 @@
 // Derecho radar v1 palette — single source of truth for colours and dBZ breakpoints.
-// Used by the renderer (user/overlays/radar), the snapshot legend, and tests.
-//
-// Colours are the Derecho radar palette. Below 5 dBZ is transparent.
-// Breakpoints are editable here and shared across renderer, snapshot and tests.
+// Reads the shared palette config from lib/radar/palette.json so the renderer,
+// snapshot, tests and the Python ingester all use identical colours and thresholds.
+
+import paletteJson from "@/lib/radar/palette.json";
+
+interface PaletteJson {
+  background: string;
+  stateLines: string;
+  countyLines: string;
+  labels: string;
+  colours: Record<string, string>;
+  breakpoints: Array<[number, number | null]>;
+  levels: string[];
+  noDataIndex: number;
+}
+
+const palette = paletteJson as unknown as PaletteJson;
 
 export const RADAR_PALETTE = {
-  background: "#080E0C",
-  stateLines: "#1D2522",
-  countyLines: "#1D2522",
-  labels: "#9EA7A4",
+  background: palette.background,
+  stateLines: palette.stateLines,
+  countyLines: palette.countyLines,
+  labels: palette.labels,
 } as const;
 
-export const RADAR_COLOURS = {
-  trace: "#2C8977",
-  light: "#4ADB94",
-  moderate: "#76BC1F",
-  heavy: "#FADE4E",
-  veryHeavy: "#FF9D36",
-  intense: "#F84C41",
-  severe: "#E8179B",
-  extreme: "#C48CFF",
-  hail: "#F4EFFF",
-} as const;
+export const RADAR_COLOURS: Record<string, string> = palette.colours;
 
-// dBZ breakpoints. Each entry is [min, max] inclusive on the low end.
-// Values below the first min (5) are transparent (no-data).
-// The last entry (hail) is open-ended: 65+.
-export const RADAR_BREAKPOINTS: [number, number][] = [
-  [5, 15],      // trace
-  [15, 25],     // light
-  [25, 35],     // moderate
-  [35, 45],     // heavy
-  [45, 50],     // very-heavy
-  [50, 55],     // intense
-  [55, 60],     // severe
-  [60, 65],     // extreme
-  [65, Infinity], // hail
-] as const;
+export const RADAR_BREAKPOINTS: [number, number | null][] = palette.breakpoints;
 
-// Ordered from weakest to strongest, matching RADAR_BREAKPOINTS.
-export const RADAR_LEVELS = [
-  "trace",
-  "light",
-  "moderate",
-  "heavy",
-  "veryHeavy",
-  "intense",
-  "severe",
-  "extreme",
-  "hail",
-] as const;
+export const RADAR_LEVELS: string[] = palette.levels;
 
-export const RADAR_NO_DATA = -1; // reserved 8-bit value for no-data / transparent
+export const RADAR_NO_DATA_INDEX = palette.noDataIndex;
 
-// Quantize a dBZ value to an 8-bit palette index (0-8) or RADAR_NO_DATA.
-// Returns undefined for no-data.
+// Quantize a dBZ value to a palette level index, or undefined for no-data / transparent.
+// Below 5 dBZ is transparent.
 export function dBZToLevel(dbz: number | null | undefined): number | undefined {
   if (dbz === null || dbz === undefined || !Number.isFinite(dbz)) {
     return undefined; // no-data -> transparent
@@ -64,18 +43,19 @@ export function dBZToLevel(dbz: number | null | undefined): number | undefined {
   }
   for (let i = 0; i < RADAR_BREAKPOINTS.length; i++) {
     const [lo, hi] = RADAR_BREAKPOINTS[i];
-    if (dbz >= lo && dbz < hi) {
+    if (hi === null) {
+      if (dbz >= lo) return i;
+    } else if (dbz >= lo && dbz < hi) {
       return i;
     }
   }
-  // Top bucket is open-ended (hail >= 65)
   return RADAR_BREAKPOINTS.length - 1;
 }
 
 // Map a palette level index to its hex colour.
 export function levelToColour(level: number): string {
   const key = RADAR_LEVELS[level];
-  return RADAR_COLOURS[key as keyof typeof RADAR_COLOURS];
+  return RADAR_COLOURS[key];
 }
 
 // Legend entry: level, colour, dBZ range label.
@@ -93,9 +73,9 @@ export function radarLegend(): RadarLegendEntry[] {
     return {
       level,
       colour: levelToColour(i),
-      label: hi === Infinity ? `${lo}+` : `${lo}–${hi}`,
+      label: hi === null || hi === Infinity ? `${lo}+` : `${lo}–${hi}`,
       min: lo,
-      max: hi === Infinity ? null : hi,
+      max: hi === null || hi === Infinity ? null : hi,
     };
   });
 }

@@ -3,20 +3,21 @@
 
 Downloads NOAA MRMS MergedReflectivityQCComposite_00.50 GRIB2 files from the
 public S3 bucket noaa-mrms-pds, decodes them, and serves radar textures + meta
-from a local HTTP endpoint (localhost only) for the Derecho radar overlay.
+from a local HTTP endpoint (0.0.0.0 inside the container; publish on localhost
+only from the host) for the Derecho radar overlay.
 
 Environment:
-  RADAR_PORT        HTTP port (default 8077, bound to 127.0.0.1 only)
+  RADAR_PORT        HTTP port (default 8077)
   RADAR_FRAMES_DIR  Directory for frame textures + meta.json (default ./frames)
   RADAR_MAX_FRAMES  Rolling window size (default 12)
   RADAR_MAX_AGE_MIN Frames older than this are deleted (default 30)
+  RADAR_APP_ORIGIN  App origin for CORS (default http://localhost:3001)
 """
 
 import gzip
 import io
 import json
 import os
-import shutil
 import threading
 import time
 from datetime import datetime, timezone, timedelta
@@ -24,9 +25,26 @@ from pathlib import Path
 
 import numpy as np
 import requests
-from flask import Flask, jsonify, send_file, abort
+from flask import Flask, jsonify, send_file, abort, make_response
 from PIL import Image
 import cfgrib
+
+# ---------------------------------------------------------------------------
+# Shared palette (lib/radar/palette.json) — colours and dBZ breakpoints
+# ---------------------------------------------------------------------------
+PALETTE_PATH = Path(__file__).resolve().parent.parent / "palette.json"
+with open(PALETTE_PATH, "r") as _f:
+    _palette = json.load(_f)
+
+PALETTE_COLOURS = _palette["colours"]           # {level: hex}
+PALETTE_BREAKPOINTS = _palette["breakpoints"]   # [[lo, hi|null], ...]
+PALETTE_LEVELS = _palette["levels"]             # [level, ...]
+PALETTE_NO_DATA_INDEX = _palette["noDataIndex"] # 255
+
+# dBZ quantization: 0.5 dB steps from -30 dBZ, 8-bit indices 0-254,
+# PALETTE_NO_DATA_INDEX (255) reserved for no-data / transparent.
+DBZ_MIN = -30.0
+DBZ_STEP = 0.5
 
 # ---------------------------------------------------------------------------
 # Configuration
@@ -36,20 +54,17 @@ PORT = int(os.environ.get("RADAR_PORT", "8077"))
 FRAMES_DIR = Path(os.environ.get("RADAR_FRAMES_DIR", str(Path.cwd() / "frames")))
 MAX_FRAMES = int(os.environ.get("RADAR_MAX_FRAMES", "12"))
 MAX_AGE_MIN = int(os.environ.get("RADAR_MAX_AGE_MIN", "30"))
-MAX_AGE_SEC = MAX_AGE_MIN * 60
 
-# Bound to localhost only.
-HOST = "127.0.0.1"
+# Bind to 0.0.0.0 inside the container; the host publishes on localhost only
+# via `docker run -p 127.0.0.1:8077:8077`.
+HOST = "0.0.0.0"
 
 # NOAA MRMS public S3 bucket (anonymous HTTPS).
 MRMS_BUCKET = "https://noaa-mrms-pds.s3.amazonaws.com"
 MRMS_PRODUCT_PREFIX = "CONUS/MergedReflectivityQCComposite_00.50"
 
-# dBZ quantization: 0.5 dB steps, 8 bits (0-255), one reserved value (255) for no-data.
-# dBZ range: -30 to +95 dBZ -> 250 steps of 0.5 dB.
-DBZ_MIN = -30.0
-DBZ_STEP = 0.5
-DBZ_NO_DATA = 255  # reserved 8-bit value for no-data / transparent
+# App origin for CORS headers on frame/latest endpoints.
+APP_ORIGIN = os.environ.get("RADAR_APP_ORIGIN", "http://localhost:3001")
 
 # ---------------------------------------------------------------------------
 # Frame storage
@@ -58,11 +73,14 @@ DBZ_NO_DATA = 255  # reserved 8-bit value for no-data / transparent
 FRAMES_DIR.mkdir(parents=True, exist_ok=True)
 
 # In-memory index of frames (newest first).
-# Each entry: { validTimeUtc, sourceKey, ageSeconds, textureUrl, metaUrl, width, height }
 frames_index = []
 frames_lock = threading.Lock()
 
 app = Flask(__name__)
+
+
+def _cors_headers() -> dict:
+    return {"Access-Control-Allow-Origin": APP_ORIGIN, "Vary": "Origin"}
 
 
 # ---------------------------------------------------------------------------
@@ -70,12 +88,7 @@ app = Flask(__name__)
 # ---------------------------------------------------------------------------
 
 def list_latest_mrms_key() -> str | None:
-    """List the newest MRMS MergedReflectivityQCComposite_00.50 key from S3.
-
-    Uses the S3 bucket listing (XML). Returns the newest key or None.
-    """
-    # List with prefix; S3 returns up to 1000 keys sorted lexicographically.
-    # The newest key sorts last for same-day products (HHMMSS in filename).
+    """List the newest MRMS MergedReflectivityQCComposite_00.50 key from S3."""
     prefix = MRMS_PRODUCT_PREFIX + "/"
     try:
         resp = requests.get(MRMS_BUCKET, params={"prefix": prefix, "max-keys": "1000"}, timeout=30)
@@ -84,13 +97,11 @@ def list_latest_mrms_key() -> str | None:
         print(f"[ingester] S3 list error: {e}", flush=True)
         return None
 
-    # Parse XML for <Key> elements.
     import re
     keys = re.findall(r"<Key>([^<]+)</Key>", resp.text)
     grib_keys = [k for k in keys if k.endswith(".grib2.gz")]
     if not grib_keys:
         return None
-    # Lexicographic sort = chronological for this product (YYYYMMDD-HHMMSS in name).
     grib_keys.sort()
     return grib_keys[-1]
 
@@ -104,8 +115,7 @@ def download_grib2(key: str) -> bytes:
     url = f"{MRMS_BUCKET}/{key}"
     resp = requests.get(url, timeout=60)
     resp.raise_for_status()
-    raw = gzip.decompress(resp.content)
-    return raw
+    return gzip.decompress(resp.content)
 
 
 def decode_grib2(raw: bytes) -> dict:
@@ -117,8 +127,8 @@ def decode_grib2(raw: bytes) -> dict:
       - width, height: grid dimensions
       - bounds: [west, south, east, north]
       - projection: grid mapping name
+    Raises ValueError if the GRIB has no valid time (caller must skip the frame).
     """
-    # cfgrib needs a file-like object or path. Write to a temp file.
     tmp_path = FRAMES_DIR / "_tmp.grib2"
     tmp_path.write_bytes(raw)
 
@@ -128,10 +138,8 @@ def decode_grib2(raw: bytes) -> dict:
             backend_kwargs={"filter_by_keys": {"typeOfLevel": "heightAboveGround"}},
         )
     except Exception:
-        # Retry without filter (some MRMS files use different level types)
         ds = cfgrib.open_dataset(str(tmp_path))
 
-    # Find the reflectivity variable.
     var = None
     for name in ds.data_vars:
         v = ds[name]
@@ -139,17 +147,15 @@ def decode_grib2(raw: bytes) -> dict:
             var = v
             break
     if var is None:
-        # Take the first data variable.
         var = ds[list(ds.data_vars)[0]]
 
     data = var.values.astype(np.float32)
-    # Replace fill/missing with NaN.
     if hasattr(var, "attrs") and "_FillValue" in var.attrs:
         data = np.where(data == var.attrs["_FillValue"], np.nan, data)
     data = np.where(data == -9999, np.nan, data)
     data = np.where(data == -999.0, np.nan, data)
 
-    # Valid time from the GRIB (not the clock).
+    # Valid time from the GRIB itself, never the clock. Skip frame if absent.
     valid_time = None
     if "valid_time" in ds.coords:
         vt = ds.coords["valid_time"].values
@@ -162,12 +168,11 @@ def decode_grib2(raw: bytes) -> dict:
         valid_time = np.datetime64(vt).astype("datetime64[us]").astype(datetime)
 
     if valid_time is None:
-        valid_time = datetime.now(timezone.utc)
+        raise ValueError("GRIB has no valid time; skipping frame")
 
     if valid_time.tzinfo is None:
         valid_time = valid_time.replace(tzinfo=timezone.utc)
 
-    # Latitude/longitude bounds.
     lats = ds.coords["latitude"].values
     lons = ds.coords["longitude"].values
     west = float(np.min(lons))
@@ -188,58 +193,50 @@ def decode_grib2(raw: bytes) -> dict:
 
 
 def quantize_dbz(dbz: np.ndarray) -> np.ndarray:
-    """Quantize dBZ to 8-bit palette index (0-254) or 255 (no-data).
+    """Quantize dBZ to palette level index (0-8) or no-data (255).
 
-    0.5 dB steps from -30 dBZ. Index = round((dbz - DBZ_MIN) / DBZ_STEP).
-    Values below -30 clip to 0; above ~95 clip to 254. NaN → 255 (no-data).
+    Maps each dBZ value to the shared palette breakpoints:
+    below 5 dBZ and no-data are fully transparent (index 255).
     """
-    out = np.full(dbz.shape, DBZ_NO_DATA, dtype=np.uint8)
+    out = np.full(dbz.shape, PALETTE_NO_DATA_INDEX, dtype=np.uint8)
     valid = ~np.isnan(dbz)
-    idx = np.round((dbz[valid] - DBZ_MIN) / DBZ_STEP).astype(np.int32)
-    idx = np.clip(idx, 0, 254)
-    out[valid] = idx
+    for i, level in enumerate(PALETTE_LEVELS):
+        [lo, hi] = PALETTE_BREAKPOINTS[i]
+        mask = valid & (dbz >= lo)
+        if hi is not None:
+            mask &= dbz < hi
+        out[mask] = i
+        valid &= ~mask
     return out
 
 
+def hex_to_rgb(hex_str: str) -> tuple[int, int, int]:
+    h = hex_str.lstrip("#")
+    return tuple(int(h[i:i+2], 16) for i in (0, 2, 4))
+
+
 def render_png(indices: np.ndarray, width: int, height: int) -> bytes:
-    """Render the quantized dBZ indices as a PNG using the Derecho palette."""
+    """Render the quantized dBZ indices as a PNG using the Derecho palette.
 
-    # Derecho radar palette (embedded, matches lib/radar/palette.ts).
-    colours = [
-        (0x2C, 0x89, 0x77),  # trace
-        (0x4A, 0xDB, 0x94),  # light
-        (0x76, 0xBC, 0x1F),  # moderate
-        (0xFA, 0xDE, 0x4E),  # heavy
-        (0xFF, 0x9D, 0x36),  # very-heavy
-        (0xF8, 0x4C, 0x41),  # intense
-        (0xE8, 0x17, 0x9B),  # severe
-        (0xC4, 0x8C, 0xFF),  # extreme
-        (0xF4, 0xEF, 0xFF),  # hail
-    ]
+    Each palette index maps to its colour. Index 255 (no-data / below 5 dBZ)
+    is fully transparent (alpha 0).
+    """
+    colours = [hex_to_rgb(PALETTE_COLOURS[level]) for level in PALETTE_LEVELS]
 
-    # Build a 256-color PIL palette. Index 255 (no-data) = transparent.
-    palette = []
-    for i in range(256):
-        if i < len(colours):
-            palette.extend(colours[i])
-        else:
-            palette.extend((0, 0, 0))  # unused
+    # Build RGBA pixel array directly so index 255 is transparent.
+    rgba = np.zeros((indices.shape[0], indices.shape[1], 4), dtype=np.uint8)
+    for i, level in enumerate(PALETTE_LEVELS):
+        mask = indices == i
+        if not np.any(mask):
+            continue
+        r, g, b = colours[i]
+        rgba[mask, 0] = r
+        rgba[mask, 1] = g
+        rgba[mask, 2] = b
+        rgba[mask, 3] = 255  # opaque for data pixels
+    # Index 255 stays (0,0,0,0) = fully transparent.
 
-    img = Image.fromarray(indices, mode="P")
-    img.putpalette(palette)
-    # Make index 255 transparent.
-    img = img.convert("RGBA")
-    datas = img.getdata()
-    new_data = []
-    for item in datas:
-        if item[3] == 0:  # already transparent
-            new_data.append(item)
-        else:
-            # Check if this pixel came from index 255 by reverse-lookup is complex;
-            # instead, we handle transparency at the palette level above.
-            new_data.append(item)
-    img.putdata(new_data)
-
+    img = Image.fromarray(rgba, mode="RGBA")
     buf = io.BytesIO()
     img.save(buf, format="PNG")
     return buf.getvalue()
@@ -254,14 +251,12 @@ def process_frame(key: str) -> dict | None:
     print(f"[ingester] Processing {key}", flush=True)
     try:
         raw = download_grib2(key)
-        decoded = decode_grib2(raw)
+        decoded = decode_grib2(raw)  # raises ValueError if no valid time -> skip
         indices = quantize_dbz(decoded["dbz"])
         png_bytes = render_png(indices, decoded["width"], decoded["height"])
 
-        # Frame id from the source key (sanitized).
         frame_id = key.split("/")[-1].replace(".grib2.gz", "")
 
-        # Save texture + meta.
         texture_path = FRAMES_DIR / f"{frame_id}.png"
         meta_path = FRAMES_DIR / f"{frame_id}.meta.json"
         texture_path.write_bytes(png_bytes)
@@ -297,12 +292,15 @@ def process_frame(key: str) -> dict | None:
 
         with frames_lock:
             frames_index.insert(0, entry)
-            # Keep rolling window.
             if len(frames_index) > MAX_FRAMES:
                 frames_index = frames_index[:MAX_FRAMES]
 
         print(f"[ingester] Stored frame {frame_id}, valid={valid_time}, age={age_seconds:.0f}s", flush=True)
         return entry
+    except ValueError as e:
+        # No valid time: skip this frame, do not fall back to the clock.
+        print(f"[ingester] Skipping {key}: {e}", flush=True)
+        return None
     except Exception as e:
         print(f"[ingester] Error processing {key}: {e}", flush=True)
         return None
@@ -316,7 +314,6 @@ def purge_old_frames() -> None:
     with frames_lock:
         frames_index[:] = [e for e in frames_index if datetime.fromisoformat(e["validTimeUtc"]) > cutoff]
 
-    # Delete stale files from disk.
     for f in FRAMES_DIR.iterdir():
         if f.name == "_tmp.grib2":
             continue
@@ -329,7 +326,6 @@ def purge_old_frames() -> None:
 
 
 def ingest_loop() -> None:
-    """Main loop: list newest key, process if new, purge old."""
     last_key = None
     while True:
         try:
@@ -341,7 +337,7 @@ def ingest_loop() -> None:
             purge_old_frames()
         except Exception as e:
             print(f"[ingester] Loop error: {e}", flush=True)
-        time.sleep(120)  # new files arrive about every 2 minutes
+        time.sleep(120)
 
 
 # ---------------------------------------------------------------------------
@@ -358,11 +354,13 @@ def latest():
             if vt.tzinfo is None:
                 vt = vt.replace(tzinfo=timezone.utc)
             newest_age = (datetime.now(timezone.utc) - vt).total_seconds()
-        return jsonify({
+        resp = make_response(jsonify({
             "frames": frames_index,
             "newest": newest,
             "newestAgeSeconds": newest_age,
-        })
+        }))
+    resp.headers.extend(_cors_headers())
+    return resp
 
 
 @app.get("/radar/frames/<path:filename>")
@@ -370,12 +368,16 @@ def frame_file(filename):
     path = FRAMES_DIR / filename
     if not path.exists():
         abort(404)
-    return send_file(str(path))
+    resp = make_response(send_file(str(path)))
+    resp.headers.extend(_cors_headers())
+    return resp
 
 
 @app.get("/healthz")
 def health():
-    return jsonify({"ok": True, "frames": len(frames_index)})
+    resp = make_response(jsonify({"ok": True, "frames": len(frames_index)}))
+    resp.headers.extend(_cors_headers())
+    return resp
 
 
 # ---------------------------------------------------------------------------
@@ -383,7 +385,6 @@ def health():
 # ---------------------------------------------------------------------------
 
 if __name__ == "__main__":
-    # Prime one frame on startup.
     try:
         key = list_latest_mrms_key()
         if key:
@@ -391,7 +392,6 @@ if __name__ == "__main__":
     except Exception as e:
         print(f"[ingester] Startup prime error: {e}", flush=True)
 
-    # Background ingest loop.
     t = threading.Thread(target=ingest_loop, daemon=True)
     t.start()
 

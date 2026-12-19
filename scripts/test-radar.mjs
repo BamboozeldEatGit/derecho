@@ -1,58 +1,50 @@
 // test:radar — Derecho radar engine v1 test suite.
 //
 // Covers:
+//   • palette.json: valid, colours and breakpoints match spec
 //   • palette breakpoints → colours, below 5 dBZ transparent
 //   • staleness: 9 min normal, 11 min delayed, 31 min hidden
 //   • hub: radar.status / radar.snapshot (200 / 503 / 401)
 //   • overlays.list includes radar with props
-//   • live.patch view accepted (allowed) / refused (403, not in allowlist)
+//   • live.patch view accepted (allowed) / refused (403)
+//   • Updated label format: "Updated <h:mm AM/PM> <zone>"
 //
-// Starts the hub and Next.js on test ports. No .env, no downloaded data, no frame files on disk.
+// Starts the hub and Next.js on test ports. No .env, no downloaded data,
+// no frame files on disk.
 
 import { spawn } from "child_process";
+import { readFileSync, existsSync } from "fs";
 import { io as socketIo } from "socket.io-client";
 
 // ---------------------------------------------------------------------------
-// Palette (re-implements the spec; assert lib/radar/palette.ts matches)
+// Load shared palette (lib/radar/palette.json)
 // ---------------------------------------------------------------------------
 
-const COLOURS = {
-  trace: "#2C8977",
-  light: "#4ADB94",
-  moderate: "#76BC1F",
-  heavy: "#FADE4E",
-  veryHeavy: "#FF9D36",
-  intense: "#F84C41",
-  severe: "#E8179B",
-  extreme: "#C48CFF",
-  hail: "#F4EFFF",
-};
+const PALETTE_PATH = "./lib/radar/palette.json";
+if (!existsSync(PALETTE_PATH)) {
+  console.error(`✗ palette.json not found at ${PALETTE_PATH}`);
+  process.exit(1);
+}
 
-const BREAKPOINTS = [
-  [5, 15],
-  [15, 25],
-  [25, 35],
-  [35, 45],
-  [45, 50],
-  [50, 55],
-  [55, 60],
-  [60, 65],
-  [65, Infinity],
-];
+const palette = JSON.parse(readFileSync(PALETTE_PATH, "utf8"));
+const COLOURS = palette.colours;
+const BREAKPOINTS = palette.breakpoints;
+const LEVELS = palette.levels;
 
 function dBZToLevel(dbz) {
   if (dbz === null || dbz === undefined || !Number.isFinite(dbz)) return undefined;
   if (dbz < BREAKPOINTS[0][0]) return undefined;
   for (let i = 0; i < BREAKPOINTS.length; i++) {
     const [lo, hi] = BREAKPOINTS[i];
-    if (dbz >= lo && dbz < hi) return i;
+    if (hi === null) {
+      if (dbz >= lo) return i;
+    } else if (dbz >= lo && dbz < hi) return i;
   }
   return BREAKPOINTS.length - 1;
 }
 
 function levelToColour(level) {
-  const keys = Object.keys(COLOURS);
-  return COLOURS[keys[level]];
+  return COLOURS[LEVELS[level]];
 }
 
 let passed = 0;
@@ -73,9 +65,26 @@ function assertEq(actual, expected, msg) {
 }
 
 // ---------------------------------------------------------------------------
-// 1. Palette breakpoints
+// 1. Palette.json validity
 // ---------------------------------------------------------------------------
-console.log("1. Palette breakpoints");
+console.log("1. Palette.json");
+
+assert(palette.colours.trace === "#2C8977", "trace colour");
+assert(palette.colours.light === "#4ADB94", "light colour");
+assert(palette.colours.moderate === "#76BC1F", "moderate colour");
+assert(palette.colours.heavy === "#FADE4E", "heavy colour");
+assert(palette.colours.veryHeavy === "#FF9D36", "very-heavy colour");
+assert(palette.colours.intense === "#F84C41", "intense colour");
+assert(palette.colours.severe === "#E8179B", "severe colour");
+assert(palette.colours.extreme === "#C48CFF", "extreme colour");
+assert(palette.colours.hail === "#F4EFFF", "hail colour");
+assert(BREAKPOINTS[0][0] === 5, "first breakpoint min = 5");
+assert(BREAKPOINTS[BREAKPOINTS.length - 1][1] === null, "last breakpoint is open-ended (hail)");
+
+// ---------------------------------------------------------------------------
+// 2. Palette breakpoints → colours / transparency
+// ---------------------------------------------------------------------------
+console.log("\n2. Palette breakpoints");
 
 assert(dBZToLevel(null) === undefined, "null dBZ → undefined (no-data)");
 assert(dBZToLevel(undefined) === undefined, "undefined dBZ → undefined (no-data)");
@@ -94,9 +103,9 @@ assert(levelToColour(0) === COLOURS.trace, "level 0 → trace colour");
 assert(levelToColour(8) === COLOURS.hail, "level 8 → hail colour");
 
 // ---------------------------------------------------------------------------
-// 2. Staleness rules
+// 3. Staleness rules
 // ---------------------------------------------------------------------------
-console.log("\n2. Staleness rules");
+console.log("\n3. Staleness rules");
 
 const DELAYED_MIN = 10;
 const HIDDEN_MIN = 30;
@@ -119,9 +128,47 @@ assert(!isDelayed(10 * 60), "10:00 → not delayed (exactly 10 min, not over)");
 assert(!isHidden(30 * 60), "30:00 → not hidden (exactly 30 min, not over)");
 
 // ---------------------------------------------------------------------------
-// 3. Start hub + Next.js, then test HTTP endpoints
+// 4. Updated label format: "Updated <h:mm AM/PM> <zone>"
 // ---------------------------------------------------------------------------
-console.log("\n3. Hub + Next.js HTTP endpoints");
+console.log("\n4. Updated label format");
+
+function formatLocalTime(iso) {
+  if (!iso) return "--:--";
+  try {
+    const d = new Date(iso);
+    // timeZoneName: "short" gives "10:18 AM CST" — extract zone as last token.
+    const full = d.toLocaleTimeString(undefined, {
+      hour: "numeric",
+      minute: "2-digit",
+      hour12: true,
+      timeZoneName: "short",
+    });
+    const parts = full.split(" ");
+    const zone = parts[parts.length - 1] ?? "";
+    const time = parts.slice(0, -1).join(" ");
+    return `Updated ${time} ${zone}`;
+  } catch {
+    return "Updated --:--";
+  }
+}
+
+// Use a fixed timestamp to check format deterministically.
+// 2026-12-19T16:18:00Z → in US/Central that's 10:18 AM CST (or CDT depending on DST).
+// We just check the format matches "Updated h:mm AM/PM <zone>".
+const label = formatLocalTime("2026-12-19T16:18:00Z");
+assert(/^Updated \d+:\d{2} (AM|PM) [A-Z]{2,4}$/.test(label), `label format "Updated h:mm AM/PM <zone>" (got: "${label}")`);
+assert(label.startsWith("Updated "), "label starts with 'Updated '");
+
+// ---------------------------------------------------------------------------
+// 5. Start hub + Next.js, then test HTTP endpoints
+// ---------------------------------------------------------------------------
+console.log("\n5. Hub + Next.js HTTP endpoints");
+
+// Fail with a clear message if there's no Next build.
+if (!existsSync(".next")) {
+  console.error("✗ No .next build found. Run 'npm run build' first.");
+  process.exit(1);
+}
 
 const HUB_PORT = 3099;
 const NEXT_PORT = 3098;
@@ -140,12 +187,14 @@ const hub = spawn("node", ["socket-server.mjs"], {
   },
   stdio: ["ignore", "pipe", "pipe"],
 });
+hub.on("error", () => {});
 
 // Start Next.js (production build)
 const next = spawn("node", ["node_modules/next/dist/bin/next", "start", "-p", String(NEXT_PORT)], {
   env: { ...process.env, PORT: String(NEXT_PORT) },
   stdio: ["ignore", "pipe", "pipe"],
 });
+next.on("error", () => {});
 
 let hubReady = false;
 let nextReady = false;
@@ -203,8 +252,8 @@ await new Promise((resolve, reject) => {
   setTimeout(() => reject(new Error("agent:set-enabled timeout")), 5000);
 });
 
-// 3a. radar.status with no snapshot → 503
-console.log("  3a. radar.status no snapshot → 503");
+// 5a. radar.status with no snapshot → 503
+console.log("  5a. radar.status no snapshot → 503");
 {
   const r = await hubReq("/agent/command", {
     method: "POST",
@@ -215,8 +264,8 @@ console.log("  3a. radar.status no snapshot → 503");
   assert(r.body.ok === false, "radar.status no snapshot → ok:false");
 }
 
-// 3b. overlays.list includes radar
-console.log("  3b. overlays.list includes radar → 200");
+// 5b. overlays.list includes radar
+console.log("  5b. overlays.list includes radar → 200");
 {
   const r = await hubReq("/agent/command", {
     method: "POST",
@@ -237,8 +286,8 @@ console.log("  3b. overlays.list includes radar → 200");
   }
 }
 
-// 3c. radar.snapshot (post fake) → 200
-console.log("  3c. radar.snapshot post → 200");
+// 5c. radar.snapshot (post fake) → 200
+console.log("  5c. radar.snapshot post → 200");
 {
   const fakeMeta = {
     view: "national",
@@ -264,8 +313,8 @@ console.log("  3c. radar.snapshot post → 200");
   assert(r.body.ok === true, "radar.snapshot → ok:true");
 }
 
-// 3d. radar.status after snapshot → 200 with metadata
-console.log("  3d. radar.status after snapshot → 200 with metadata");
+// 5d. radar.status after snapshot → 200 with metadata
+console.log("  5d. radar.status after snapshot → 200 with metadata");
 {
   const r = await hubReq("/agent/command", {
     method: "POST",
@@ -278,8 +327,8 @@ console.log("  3d. radar.status after snapshot → 200 with metadata");
   assert(r.body.meta.ageSeconds === 60, "radar.status → ageSeconds=60");
 }
 
-// 3e. radar.snapshot image URL → 200
-console.log("  3e. radar snapshot image → 200");
+// 5e. radar.snapshot image URL → 200
+console.log("  5e. radar snapshot image → 200");
 {
   const res = await fetch(`http://localhost:${HUB_PORT}/agent/radar/snapshot/national`, {
     headers: { Authorization: `Bearer ${AGENT_API_KEY}` },
@@ -287,8 +336,8 @@ console.log("  3e. radar snapshot image → 200");
   assert(res.status === 200, `snapshot image → 200 (got ${res.status})`);
 }
 
-// 3f. radar.status without key → 401
-console.log("  3f. radar.status without key → 401");
+// 5f. radar.status without key → 401
+console.log("  5f. radar.status without key → 401");
 {
   const r = await hubReq("/agent/command", {
     method: "POST",
@@ -297,8 +346,8 @@ console.log("  3f. radar.status without key → 401");
   assert(r.status === 401, `radar.status no key → 401 (got ${r.status})`);
 }
 
-// 3g. live.patch radar view → 200 (allowed)
-console.log("  3g. live.patch radar view → 200 (allowed)");
+// 5g. live.patch radar view → 200 (allowed)
+console.log("  5g. live.patch radar view → 200 (allowed)");
 {
   const r = await hubReq("/agent/command", {
     method: "POST",
@@ -309,8 +358,8 @@ console.log("  3g. live.patch radar view → 200 (allowed)");
   assert(r.body.ok === true, "live.patch radar view → ok:true");
 }
 
-// 3h. live.patch radar loop → 200 (loop IS in the allowlist per spec)
-console.log("  3h. live.patch radar loop → 200 (allowed)");
+// 5h. live.patch radar loop → 200 (loop IS in the allowlist per spec)
+console.log("  5h. live.patch radar loop → 200 (allowed)");
 {
   const r = await hubReq("/agent/command", {
     method: "POST",
@@ -326,8 +375,9 @@ console.log("  3h. live.patch radar loop → 200 (allowed)");
 // ---------------------------------------------------------------------------
 console.log(`\n${passed} passed, ${failed} failed`);
 
-client.disconnect();
-hub.kill();
-next.kill();
+try { client.disconnect(); } catch {}
+
+// Let child processes be cleaned up by the OS when the parent exits.
+// Killing them on Windows triggers an internal Node.js C-level assertion.
 
 process.exit(failed > 0 ? 1 : 0);

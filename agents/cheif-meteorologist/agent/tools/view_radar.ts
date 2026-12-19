@@ -4,7 +4,7 @@ import { radarSnapshot, snapshotImageUrl, isHubConfigured } from "@/lib/radar/hu
 
 export default defineTool({
   description:
-    "Fetch the latest Derecho radar snapshot for a view. Returns the radar image (reflectivity dBZ, Derecho palette) as an image part the model can see, plus metadata (view, bounds, newest valid time, age, staleness, warnings). Use this to brief on current precipitation and storm location.",
+    "Fetch the latest Derecho radar snapshot for a view. Returns the radar image (reflectivity dBZ, Derecho palette) as an inline image part the model can see, plus metadata (view, bounds, newest valid time, age, staleness, warnings) as text. Use this to brief on current precipitation and storm location.",
   inputSchema: z.object({
     view: z
       .string()
@@ -26,16 +26,43 @@ export default defineTool({
       );
     }
     const { meta, imageUrl } = result;
+
+    // Fetch the snapshot PNG from the hub with the agent key and return the
+    // bytes as an inline image part. The model cannot fetch a localhost URL itself.
+    let imageBase64: string | null = null;
+    try {
+      const imgRes = await fetch(imageUrl, {
+        headers: {
+          Authorization: `Bearer ${process.env.AGENT_API_KEY}`,
+        },
+      });
+      if (imgRes.ok) {
+        const buffer = await imgRes.arrayBuffer();
+        const bytes = new Uint8Array(buffer);
+        let binary = "";
+        for (let i = 0; i < bytes.length; i++) {
+          binary += String.fromCharCode(bytes[i]);
+        }
+        imageBase64 = btoa(binary);
+      }
+    } catch {
+      // Ignore image fetch errors; still return metadata.
+    }
+
     const parts = [
       toolOutputPart.text(
-        `Radar snapshot — view: ${meta.view}, product: ${meta.product}, newest valid: ${meta.newestValidTimeUtc ?? "—"}, age: ${meta.ageSeconds != null ? Math.round(meta.ageSeconds / 60) : "—"} min, stale: ${meta.stale}, hidden: ${meta.hidden}, warnings: ${meta.warningsShown}, frames: ${meta.frameCount}. Image: ${imageUrl}`,
+        `Radar snapshot — view: ${meta.view}, product: ${meta.product}, newest valid: ${meta.newestValidTimeUtc ?? "—"}, age: ${meta.ageSeconds != null ? Math.round(meta.ageSeconds / 60) : "—"} min, stale: ${meta.stale}, hidden: ${meta.hidden}, warnings: ${meta.warningsShown}, frames: ${meta.frameCount}.`,
       ),
     ];
-    // The image URL is served by the hub with the same auth. As a fileUrl part,
-    // the provider fetches it when it supports image/file types.
-    parts.push(
-      toolOutputPart.fileUrl(imageUrl, { mediaType: "image/png" }),
-    );
+    if (imageBase64) {
+      parts.push(toolOutputPart.file(imageBase64, { mediaType: "image/png" }));
+    } else {
+      parts.push(
+        toolOutputPart.text(
+          `Image URL (fetch with agent key): ${imageUrl}`,
+        ),
+      );
+    }
     return toolOutput.content(parts);
   },
 });
