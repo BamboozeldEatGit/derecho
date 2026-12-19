@@ -1,0 +1,112 @@
+{
+    "@context": [
+        "https://geojson.org/geojson-ld/geojson-context.jsonld",
+        {
+            "@version": "1.1",
+            "wx": "https://api.weather.gov/ontology#",
+            "s": "https://schema.org/",
+            "geo": "http://www.opengis.net/ont/geosparql#",
+            "unit": "http://codes.wmo.int/common/unit/",
+            "@vocab": "https://api.weather.gov/ontology#",
+            "geometry": {
+                "@id": "s:GeoCoordinates",
+                "@type": "geo:wktLiteral"
+            },
+            "city": "s:addressLocality",
+            "state": "s:addressRegion",
+            "distance": {
+                "@id": "s:Distance",
+                "@type": "s:QuantitativeValue"
+            },
+            "bearing": {
+                "@type": "s:QuantitativeValue"
+            },
+            "value": {
+                "@id": "s:value"
+            },
+            "unitCode": {
+                "@id": "s:unitCode",
+                "@type": "@id"
+            },
+            "forecastOffice": {
+                "@type": "@id"
+            },
+            "forecastGridData": {
+                "@type": "@id"
+            },
+            "publicZone": {
+                "@type": "@id"
+            },
+            "county": {
+                "@type": "@id"
+            }
+        }
+    ],
+    "id": "https://api.weather.gov/points/32.8998,-97.0403",
+    "type": "Feature",
+    "geometry": {
+        "type": "Point",
+        "coordinates": [
+            -97.0403,
+            32.8998
+        ]
+    },
+    "properties": {
+        "@id": "https://api.weather.gov/points/32.8998,-97.0403",
+        "@type": "wx:Point",
+        "cwa": "FWD",
+        "type": "land",
+        "forecastOffice": "https://api.weather.gov/offices/FWD",
+        "gridId": "FWD",
+        "gridX": 80,
+        "gridY": 109,
+        "forecast": "https://api.weather.gov/gridpoints/FWD/80,109/forecast",
+        "forecastHourly": "https://api.weather.gov/gridpoints/FWD/80,109/forecast/hourly",
+        "forecastGridData": "https://api.weather.gov/gridpoints/FWD/80,109",
+        "observationStations": "https://api.weather.gov/gridpoints/FWD/80,109/stations",
+        "relativeLocation": {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    -97.0759115,
+                    32.9349687
+                ]
+            },
+            "properties": {
+                "city": "Grapevine",
+                "state": "TX",
+                "distance": {
+                    "unitCode": "wmoUnit:m",
+                    "value": 0
+                },
+                "bearing": {
+                    "unitCode": "wmoUnit:degree_(angle)",
+                    "value": 0
+                }
+            }
+        },
+        "forecastZone": "https://api.weather.gov/zones/forecast/TXZ118",
+        "county": "https://api.weather.gov/zones/county/TXC439",
+        "fireWeatherZone": "https://api.weather.gov/zones/fire/TXZ118",
+        "timeZone": "America/Chicago",
+        "radarStation": "KFWS",
+        "astronomicalData": {
+            "sunrise": "2026-12-18T07:25:17-06:00",
+            "sunset": "2026-12-18T17:24:27-06:00",
+            "transit": "2026-12-18T12:24:52-06:00",
+            "civilTwilightBegin": "2026-12-18T06:58:03-06:00",
+            "civilTwilightEnd": "2026-12-18T17:51:41-06:00",
+            "nauticalTwilightBegin": "2026-12-18T06:27:11-06:00",
+            "nauticalTwilightEnd": "2026-12-18T18:22:33-06:00",
+            "astronomicalTwilightBegin": "2026-12-18T05:57:03-06:00",
+            "astronomicalTwilightEnd": "2026-12-18T18:52:41-06:00"
+        },
+        "nwr": {
+            "transmitter": "KEC56",
+            "sameCode": "048439",
+            "areaBroadcast": "https://api.weather.gov/radio/KEC56/broadcast",
+            "pointBroadcast": "https://api.weather.gov/points/32.8998,-97.0403/radio"
+        }
+    }
+}

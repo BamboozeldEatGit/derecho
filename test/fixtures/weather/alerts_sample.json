@@ -1,0 +1,2539 @@
+{
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.1997d2f0f6a3a8132385330134266916b0d76037.001.1",
+   "type": "Feature",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       -85.84,
+       34.83
+      ],
+      [
+       -85.81,
+       34.92
+      ],
+      [
+       -85.65,
+       34.99
+      ],
+      [
+       -85.62,
+       34.99
+      ],
+      [
+       -85.6,
+       34.98
+      ],
+      [
+       -85.6,
+       34.93
+      ],
+      [
+       -85.59,
+       34.88
+      ],
+      [
+       -85.84,
+       34.83
+      ]
+     ]
+    ]
+   },
+   "properties": {
+    "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.1997d2f0f6a3a8132385330134266916b0d76037.001.1",
+    "@type": "wx:Alert",
+    "id": "urn:oid:2.49.0.1.840.0.1997d2f0f6a3a8132385330134266916b0d76037.001.1",
+    "areaDesc": "Jackson, AL",
+    "geocode": {
+     "SAME": [
+      "001071"
+     ],
+     "UGC": [
+      "ALC071"
+     ]
+    },
+    "affectedZones": [
+     "https://api.weather.gov/zones/county/ALC071"
+    ],
+    "references": [
+     {
+      "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.8a2d4063e6ca5b28ca5c3e28949ca20d7407c38a.001.1",
+      "identifier": "urn:oid:2.49.0.1.840.0.8a2d4063e6ca5b28ca5c3e28949ca20d7407c38a.001.1",
+      "sender": "w-nws.webmaster@noaa.gov",
+      "sent": "2026-12-14T18:59:00-06:00"
+     }
+    ],
+    "sent": "2026-12-14T19:10:00-06:00",
+    "effective": "2026-12-14T19:10:00-06:00",
+    "onset": "2026-12-14T19:10:00-06:00",
+    "expires": "2026-12-14T19:45:00-06:00",
+    "ends": "2026-12-14T19:45:00-06:00",
+    "status": "Actual",
+    "messageType": "Update",
+    "category": "Met",
+    "severity": "Extreme",
+    "certainty": "Observed",
+    "urgency": "Immediate",
+    "event": "Tornado Warning",
+    "sender": "w-nws.webmaster@noaa.gov",
+    "senderName": "NWS Huntsville AL",
+    "headline": "Tornado Warning issued December 14 at 7:10PM CST until December 14 at 7:45PM CST by NWS Huntsville AL",
+    "description": "At 710 PM CST, a previously confirmed tornado near County Road 55 and\nCounty Road 53 is currently located near Bridgeport, moving east at\n35 mph.\n\nHAZARD...Damaging tornado.\n\nSOURCE...Law enforcement confirmed tornado.\n\nIMPACT...Flying debris will be dangerous to those caught without\nshelter. Mobile homes will be damaged or destroyed. Damage\nto roofs, windows and vehicles will occur. Tree damage is\nlikely.\n\nLocations impacted include...\nBridgeport, Stevenson and Long Island.",
+    "instruction": "Move to an interior room on the lowest floor of a well-built building\naway from windows. If you are outdoors, in a mobile home, or in a\nvehicle, move to the closest substantial shelter and protect yourself\nfrom flying debris.\n\nTornadoes are difficult to observe at night. Take cover now!",
+    "response": "Shelter",
+    "note": null,
+    "parameters": {
+     "AWIPSidentifier": [
+      "SVSHUN"
+     ],
+     "WMOidentifier": [
+      "WWUS54 KHUN 150110"
+     ],
+     "NWSheadline": [
+      "TORNADO WARNING REMAINS IN EFFECT UNTIL 745 PM CST FOR NORTHEASTERN JACKSON COUNTY"
+     ],
+     "eventMotionDescription": [
+      "2026-12-15T00:59:00-00:00...storm...250DEG...30KT...34.87,-85.86"
+     ],
+     "maxHailSize": [
+      "0.00"
+     ],
+     "tornadoDetection": [
+      "OBSERVED"
+     ],
+     "BLOCKCHANNEL": [
+      "EAS",
+      "NWEM",
+      "CMAS"
+     ],
+     "EAS-ORG": [
+      "WXR"
+     ],
+     "VTEC": [
+      "/O.CON.KHUN.TO.W.0023.000000T0000Z-261215T0145Z/"
+     ],
+     "eventEndingTime": [
+      "2026-12-14T19:45:00-06:00"
+     ]
+    },
+    "scope": "Public",
+    "code": "IPAWSv1.0",
+    "language": "en-US",
+    "web": "http://www.weather.gov",
+    "eventCode": {
+     "SAME": [
+      "SVS"
+     ],
+     "NationalWeatherService": [
+      "TOW"
+     ]
+    },
+    "replacedBy": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.f48773e556537e012f18570dabf00c0503a4a1e7.001.1",
+    "replacedAt": "2026-12-14T19:18:00-06:00"
+   }
+  },
+  {
+   "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.eff9aba3460587fd6e76c8cadbcb41ea9f8a9d4f.001.1",
+   "type": "Feature",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       -85.86,
+       35.02
+      ],
+      [
+       -85.53,
+       35.24
+      ],
+      [
+       -85.38,
+       35.05
+      ],
+      [
+       -85.59,
+       34.98
+      ],
+      [
+       -85.61,
+       34.99
+      ],
+      [
+       -85.85,
+       34.99
+      ],
+      [
+       -85.87,
+       35.01
+      ],
+      [
+       -85.86,
+       35.02
+      ]
+     ]
+    ]
+   },
+   "properties": {
+    "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.eff9aba3460587fd6e76c8cadbcb41ea9f8a9d4f.001.1",
+    "@type": "wx:Alert",
+    "id": "urn:oid:2.49.0.1.840.0.eff9aba3460587fd6e76c8cadbcb41ea9f8a9d4f.001.1",
+    "areaDesc": "Marion, TN",
+    "geocode": {
+     "SAME": [
+      "047115"
+     ],
+     "UGC": [
+      "TNC115"
+     ]
+    },
+    "affectedZones": [
+     "https://api.weather.gov/zones/county/TNC115"
+    ],
+    "references": [],
+    "sent": "2026-12-14T19:01:00-06:00",
+    "effective": "2026-12-14T19:01:00-06:00",
+    "onset": "2026-12-14T19:01:00-06:00",
+    "expires": "2026-12-14T19:45:00-06:00",
+    "ends": "2026-12-14T19:45:00-06:00",
+    "status": "Actual",
+    "messageType": "Alert",
+    "category": "Met",
+    "severity": "Extreme",
+    "certainty": "Observed",
+    "urgency": "Immediate",
+    "event": "Tornado Warning",
+    "sender": "w-nws.webmaster@noaa.gov",
+    "senderName": "NWS Morristown TN",
+    "headline": "Tornado Warning issued December 14 at 7:01PM CST until December 14 at 7:45PM CST by NWS Morristown TN",
+    "description": "TORMRX\n\nThe National Weather Service in Morristown has issued a\n\n* Tornado Warning for...\nSouthern Marion County in east Tennessee...\n\n* Until 745 PM CST.\n\n* At 701 PM CST, a confirmed tornado was located near South\nPittsburg, or near Bridgeport, moving northeast at 30 mph.\n\nHAZARD...Damaging tornado.\n\nSOURCE...Law enforcement confirmed tornado.\n\nIMPACT...Flying debris will be dangerous to those caught without\nshelter. Mobile homes will be damaged or destroyed.\nDamage to roofs, windows, and vehicles will occur.  Tree\ndamage is likely.\n\n* The tornado will be near...\nSouth Pittsburg and Kimball around 705 PM CST.\nJasper around 710 PM CST.\nWhitwell around 730 PM CST.\n\nOther locations impacted by this tornadic thunderstorm include Martin\nSprings, Sequatchie Cave, Haletown (guild), New Hope, Hicks Gap State\nPark, Orme, and Powells Crossroads.",
+    "instruction": "To repeat, a tornado is on the ground. TAKE COVER NOW! Move to a\nbasement or an interior room on the lowest floor of a sturdy\nbuilding. Avoid windows. If you are outdoors, in a mobile home, or in\na vehicle, move to the closest substantial shelter and protect\nyourself from flying debris.",
+    "response": "Shelter",
+    "note": null,
+    "parameters": {
+     "AWIPSidentifier": [
+      "TORMRX"
+     ],
+     "WMOidentifier": [
+      "WFUS54 KMRX 150101"
+     ],
+     "eventMotionDescription": [
+      "2026-12-15T01:01:00-00:00...storm...236DEG...28KT...34.99,-85.79"
+     ],
+     "maxHailSize": [
+      "Up to .75"
+     ],
+     "tornadoDetection": [
+      "OBSERVED"
+     ],
+     "BLOCKCHANNEL": [
+      "EAS",
+      "NWEM"
+     ],
+     "EAS-ORG": [
+      "WXR"
+     ],
+     "VTEC": [
+      "/O.NEW.KMRX.TO.W.0012.261215T0101Z-261215T0145Z/"
+     ],
+     "eventEndingTime": [
+      "2026-12-14T19:45:00-06:00"
+     ],
+     "WEAHandling": [
+      "Imminent Threat"
+     ],
+     "CMAMtext": [
+      "NWS: TORNADO WARNING in this area til 7:45 PM CST. Take shelter now. Check media."
+     ],
+     "CMAMlongtext": [
+      "National Weather Service: TORNADO WARNING in this area until 7:45 PM CST. Take shelter now in a basement or an interior room on the lowest floor of a sturdy building. If you are outdoors, in a mobile home, or in a vehicle, move to the closest substantial shelter and protect yourself from flying debris. Check media."
+     ]
+    },
+    "scope": "Public",
+    "code": "IPAWSv1.0",
+    "language": "en-US",
+    "web": "http://www.weather.gov",
+    "eventCode": {
+     "SAME": [
+      "TOR"
+     ],
+     "NationalWeatherService": [
+      "TOW"
+     ]
+    },
+    "replacedBy": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.03ebee2fa06850bb45a2c414e932a3eed04705ba.001.1",
+    "replacedAt": "2026-12-14T19:39:00-06:00"
+   }
+  },
+  {
+   "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.80537f3c40f1874bfb785a8fc6ca79791451a669.001.1",
+   "type": "Feature",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       -80.98,
+       26.26
+      ],
+      [
+       -81.02,
+       26.29
+      ],
+      [
+       -80.78,
+       26.53
+      ],
+      [
+       -80.58,
+       26.35
+      ],
+      [
+       -80.88,
+       26.25
+      ],
+      [
+       -80.88,
+       26.26
+      ],
+      [
+       -80.98,
+       26.26
+      ]
+     ]
+    ]
+   },
+   "properties": {
+    "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.80537f3c40f1874bfb785a8fc6ca79791451a669.001.1",
+    "@type": "wx:Alert",
+    "id": "urn:oid:2.49.0.1.840.0.80537f3c40f1874bfb785a8fc6ca79791451a669.001.1",
+    "areaDesc": "Broward, FL; Hendry, FL; Palm Beach, FL",
+    "geocode": {
+     "SAME": [
+      "012011",
+      "012051",
+      "012099"
+     ],
+     "UGC": [
+      "FLC011",
+      "FLC051",
+      "FLC099"
+     ]
+    },
+    "affectedZones": [
+     "https://api.weather.gov/zones/county/FLC011",
+     "https://api.weather.gov/zones/county/FLC051",
+     "https://api.weather.gov/zones/county/FLC099"
+    ],
+    "references": [],
+    "sent": "2026-12-15T05:12:00-05:00",
+    "effective": "2026-12-15T05:12:00-05:00",
+    "onset": "2026-12-15T05:12:00-05:00",
+    "expires": "2026-12-15T05:45:00-05:00",
+    "ends": "2026-12-15T05:45:00-05:00",
+    "status": "Actual",
+    "messageType": "Alert",
+    "category": "Met",
+    "severity": "Extreme",
+    "certainty": "Observed",
+    "urgency": "Immediate",
+    "event": "Tornado Warning",
+    "sender": "w-nws.webmaster@noaa.gov",
+    "senderName": "NWS Miami FL",
+    "headline": "Tornado Warning issued December 15 at 5:12AM EST until December 15 at 5:45AM EST by NWS Miami FL",
+    "description": "TORMFL\n\nThe National Weather Service in Miami has issued a\n\n* Tornado Warning for...\nNorthern Broward County in southeastern Florida...\nSouthwestern Palm Beach County in southeastern Florida...\nSoutheastern Hendry County in southern Florida...\n\n* Until 545 AM EST.\n\n* At 512 AM EST, a severe thunderstorm capable of producing a tornado\nwas located near Big Cypress Seminole Reservation, or 28 miles\nsouth of Montura, moving northeast at 30 mph.\n\nHAZARD...Tornado.\n\nSOURCE...Radar indicated rotation.\n\nIMPACT...Flying debris will be dangerous to those caught without\nshelter. Mobile homes will be damaged or destroyed. Damage\nto roofs, windows and vehicles will occur. Tree damage is\nlikely.\n\n* Locations impacted include...\nRotenberger Wildlife Refuge, Holey Land Wildlife Refuge and Big\nCypress Seminole Reservation.",
+    "instruction": "Move to an interior room on the lowest floor of a well-built building\naway from windows. If you are outdoors, in a mobile home, or in a\nvehicle, move to the closest substantial shelter and protect yourself\nfrom flying debris.\n\nTornadoes are difficult to observe at night. Take cover now!",
+    "response": "Shelter",
+    "note": null,
+    "parameters": {
+     "AWIPSidentifier": [
+      "TORMFL"
+     ],
+     "WMOidentifier": [
+      "WFUS52 KMFL 151012"
+     ],
+     "eventMotionDescription": [
+      "2026-12-15T10:11:00-00:00...storm...231DEG...26KT...26.27,-80.93"
+     ],
+     "maxHailSize": [
+      "0.00"
+     ],
+     "tornadoDetection": [
+      "RADAR INDICATED"
+     ],
+     "BLOCKCHANNEL": [
+      "EAS",
+      "NWEM"
+     ],
+     "EAS-ORG": [
+      "WXR"
+     ],
+     "VTEC": [
+      "/O.NEW.KMFL.TO.W.0007.261215T1012Z-261215T1045Z/"
+     ],
+     "eventEndingTime": [
+      "2026-12-15T05:45:00-05:00"
+     ],
+     "WEAHandling": [
+      "Imminent Threat"
+     ],
+     "CMAMtext": [
+      "NWS: TORNADO WARNING in this area til 5:45 AM EST. Take shelter now. Check media."
+     ],
+     "CMAMlongtext": [
+      "National Weather Service: TORNADO WARNING in this area until 5:45 AM EST. Take shelter now in a basement or an interior room on the lowest floor of a sturdy building. If you are outdoors, in a mobile home, or in a vehicle, move to the closest substantial shelter and protect yourself from flying debris. Check media."
+     ]
+    },
+    "scope": "Public",
+    "code": "IPAWSv1.0",
+    "language": "en-US",
+    "web": "http://www.weather.gov",
+    "eventCode": {
+     "SAME": [
+      "TOR"
+     ],
+     "NationalWeatherService": [
+      "TOW"
+     ]
+    },
+    "replacedBy": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.f357efcc162b4649b3ef7395cd38aaf05b4c4f11.001.1",
+    "replacedAt": "2026-12-15T05:26:00-05:00"
+   }
+  },
+  {
+   "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.c0fff419977198854ced73898b4b4c29ec42243f.001.1",
+   "type": "Feature",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       -80.17,
+       25.98
+      ],
+      [
+       -80.26,
+       26.01
+      ],
+      [
+       -80.18,
+       26.12
+      ],
+      [
+       -80.11,
+       26.09
+      ],
+      [
+       -80.17,
+       25.98
+      ]
+     ]
+    ]
+   },
+   "properties": {
+    "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.c0fff419977198854ced73898b4b4c29ec42243f.001.1",
+    "@type": "wx:Alert",
+    "id": "urn:oid:2.49.0.1.840.0.c0fff419977198854ced73898b4b4c29ec42243f.001.1",
+    "areaDesc": "Broward, FL",
+    "geocode": {
+     "SAME": [
+      "012011"
+     ],
+     "UGC": [
+      "FLC011"
+     ]
+    },
+    "affectedZones": [
+     "https://api.weather.gov/zones/county/FLC011"
+    ],
+    "references": [],
+    "sent": "2026-12-15T01:13:00-05:00",
+    "effective": "2026-12-15T01:13:00-05:00",
+    "onset": "2026-12-15T01:13:00-05:00",
+    "expires": "2026-12-15T01:30:00-05:00",
+    "ends": "2026-12-15T01:30:00-05:00",
+    "status": "Actual",
+    "messageType": "Alert",
+    "category": "Met",
+    "severity": "Extreme",
+    "certainty": "Observed",
+    "urgency": "Immediate",
+    "event": "Tornado Warning",
+    "sender": "w-nws.webmaster@noaa.gov",
+    "senderName": "NWS Miami FL",
+    "headline": "Tornado Warning issued December 15 at 1:13AM EST until December 15 at 1:30AM EST by NWS Miami FL",
+    "description": "TORMFL\n\nThe National Weather Service in Miami has issued a\n\n* Tornado Warning for...\nSouthern Broward County in southeastern Florida...\n\n* Until 130 AM EST.\n\n* At 113 AM EST, a severe thunderstorm capable of producing a tornado\nwas located over Oak Point, or over Hollywood, moving northeast at\n25 mph.\n\nHAZARD...Tornado.\n\nSOURCE...Radar indicated rotation.\n\nIMPACT...Flying debris will be dangerous to those caught without\nshelter. Mobile homes will be damaged or destroyed. Damage\nto roofs, windows and vehicles will occur. Tree damage is\nlikely.\n\n* Locations impacted include...\nFort Lauderdale, Hollywood, Dania Beach, West Park, Estates Of Fort\nLauderdale, Oak Point, Ravenswood Estates, Chambers Estates, Fort\nLauderdale - Hollywood International Airport, Chula Vista, Pembroke\nPark, Intersection I-595 And I-95 and Riverland Village.",
+    "instruction": "Move to an interior room on the lowest floor of a well-built building\naway from windows. If you are outdoors, in a mobile home, or in a\nvehicle, move to the closest substantial shelter and protect yourself\nfrom flying debris.",
+    "response": "Shelter",
+    "note": null,
+    "parameters": {
+     "AWIPSidentifier": [
+      "TORMFL"
+     ],
+     "WMOidentifier": [
+      "WFUS52 KMFL 150613"
+     ],
+     "eventMotionDescription": [
+      "2026-12-15T06:12:00-00:00...storm...210DEG...22KT...26.02,-80.19"
+     ],
+     "maxHailSize": [
+      "0.00"
+     ],
+     "tornadoDetection": [
+      "RADAR INDICATED"
+     ],
+     "BLOCKCHANNEL": [
+      "EAS",
+      "NWEM"
+     ],
+     "EAS-ORG": [
+      "WXR"
+     ],
+     "VTEC": [
+      "/O.NEW.KMFL.TO.W.0006.261215T0613Z-261215T0630Z/"
+     ],
+     "eventEndingTime": [
+      "2026-12-15T01:30:00-05:00"
+     ],
+     "WEAHandling": [
+      "Imminent Threat"
+     ],
+     "CMAMtext": [
+      "NWS: TORNADO WARNING in this area til 1:30 AM EST. Take shelter now. Check media."
+     ],
+     "CMAMlongtext": [
+      "National Weather Service: TORNADO WARNING in this area until 1:30 AM EST. Take shelter now in a basement or an interior room on the lowest floor of a sturdy building. If you are outdoors, in a mobile home, or in a vehicle, move to the closest substantial shelter and protect yourself from flying debris. Check media."
+     ]
+    },
+    "scope": "Public",
+    "code": "IPAWSv1.0",
+    "language": "en-US",
+    "web": "http://www.weather.gov",
+    "eventCode": {
+     "SAME": [
+      "TOR"
+     ],
+     "NationalWeatherService": [
+      "TOW"
+     ]
+    },
+    "replacedBy": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.5b3700211616d09ecf5b7508c0b861bd3553e7a5.001.1",
+    "replacedAt": "2026-12-15T01:28:00-05:00"
+   }
+  },
+  {
+   "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.f357efcc162b4649b3ef7395cd38aaf05b4c4f11.001.1",
+   "type": "Feature",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       -80.98,
+       26.26
+      ],
+      [
+       -81.02,
+       26.29
+      ],
+      [
+       -80.78,
+       26.53
+      ],
+      [
+       -80.58,
+       26.35
+      ],
+      [
+       -80.88,
+       26.25
+      ],
+      [
+       -80.88,
+       26.26
+      ],
+      [
+       -80.98,
+       26.26
+      ]
+     ]
+    ]
+   },
+   "properties": {
+    "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.f357efcc162b4649b3ef7395cd38aaf05b4c4f11.001.1",
+    "@type": "wx:Alert",
+    "id": "urn:oid:2.49.0.1.840.0.f357efcc162b4649b3ef7395cd38aaf05b4c4f11.001.1",
+    "areaDesc": "Broward, FL; Hendry, FL; Palm Beach, FL",
+    "geocode": {
+     "SAME": [
+      "012011",
+      "012051",
+      "012099"
+     ],
+     "UGC": [
+      "FLC011",
+      "FLC051",
+      "FLC099"
+     ]
+    },
+    "affectedZones": [
+     "https://api.weather.gov/zones/county/FLC011",
+     "https://api.weather.gov/zones/county/FLC051",
+     "https://api.weather.gov/zones/county/FLC099"
+    ],
+    "references": [
+     {
+      "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.80537f3c40f1874bfb785a8fc6ca79791451a669.001.1",
+      "identifier": "urn:oid:2.49.0.1.840.0.80537f3c40f1874bfb785a8fc6ca79791451a669.001.1",
+      "sender": "w-nws.webmaster@noaa.gov",
+      "sent": "2026-12-15T05:12:00-05:00"
+     }
+    ],
+    "sent": "2026-12-15T05:26:00-05:00",
+    "effective": "2026-12-15T05:26:00-05:00",
+    "onset": "2026-12-15T05:26:00-05:00",
+    "expires": "2026-12-15T05:41:13-05:00",
+    "ends": "2026-12-15T05:45:00-05:00",
+    "status": "Actual",
+    "messageType": "Cancel",
+    "category": "Met",
+    "severity": "Minor",
+    "certainty": "Observed",
+    "urgency": "Past",
+    "event": "Tornado Warning",
+    "sender": "w-nws.webmaster@noaa.gov",
+    "senderName": "NWS Miami FL",
+    "headline": "The Tornado Warning has been cancelled.",
+    "description": "The Tornado Warning has been cancelled and is no longer in effect.",
+    "instruction": null,
+    "response": "AllClear",
+    "note": null,
+    "parameters": {
+     "AWIPSidentifier": [
+      "SVSMFL"
+     ],
+     "WMOidentifier": [
+      "WWUS52 KMFL 151026"
+     ],
+     "NWSheadline": [
+      "TORNADO WARNING IS CANCELLED FOR NORTHERN BROWARD, SOUTHWESTERN PALM BEACH AND SOUTHEASTERN HENDRY COUNTIES"
+     ],
+     "eventMotionDescription": [
+      "2026-12-15T10:12:00-00:00...storm...231DEG...26KT...26.27,-80.92"
+     ],
+     "BLOCKCHANNEL": [
+      "EAS",
+      "NWEM",
+      "CMAS"
+     ],
+     "EAS-ORG": [
+      "WXR"
+     ],
+     "VTEC": [
+      "/O.CAN.KMFL.TO.W.0007.000000T0000Z-261215T1045Z/"
+     ],
+     "eventEndingTime": [
+      "2026-12-15T05:45:00-05:00"
+     ]
+    },
+    "scope": "Public",
+    "code": "IPAWSv1.0",
+    "language": "en-US",
+    "web": "http://www.weather.gov",
+    "eventCode": {
+     "SAME": [
+      "SVS"
+     ],
+     "NationalWeatherService": [
+      "TOW"
+     ]
+    }
+   }
+  },
+  {
+   "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.e0dec975fcd02fbf602c0c86d8b9abb40b9556d6.001.1",
+   "type": "Feature",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       -79.69,
+       32.85
+      ],
+      [
+       -79.78,
+       33.01
+      ],
+      [
+       -79.64,
+       33.29
+      ],
+      [
+       -79.56,
+       33.27
+      ],
+      [
+       -79.49,
+       33.24
+      ],
+      [
+       -79.48,
+       33.25
+      ],
+      [
+       -79.48,
+       33.24
+      ],
+      [
+       -79.46,
+       33.24
+      ],
+      [
+       -79.46,
+       33.22
+      ],
+      [
+       -79.35,
+       33.16
+      ],
+      [
+       -79.27,
+       33.14
+      ],
+      [
+       -79.28,
+       33.12
+      ],
+      [
+       -79.26,
+       33.11
+      ],
+      [
+       -79.34,
+       33.06
+      ],
+      [
+       -79.35,
+       32.99
+      ],
+      [
+       -79.38,
+       32.98
+      ],
+      [
+       -79.53,
+       33
+      ],
+      [
+       -79.57,
+       32.96
+      ],
+      [
+       -79.55,
+       32.94
+      ],
+      [
+       -79.55,
+       32.9
+      ],
+      [
+       -79.69,
+       32.85
+      ]
+     ]
+    ]
+   },
+   "properties": {
+    "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.e0dec975fcd02fbf602c0c86d8b9abb40b9556d6.001.1",
+    "@type": "wx:Alert",
+    "id": "urn:oid:2.49.0.1.840.0.e0dec975fcd02fbf602c0c86d8b9abb40b9556d6.001.1",
+    "areaDesc": "Berkeley, SC; Charleston, SC",
+    "geocode": {
+     "SAME": [
+      "045015",
+      "045019"
+     ],
+     "UGC": [
+      "SCC015",
+      "SCC019"
+     ]
+    },
+    "affectedZones": [
+     "https://api.weather.gov/zones/county/SCC015",
+     "https://api.weather.gov/zones/county/SCC019"
+    ],
+    "references": [],
+    "sent": "2026-12-14T09:12:00-05:00",
+    "effective": "2026-12-14T09:12:00-05:00",
+    "onset": "2026-12-14T09:12:00-05:00",
+    "expires": "2026-12-14T10:15:00-05:00",
+    "ends": "2026-12-14T10:15:00-05:00",
+    "status": "Actual",
+    "messageType": "Alert",
+    "category": "Met",
+    "severity": "Severe",
+    "certainty": "Observed",
+    "urgency": "Immediate",
+    "event": "Severe Thunderstorm Warning",
+    "sender": "w-nws.webmaster@noaa.gov",
+    "senderName": "NWS Charleston SC",
+    "headline": "Severe Thunderstorm Warning issued December 14 at 9:12AM EST until December 14 at 10:15AM EST by NWS Charleston SC",
+    "description": "SVRCHS\n\nThe National Weather Service in Charleston has issued a\n\n* Severe Thunderstorm Warning for portions of...\nBerkeley County in southeastern South Carolina...\nCharleston County in southeastern South Carolina...\n\n* Until 1015 AM EST.\n\n* At 912 AM EST, severe thunderstorms were located along a line from\n10 miles north of Hampton Plantation State Park to over Awendaw,\nmoving northeast at 30 mph.\n\nHAZARD...70 mph wind gusts.\n\nSOURCE...Radar indicated. This line of storms has a history of\nproducing damaging winds.\n\nIMPACT...Expect considerable tree damage. Damage is likely to\nmobile homes, roofs, and outbuildings.\n\n* Locations impacted include...\nMount Pleasant, McClellanville, Awendaw, Hampton Plantation State\nPark, Garris Landing, Lighthouse Island, Bull Island, Cape Romain,\nSantee Coastal Reserve and Cape Island.",
+    "instruction": "Anyone outdoors should move to shelter inside a well-built structure\nand stay away from windows. These storms are capable of producing\nwidespread damaging winds.\n\nIntense thunderstorm lines can produce brief tornadoes and widespread\nsignificant wind damage. Although a tornado is not immediately\nlikely, it is best to move to an interior room on the lowest floor of\na building. These storms may cause serious injury and significant\nproperty damage.",
+    "response": "Shelter",
+    "note": null,
+    "parameters": {
+     "AWIPSidentifier": [
+      "SVRCHS"
+     ],
+     "WMOidentifier": [
+      "WUUS52 KCHS 141412"
+     ],
+     "eventMotionDescription": [
+      "2026-12-14T14:12:00-00:00...storm...223DEG...24KT...33.34,-79.5 33.09,-79.54 32.99,-79.64"
+     ],
+     "windThreat": [
+      "RADAR INDICATED"
+     ],
+     "maxWindGust": [
+      "70 MPH"
+     ],
+     "hailThreat": [
+      "RADAR INDICATED"
+     ],
+     "maxHailSize": [
+      "0.00"
+     ],
+     "thunderstormDamageThreat": [
+      "CONSIDERABLE"
+     ],
+     "BLOCKCHANNEL": [
+      "EAS",
+      "NWEM",
+      "CMAS"
+     ],
+     "EAS-ORG": [
+      "WXR"
+     ],
+     "VTEC": [
+      "/O.NEW.KCHS.SV.W.0099.261214T1412Z-261214T1515Z/"
+     ],
+     "eventEndingTime": [
+      "2026-12-14T10:15:00-05:00"
+     ]
+    },
+    "scope": "Public",
+    "code": "IPAWSv1.0",
+    "language": "en-US",
+    "web": "http://www.weather.gov",
+    "eventCode": {
+     "SAME": [
+      "SVR"
+     ],
+     "NationalWeatherService": [
+      "SVW"
+     ]
+    },
+    "replacedBy": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.b3f0c34c530766fcb2a63b4a25458582afe3a7e8.001.1",
+    "replacedAt": "2026-12-14T09:59:00-05:00"
+   }
+  },
+  {
+   "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.f90e71d75646cea77cef0787ea07ad214b06b89a.001.1",
+   "type": "Feature",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       -79.9,
+       32.81
+      ],
+      [
+       -79.76,
+       33.33
+      ],
+      [
+       -79.56,
+       33.27
+      ],
+      [
+       -79.49,
+       33.24
+      ],
+      [
+       -79.48,
+       33.25
+      ],
+      [
+       -79.48,
+       33.24
+      ],
+      [
+       -79.46,
+       33.24
+      ],
+      [
+       -79.35,
+       33.16
+      ],
+      [
+       -79.27,
+       33.14
+      ],
+      [
+       -79.28,
+       33.12
+      ],
+      [
+       -79.26,
+       33.11
+      ],
+      [
+       -79.34,
+       33.06
+      ],
+      [
+       -79.34,
+       33.01
+      ],
+      [
+       -79.37,
+       32.98
+      ],
+      [
+       -79.53,
+       33
+      ],
+      [
+       -79.57,
+       32.96
+      ],
+      [
+       -79.55,
+       32.93
+      ],
+      [
+       -79.56,
+       32.89
+      ],
+      [
+       -79.66,
+       32.83
+      ],
+      [
+       -79.7,
+       32.78
+      ],
+      [
+       -79.9,
+       32.81
+      ]
+     ]
+    ]
+   },
+   "properties": {
+    "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.f90e71d75646cea77cef0787ea07ad214b06b89a.001.1",
+    "@type": "wx:Alert",
+    "id": "urn:oid:2.49.0.1.840.0.f90e71d75646cea77cef0787ea07ad214b06b89a.001.1",
+    "areaDesc": "Berkeley, SC; Charleston, SC",
+    "geocode": {
+     "SAME": [
+      "045015",
+      "045019"
+     ],
+     "UGC": [
+      "SCC015",
+      "SCC019"
+     ]
+    },
+    "affectedZones": [
+     "https://api.weather.gov/zones/county/SCC015",
+     "https://api.weather.gov/zones/county/SCC019"
+    ],
+    "references": [
+     {
+      "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.6eaa50b880640b29f70811c3cb02718cf53d0a1c.001.1",
+      "identifier": "urn:oid:2.49.0.1.840.0.6eaa50b880640b29f70811c3cb02718cf53d0a1c.001.1",
+      "sender": "w-nws.webmaster@noaa.gov",
+      "sent": "2026-12-14T08:18:00-05:00"
+     }
+    ],
+    "sent": "2026-12-14T08:56:00-05:00",
+    "effective": "2026-12-14T08:56:00-05:00",
+    "onset": "2026-12-14T08:56:00-05:00",
+    "expires": "2026-12-14T09:15:00-05:00",
+    "ends": "2026-12-14T09:15:00-05:00",
+    "status": "Actual",
+    "messageType": "Update",
+    "category": "Met",
+    "severity": "Severe",
+    "certainty": "Observed",
+    "urgency": "Immediate",
+    "event": "Severe Thunderstorm Warning",
+    "sender": "w-nws.webmaster@noaa.gov",
+    "senderName": "NWS Charleston SC",
+    "headline": "Severe Thunderstorm Warning issued December 14 at 8:56AM EST until December 14 at 9:15AM EST by NWS Charleston SC",
+    "description": "At 856 AM EST, severe thunderstorms were located along a line from 11\nmiles northwest of Hampton Plantation State Park to near Capers\nInlet, moving east at 45 mph.\n\nHAZARD...70 mph wind gusts.\n\nSOURCE...Radar indicated.\n\nIMPACT...Expect considerable tree damage. Damage is likely to mobile\nhomes, roofs, and outbuildings.\n\nLocations impacted include...\nMount Pleasant, McClellanville, Daniel Island, Isle Of Palms,\nAwendaw, Jamestown, Garris Landing, Bull Island, Huger and Price\nInlet.\n\nThis includes I-526 between mile markers 27 and 31.",
+    "instruction": "Anyone outdoors should move to shelter inside a well-built structure\nand stay away from windows. These storms are capable of producing\nwidespread damaging winds.\n\nIntense thunderstorm lines can produce brief tornadoes and widespread\nsignificant wind damage. Although a tornado is not immediately\nlikely, it is best to move to an interior room on the lowest floor of\na building. These storms may cause serious injury and significant\nproperty damage.",
+    "response": "Shelter",
+    "note": null,
+    "parameters": {
+     "AWIPSidentifier": [
+      "SVSCHS"
+     ],
+     "WMOidentifier": [
+      "WWUS52 KCHS 141356"
+     ],
+     "NWSheadline": [
+      "SEVERE THUNDERSTORM WARNING REMAINS IN EFFECT UNTIL 915 AM EST FOR BERKELEY AND CHARLESTON COUNTIES"
+     ],
+     "eventMotionDescription": [
+      "2026-12-14T13:18:00-00:00...storm...249DEG...40KT...33.19,-79.99 33.06,-80.01 32.75,-80.17"
+     ],
+     "windThreat": [
+      "RADAR INDICATED"
+     ],
+     "maxWindGust": [
+      "70 MPH"
+     ],
+     "hailThreat": [
+      "RADAR INDICATED"
+     ],
+     "maxHailSize": [
+      "0.00"
+     ],
+     "thunderstormDamageThreat": [
+      "CONSIDERABLE"
+     ],
+     "BLOCKCHANNEL": [
+      "EAS",
+      "NWEM",
+      "CMAS"
+     ],
+     "EAS-ORG": [
+      "WXR"
+     ],
+     "VTEC": [
+      "/O.CON.KCHS.SV.W.0098.000000T0000Z-261214T1415Z/"
+     ],
+     "eventEndingTime": [
+      "2026-12-14T09:15:00-05:00"
+     ]
+    },
+    "scope": "Public",
+    "code": "IPAWSv1.0",
+    "language": "en-US",
+    "web": "http://www.weather.gov",
+    "eventCode": {
+     "SAME": [
+      "SVS"
+     ],
+     "NationalWeatherService": [
+      "SVW"
+     ]
+    }
+   }
+  },
+  {
+   "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.3beca999c6947a68431fcf979a0452f0c219c2df.001.1",
+   "type": "Feature",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       -75.77,
+       38.69
+      ],
+      [
+       -75.8,
+       38.68
+      ],
+      [
+       -75.8,
+       38.7
+      ],
+      [
+       -75.84,
+       38.71
+      ],
+      [
+       -75.9,
+       38.7
+      ],
+      [
+       -75.97,
+       38.92
+      ],
+      [
+       -75.37,
+       39.19
+      ],
+      [
+       -75.36,
+       39.06
+      ],
+      [
+       -75.15,
+       38.83
+      ],
+      [
+       -75.08,
+       38.83
+      ],
+      [
+       -75.06,
+       38.79
+      ],
+      [
+       -75.7,
+       38.63
+      ],
+      [
+       -75.77,
+       38.69
+      ]
+     ]
+    ]
+   },
+   "properties": {
+    "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.3beca999c6947a68431fcf979a0452f0c219c2df.001.1",
+    "@type": "wx:Alert",
+    "id": "urn:oid:2.49.0.1.840.0.3beca999c6947a68431fcf979a0452f0c219c2df.001.1",
+    "areaDesc": "Kent, DE; Sussex, DE; Caroline, MD; Talbot, MD",
+    "geocode": {
+     "SAME": [
+      "010001",
+      "010005",
+      "024011",
+      "024041"
+     ],
+     "UGC": [
+      "DEC001",
+      "DEC005",
+      "MDC011",
+      "MDC041"
+     ]
+    },
+    "affectedZones": [
+     "https://api.weather.gov/zones/county/DEC001",
+     "https://api.weather.gov/zones/county/DEC005",
+     "https://api.weather.gov/zones/county/MDC011",
+     "https://api.weather.gov/zones/county/MDC041"
+    ],
+    "references": [],
+    "sent": "2026-12-15T21:23:00-05:00",
+    "effective": "2026-12-15T21:23:00-05:00",
+    "onset": "2026-12-15T21:23:00-05:00",
+    "expires": "2026-12-15T22:15:00-05:00",
+    "ends": "2026-12-15T22:15:00-05:00",
+    "status": "Actual",
+    "messageType": "Alert",
+    "category": "Met",
+    "severity": "Severe",
+    "certainty": "Observed",
+    "urgency": "Immediate",
+    "event": "Severe Thunderstorm Warning",
+    "sender": "w-nws.webmaster@noaa.gov",
+    "senderName": "NWS Mount Holly NJ",
+    "headline": "Severe Thunderstorm Warning issued December 15 at 9:23PM EST until December 15 at 10:15PM EST by NWS Mount Holly NJ",
+    "description": "SVRPHI\n\nThe National Weather Service in Mount Holly NJ has issued a\n\n* Severe Thunderstorm Warning for...\nNorthern Sussex County in southern Delaware...\nSouthern Kent County in central Delaware...\nNortheastern Talbot County in eastern Maryland...\nCaroline County in eastern Maryland...\n\n* Until 1015 PM EST.\n\n* At 923 PM EST, a severe thunderstorm was located over Agner, or 11\nmiles north of Hurlock, moving northeast at 50 mph.\n\nHAZARD...60 mph wind gusts.\n\nSOURCE...Radar indicated.\n\nIMPACT...Damage to roofs, siding, trees, and power lines is\npossible.\n\n* Locations impacted include...\nDover, Georgetown, Milford, Seaford, Denton, Harrington, Camden,\nLewes, Federalsburg, Milton, Bridgeville, Greensboro, Ridgely,\nPreston, Ellendale, Bowers, Queen Anne, Woodside, Viola, and\nSmithville.",
+    "instruction": "For your protection move to an interior room on the lowest floor of a\nbuilding.\n\nTorrential rainfall is occurring with this storm, and may lead to\nflash flooding. Do not drive your vehicle through flooded roadways.",
+    "response": "Shelter",
+    "note": null,
+    "parameters": {
+     "AWIPSidentifier": [
+      "SVRPHI"
+     ],
+     "WMOidentifier": [
+      "WUUS51 KPHI 160223"
+     ],
+     "eventMotionDescription": [
+      "2026-12-16T02:23:00-00:00...storm...244DEG...44KT...38.78,-75.78"
+     ],
+     "windThreat": [
+      "RADAR INDICATED"
+     ],
+     "maxWindGust": [
+      "60 MPH"
+     ],
+     "hailThreat": [
+      "RADAR INDICATED"
+     ],
+     "maxHailSize": [
+      "Up to .75"
+     ],
+     "BLOCKCHANNEL": [
+      "EAS",
+      "NWEM",
+      "CMAS"
+     ],
+     "EAS-ORG": [
+      "WXR"
+     ],
+     "VTEC": [
+      "/O.NEW.KPHI.SV.W.0389.261216T0223Z-261216T0315Z/"
+     ],
+     "eventEndingTime": [
+      "2026-12-15T22:15:00-05:00"
+     ]
+    },
+    "scope": "Public",
+    "code": "IPAWSv1.0",
+    "language": "en-US",
+    "web": "http://www.weather.gov",
+    "eventCode": {
+     "SAME": [
+      "SVR"
+     ],
+     "NationalWeatherService": [
+      "SVW"
+     ]
+    },
+    "replacedBy": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.b0ef6955d4464626cadaacab26f01919b12fa0de.001.1",
+    "replacedAt": "2026-12-15T21:57:00-05:00"
+   }
+  },
+  {
+   "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.c794e9e231876685c7b9c90ede006aa404672f02.001.1",
+   "type": "Feature",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       -78.63,
+       36.1
+      ],
+      [
+       -78.68,
+       36.08
+      ],
+      [
+       -78.72,
+       36.08
+      ],
+      [
+       -78.75,
+       36.07
+      ],
+      [
+       -78.76,
+       36.09
+      ],
+      [
+       -78.74,
+       36.16
+      ],
+      [
+       -78.66,
+       36.14
+      ],
+      [
+       -78.63,
+       36.1
+      ]
+     ]
+    ]
+   },
+   "properties": {
+    "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.c794e9e231876685c7b9c90ede006aa404672f02.001.1",
+    "@type": "wx:Alert",
+    "id": "urn:oid:2.49.0.1.840.0.c794e9e231876685c7b9c90ede006aa404672f02.001.1",
+    "areaDesc": "Granville, NC",
+    "geocode": {
+     "SAME": [
+      "037077"
+     ],
+     "UGC": [
+      "NCC077"
+     ]
+    },
+    "affectedZones": [
+     "https://api.weather.gov/zones/county/NCC077"
+    ],
+    "references": [],
+    "sent": "2026-12-15T17:30:00-05:00",
+    "effective": "2026-12-15T17:30:00-05:00",
+    "onset": "2026-12-15T17:30:00-05:00",
+    "expires": "2026-12-15T17:40:00-05:00",
+    "ends": "2026-12-15T17:30:00-05:00",
+    "status": "Actual",
+    "messageType": "Alert",
+    "category": "Met",
+    "severity": "Severe",
+    "certainty": "Observed",
+    "urgency": "Immediate",
+    "event": "Severe Thunderstorm Warning",
+    "sender": "w-nws.webmaster@noaa.gov",
+    "senderName": "NWS Raleigh NC",
+    "headline": "Severe Thunderstorm Warning issued December 15 at 5:30PM EST until December 15 at 5:30PM EST by NWS Raleigh NC",
+    "description": "The storm which prompted the warning has weakened below severe limits\nand exited the warned area. Therefore, the warning has been allowed\nto expire. To report severe weather, contact your nearest law\nenforcement agency. They will send your report to the National\nWeather Service office.",
+    "instruction": null,
+    "response": "Shelter",
+    "note": null,
+    "parameters": {
+     "AWIPSidentifier": [
+      "SVSRAH"
+     ],
+     "WMOidentifier": [
+      "WWUS52 KRAH 152230"
+     ],
+     "NWSheadline": [
+      "SEVERE THUNDERSTORM WARNING HAS EXPIRED FOR SOUTHWESTERN GRANVILLE COUNTY"
+     ],
+     "eventMotionDescription": [
+      "2026-12-15T22:24:00-00:00...storm...230DEG...27KT...36.1,-78.7"
+     ],
+     "BLOCKCHANNEL": [
+      "EAS",
+      "NWEM",
+      "CMAS"
+     ],
+     "EAS-ORG": [
+      "WXR"
+     ],
+     "VTEC": [
+      "/O.EXP.KRAH.SV.W.0307.000000T0000Z-261215T2230Z/"
+     ],
+     "eventEndingTime": [
+      "2026-12-15T17:30:00-05:00"
+     ],
+     "expiredReferences": [
+      "w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.c4cb7678ba86fea7b9bfe9c319d6e86b7b82839b.001.1,2026-12-15T17:08:00-05:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.d870b84e8f32f1febe58cd9eefb508d79ccb7f92.001.1,2026-12-15T16:40:00-05:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.ecec6898df112a76c2af81ac73beddbda3c87a61.002.1,2026-12-15T17:24:00-05:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.2fbbe9ac36e8b6b1c825693121b36f80544024ba.001.1,2026-12-15T17:14:00-05:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.6d5fba4f7a5ad28ae026228e0c910e01ed2d1544.002.1,2026-12-15T16:51:00-05:00"
+     ]
+    },
+    "scope": "Public",
+    "code": "IPAWSv1.0",
+    "language": "en-US",
+    "web": "http://www.weather.gov",
+    "eventCode": {
+     "SAME": [
+      "SVS"
+     ],
+     "NationalWeatherService": [
+      "SVW"
+     ]
+    }
+   }
+  },
+  {
+   "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.297ba5ddd3ec00b04e7d3b8ca668ff3ff4ad9769.001.1",
+   "type": "Feature",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       -80.15,
+       25.76
+      ],
+      [
+       -80.14,
+       25.81
+      ],
+      [
+       -80.12,
+       25.81
+      ],
+      [
+       -80.13,
+       25.76
+      ],
+      [
+       -80.15,
+       25.76
+      ]
+     ]
+    ]
+   },
+   "properties": {
+    "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.297ba5ddd3ec00b04e7d3b8ca668ff3ff4ad9769.001.1",
+    "@type": "wx:Alert",
+    "id": "urn:oid:2.49.0.1.840.0.297ba5ddd3ec00b04e7d3b8ca668ff3ff4ad9769.001.1",
+    "areaDesc": "Miami-Dade, FL",
+    "geocode": {
+     "SAME": [
+      "012086"
+     ],
+     "UGC": [
+      "FLC086"
+     ]
+    },
+    "affectedZones": [
+     "https://api.weather.gov/zones/county/FLC086"
+    ],
+    "references": [],
+    "sent": "2026-12-18T22:30:00-05:00",
+    "effective": "2026-12-18T22:30:00-05:00",
+    "onset": "2026-12-18T22:30:00-05:00",
+    "expires": "2026-12-19T00:30:00-05:00",
+    "ends": "2026-12-19T00:30:00-05:00",
+    "status": "Actual",
+    "messageType": "Alert",
+    "category": "Met",
+    "severity": "Severe",
+    "certainty": "Likely",
+    "urgency": "Immediate",
+    "event": "Flash Flood Warning",
+    "sender": "w-nws.webmaster@noaa.gov",
+    "senderName": "NWS Miami FL",
+    "headline": "Flash Flood Warning issued December 18 at 10:30PM EST until December 19 at 12:30AM EST by NWS Miami FL",
+    "description": "FFWMFL\n\nThe National Weather Service in Miami has issued a\n\n* Flash Flood Warning for...\nMiami-Dade County in southeastern Florida...\n\n* Until 1230 AM EST.\n\n* At 1030 PM EST, Doppler radar indicated thunderstorms producing\nheavy rain across the warned area. Between 2 and 4 inches of rain\nhave fallen. Additional rainfall amounts of 1 to 3 inches are\npossible in the warned area. Flash flooding is ongoing or expected\nto begin shortly.\n\nHAZARD...Flash flooding caused by thunderstorms.\n\nSOURCE...Radar indicated.\n\nIMPACT...Flash flooding of small creeks and streams, urban areas,\nhighways, streets and underpasses as well as other poor\ndrainage and low-lying areas.\n\n* Some locations that will experience flash flooding include...\nMiami Beach and Fisher Island.",
+    "instruction": "Turn around, don't drown when encountering flooded roads. Most flood\ndeaths occur in vehicles.\n\nBe especially cautious at night when it is harder to recognize the\ndangers of flooding.",
+    "response": "Avoid",
+    "note": null,
+    "parameters": {
+     "AWIPSidentifier": [
+      "FFWMFL"
+     ],
+     "WMOidentifier": [
+      "WGUS52 KMFL 190330"
+     ],
+     "flashFloodDetection": [
+      "RADAR INDICATED"
+     ],
+     "BLOCKCHANNEL": [
+      "EAS",
+      "NWEM",
+      "CMAS"
+     ],
+     "EAS-ORG": [
+      "WXR"
+     ],
+     "VTEC": [
+      "/O.NEW.KMFL.FF.W.0026.261219T0330Z-261219T0530Z/"
+     ],
+     "eventEndingTime": [
+      "2026-12-19T00:30:00-05:00"
+     ]
+    },
+    "scope": "Public",
+    "code": "IPAWSv1.0",
+    "language": "en-US",
+    "web": "http://www.weather.gov",
+    "eventCode": {
+     "SAME": [
+      "FFW"
+     ],
+     "NationalWeatherService": [
+      "FFW"
+     ]
+    },
+    "replacedBy": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.135f9909d1caf7db33b1cf81fa8f743412688e8c.001.1",
+    "replacedAt": "2026-12-18T23:27:00-05:00"
+   }
+  },
+  {
+   "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.0212194894f48c1bbf28e23ab4d4af7cf2cb9aa4.001.1",
+   "type": "Feature",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       -80.16,
+       26.04
+      ],
+      [
+       -80.15,
+       26.11
+      ],
+      [
+       -80.11,
+       26.11
+      ],
+      [
+       -80.11,
+       26.04
+      ],
+      [
+       -80.16,
+       26.04
+      ]
+     ]
+    ]
+   },
+   "properties": {
+    "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.0212194894f48c1bbf28e23ab4d4af7cf2cb9aa4.001.1",
+    "@type": "wx:Alert",
+    "id": "urn:oid:2.49.0.1.840.0.0212194894f48c1bbf28e23ab4d4af7cf2cb9aa4.001.1",
+    "areaDesc": "Broward, FL",
+    "geocode": {
+     "SAME": [
+      "012011"
+     ],
+     "UGC": [
+      "FLC011"
+     ]
+    },
+    "affectedZones": [
+     "https://api.weather.gov/zones/county/FLC011"
+    ],
+    "references": [],
+    "sent": "2026-12-17T11:52:00-05:00",
+    "effective": "2026-12-17T11:52:00-05:00",
+    "onset": "2026-12-17T11:52:00-05:00",
+    "expires": "2026-12-17T13:15:00-05:00",
+    "ends": "2026-12-17T13:15:00-05:00",
+    "status": "Actual",
+    "messageType": "Alert",
+    "category": "Met",
+    "severity": "Severe",
+    "certainty": "Likely",
+    "urgency": "Immediate",
+    "event": "Flash Flood Warning",
+    "sender": "w-nws.webmaster@noaa.gov",
+    "senderName": "NWS Miami FL",
+    "headline": "Flash Flood Warning issued December 17 at 11:52AM EST until December 17 at 1:15PM EST by NWS Miami FL",
+    "description": "FFWMFL\n\nThe National Weather Service in Miami has issued a\n\n* Flash Flood Warning for...\nCentral Broward County in southeastern Florida...\n\n* Until 115 PM EST.\n\n* At 1152 AM EST, Doppler radar and automated rain gauges indicated\nthunderstorms producing heavy rain over Fort Lauderdale - Hollywood\nInternational Airport, or near Hollywood, moving northeast at 5\nmph. Between 3 and 4 inches of rain have fallen. Additional\nrainfall amounts of 1 to 3 inches are possible in the warned area.\nFlash flooding is ongoing or expected to begin shortly.\n\nHAZARD...Flash flooding caused by thunderstorms.\n\nSOURCE...Radar and automated gauges.\n\nIMPACT...Flash flooding of small creeks and streams, urban areas,\nhighways, streets and underpasses as well as other poor\ndrainage and low-lying areas.\n\n* Some locations that will experience flash flooding include...\nFort Lauderdale, Hollywood, Dania Beach, Fort Lauderdale -\nHollywood International Airport and Port Everglades.",
+    "instruction": "Turn around, don't drown when encountering flooded roads. Most flood\ndeaths occur in vehicles.\n\nBe aware of your surroundings and do not drive on flooded roads.",
+    "response": "Avoid",
+    "note": null,
+    "parameters": {
+     "AWIPSidentifier": [
+      "FFWMFL"
+     ],
+     "WMOidentifier": [
+      "WGUS52 KMFL 171652"
+     ],
+     "flashFloodDetection": [
+      "RADAR AND GAUGE INDICATED"
+     ],
+     "BLOCKCHANNEL": [
+      "EAS",
+      "NWEM",
+      "CMAS"
+     ],
+     "EAS-ORG": [
+      "WXR"
+     ],
+     "VTEC": [
+      "/O.NEW.KMFL.FF.W.0025.261217T1652Z-261217T1815Z/"
+     ],
+     "eventEndingTime": [
+      "2026-12-17T13:15:00-05:00"
+     ]
+    },
+    "scope": "Public",
+    "code": "IPAWSv1.0",
+    "language": "en-US",
+    "web": "http://www.weather.gov",
+    "eventCode": {
+     "SAME": [
+      "FFW"
+     ],
+     "NationalWeatherService": [
+      "FFW"
+     ]
+    },
+    "replacedBy": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.258ae2da815f242e6c1b02727763d88c1a6f397e.001.1",
+    "replacedAt": "2026-12-17T13:30:00-05:00"
+   }
+  },
+  {
+   "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.3a0847158a5b76e572fb1c8462237b081ae6f724.001.1",
+   "type": "Feature",
+   "geometry": null,
+   "properties": {
+    "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.3a0847158a5b76e572fb1c8462237b081ae6f724.001.1",
+    "@type": "wx:Alert",
+    "id": "urn:oid:2.49.0.1.840.0.3a0847158a5b76e572fb1c8462237b081ae6f724.001.1",
+    "areaDesc": "Broward, FL; Miami-Dade, FL; Palm Beach, FL",
+    "geocode": {
+     "SAME": [
+      "012011",
+      "012086",
+      "012099"
+     ],
+     "UGC": [
+      "FLC011",
+      "FLC086",
+      "FLC099"
+     ]
+    },
+    "affectedZones": [
+     "https://api.weather.gov/zones/county/FLC011",
+     "https://api.weather.gov/zones/county/FLC086",
+     "https://api.weather.gov/zones/county/FLC099"
+    ],
+    "references": [],
+    "sent": "2026-12-14T23:00:00-05:00",
+    "effective": "2026-12-14T23:00:00-05:00",
+    "onset": "2026-12-14T23:00:00-05:00",
+    "expires": "2026-12-15T03:00:00-05:00",
+    "ends": "2026-12-15T03:00:00-05:00",
+    "status": "Actual",
+    "messageType": "Alert",
+    "category": "Met",
+    "severity": "Extreme",
+    "certainty": "Possible",
+    "urgency": "Future",
+    "event": "Tornado Watch",
+    "sender": "w-nws.webmaster@noaa.gov",
+    "senderName": "NWS Miami FL",
+    "headline": "Tornado Watch issued December 14 at 11:00PM EST until December 15 at 3:00AM EST by NWS Miami FL",
+    "description": "THE NATIONAL WEATHER SERVICE HAS ISSUED TORNADO WATCH 729 IN\nEFFECT UNTIL 3 AM EST TUESDAY FOR THE FOLLOWING AREAS\n\nIN FLORIDA THIS WATCH INCLUDES 3 COUNTIES\n\nIN SOUTHEAST FLORIDA\n\nBROWARD               MIAMI-DADE            PALM BEACH\n\nTHIS INCLUDES THE CITIES OF BOCA RATON, BOYNTON BEACH,\nCORAL SPRINGS, DELRAY BEACH, FORT LAUDERDALE, HIALEAH, HOLLYWOOD,\nJUPITER, LION COUNTRY SAFARI PARK, MIAMI, PEMBROKE PINES,\nPOMPANO BEACH, SAWGRASS MILLS MAL, SUNRISE, WELLINGTON,\nAND WEST PALM BEACH.",
+    "instruction": null,
+    "response": "Monitor",
+    "note": null,
+    "parameters": {
+     "AWIPSidentifier": [
+      "WCNMFL"
+     ],
+     "WMOidentifier": [
+      "WWUS62 KMFL 150400"
+     ],
+     "BLOCKCHANNEL": [
+      "EAS",
+      "NWEM",
+      "CMAS"
+     ],
+     "EAS-ORG": [
+      "WXR"
+     ],
+     "VTEC": [
+      "/O.NEW.KMFL.TO.A.0729.261215T0400Z-261215T0800Z/"
+     ],
+     "eventEndingTime": [
+      "2026-12-15T03:00:00-05:00"
+     ]
+    },
+    "scope": "Public",
+    "code": "IPAWSv1.0",
+    "language": "en-US",
+    "web": "http://www.weather.gov",
+    "eventCode": {
+     "SAME": [
+      "TOA"
+     ],
+     "NationalWeatherService": [
+      "TOA"
+     ]
+    },
+    "replacedBy": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.0ad4b43e68d2f73fb19b198f935d81075a0ff126.001.1",
+    "replacedAt": "2026-12-15T01:57:00-05:00"
+   }
+  },
+  {
+   "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.3a0847158a5b76e572fb1c8462237b081ae6f724.002.1",
+   "type": "Feature",
+   "geometry": null,
+   "properties": {
+    "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.3a0847158a5b76e572fb1c8462237b081ae6f724.002.1",
+    "@type": "wx:Alert",
+    "id": "urn:oid:2.49.0.1.840.0.3a0847158a5b76e572fb1c8462237b081ae6f724.002.1",
+    "areaDesc": "Biscayne Bay; Coastal waters from Jupiter Inlet to Deerfield Beach FL out 20 NM; Coastal waters from Deerfield Beach to Ocean Reef FL out 20 NM",
+    "geocode": {
+     "SAME": [
+      "075630",
+      "075650",
+      "075651"
+     ],
+     "UGC": [
+      "AMZ630",
+      "AMZ650",
+      "AMZ651"
+     ]
+    },
+    "affectedZones": [
+     "https://api.weather.gov/zones/forecast/AMZ630",
+     "https://api.weather.gov/zones/forecast/AMZ650",
+     "https://api.weather.gov/zones/forecast/AMZ651"
+    ],
+    "references": [],
+    "sent": "2026-12-14T23:00:00-05:00",
+    "effective": "2026-12-14T23:00:00-05:00",
+    "onset": "2026-12-14T23:00:00-05:00",
+    "expires": "2026-12-15T03:00:00-05:00",
+    "ends": "2026-12-15T03:00:00-05:00",
+    "status": "Actual",
+    "messageType": "Alert",
+    "category": "Met",
+    "severity": "Extreme",
+    "certainty": "Possible",
+    "urgency": "Future",
+    "event": "Tornado Watch",
+    "sender": "w-nws.webmaster@noaa.gov",
+    "senderName": "NWS Miami FL",
+    "headline": "Tornado Watch issued December 14 at 11:00PM EST until December 15 at 3:00AM EST by NWS Miami FL",
+    "description": "THE NATIONAL WEATHER SERVICE HAS ISSUED TORNADO WATCH 729 IN\nEFFECT UNTIL 3 AM EST TUESDAY FOR THE FOLLOWING AREAS\n\nTHIS WATCH INCLUDES THE FOLLOWING ADJACENT COASTAL WATERS\n\nBISCAYNE BAY\nCOASTAL WATERS FROM JUPITER INLET TO DEERFIELD BEACH FL OUT 20 NM\nCOASTAL WATERS FROM DEERFIELD BEACH TO OCEAN REEF FL OUT 20 NM",
+    "instruction": null,
+    "response": "Monitor",
+    "note": null,
+    "parameters": {
+     "AWIPSidentifier": [
+      "WCNMFL"
+     ],
+     "WMOidentifier": [
+      "WWUS62 KMFL 150400"
+     ],
+     "BLOCKCHANNEL": [
+      "EAS",
+      "NWEM",
+      "CMAS"
+     ],
+     "EAS-ORG": [
+      "WXR"
+     ],
+     "VTEC": [
+      "/O.NEW.KMFL.TO.A.0729.261215T0400Z-261215T0800Z/"
+     ],
+     "eventEndingTime": [
+      "2026-12-15T03:00:00-05:00"
+     ]
+    },
+    "scope": "Public",
+    "code": "IPAWSv1.0",
+    "language": "en-US",
+    "web": "http://www.weather.gov",
+    "eventCode": {
+     "SAME": [
+      "TOA"
+     ],
+     "NationalWeatherService": [
+      "TOA"
+     ]
+    },
+    "replacedBy": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.0ad4b43e68d2f73fb19b198f935d81075a0ff126.002.1",
+    "replacedAt": "2026-12-15T01:57:00-05:00"
+   }
+  },
+  {
+   "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.d22697c405d1a9dc39abd783ed4b275a7dc420f5.002.1",
+   "type": "Feature",
+   "geometry": null,
+   "properties": {
+    "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.d22697c405d1a9dc39abd783ed4b275a7dc420f5.002.1",
+    "@type": "wx:Alert",
+    "id": "urn:oid:2.49.0.1.840.0.d22697c405d1a9dc39abd783ed4b275a7dc420f5.002.1",
+    "areaDesc": "South Washington Cascades",
+    "geocode": {
+     "SAME": [
+      "053059",
+      "053015",
+      "053011"
+     ],
+     "UGC": [
+      "WAZ211"
+     ]
+    },
+    "affectedZones": [
+     "https://api.weather.gov/zones/forecast/WAZ211"
+    ],
+    "references": [
+     {
+      "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.b5c1b60993aafedc8dcf7a036a178017ff7f7d8f.001.1",
+      "identifier": "urn:oid:2.49.0.1.840.0.b5c1b60993aafedc8dcf7a036a178017ff7f7d8f.001.1",
+      "sender": "w-nws.webmaster@noaa.gov",
+      "sent": "2026-12-18T22:38:00-08:00"
+     }
+    ],
+    "sent": "2026-12-19T14:10:00-08:00",
+    "effective": "2026-12-19T14:10:00-08:00",
+    "onset": "2026-12-19T14:10:00-08:00",
+    "expires": "2026-12-20T04:00:00-08:00",
+    "ends": "2026-12-20T16:00:00-08:00",
+    "status": "Actual",
+    "messageType": "Update",
+    "category": "Met",
+    "severity": "Severe",
+    "certainty": "Likely",
+    "urgency": "Expected",
+    "event": "Winter Storm Warning",
+    "sender": "w-nws.webmaster@noaa.gov",
+    "senderName": "NWS Portland OR",
+    "headline": "Winter Storm Warning issued December 19 at 2:10PM PST until December 20 at 4:00PM PST by NWS Portland OR",
+    "description": "* WHAT...Heavy snow. Additional snow accumulations up to 2 feet.\nWinds gusting as high as 45 mph.\n\n* WHERE...South Washington Cascades.\n\n* WHEN...Until 4 PM PST Sunday.\n\n* IMPACTS...Roads, and especially bridges and overpasses, will likely\nbecome slick and hazardous.",
+    "instruction": "If your car becomes trapped in deep snow, be sure to keep your car\noff to stay safe from potential carbon monoxide poisoning.\n\nIf you are using a generator, be sure to keep it outdoors and away\nfrom windows and vents.\n\nBackcountry recreation is not advised.",
+    "response": "Prepare",
+    "note": null,
+    "parameters": {
+     "AWIPSidentifier": [
+      "WSWPQR"
+     ],
+     "WMOidentifier": [
+      "WWUS46 KPQR 192210"
+     ],
+     "NWSheadline": [
+      "WINTER STORM WARNING REMAINS IN EFFECT UNTIL 4 PM PST SUNDAY"
+     ],
+     "BLOCKCHANNEL": [
+      "EAS",
+      "NWEM",
+      "CMAS"
+     ],
+     "EAS-ORG": [
+      "WXR"
+     ],
+     "VTEC": [
+      "/O.CON.KPQR.WS.W.0006.000000T0000Z-261221T0000Z/"
+     ],
+     "eventEndingTime": [
+      "2026-12-20T16:00:00-08:00"
+     ],
+     "expiredReferences": [
+      "w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.31e55eb4c2f35016e2080e1e534816cc8d983a8b.001.1,2026-12-18T11:21:00-08:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.ca389626af2f21f7b1cccc322c9d0826e67881f6.004.1,2026-12-18T11:04:00-08:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.4cf5660bec804bd116b4455c074ab563b2e850be.001.1,2026-12-18T00:21:00-08:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.d0f3d6739174d6fee6512d667db436ea105dbb13.001.1,2026-12-17T14:50:00-08:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.68e93fda5448409deafc70b9d91f0b32bc7c8f47.001.2,2026-12-17T10:45:00-08:00"
+     ]
+    },
+    "scope": "Public",
+    "code": "IPAWSv1.0",
+    "language": "en-US",
+    "web": "http://www.weather.gov",
+    "eventCode": {
+     "SAME": [
+      "WSW"
+     ],
+     "NationalWeatherService": [
+      "WSW"
+     ]
+    }
+   }
+  },
+  {
+   "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.d22697c405d1a9dc39abd783ed4b275a7dc420f5.004.1",
+   "type": "Feature",
+   "geometry": null,
+   "properties": {
+    "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.d22697c405d1a9dc39abd783ed4b275a7dc420f5.004.1",
+    "@type": "wx:Alert",
+    "id": "urn:oid:2.49.0.1.840.0.d22697c405d1a9dc39abd783ed4b275a7dc420f5.004.1",
+    "areaDesc": "West Columbia River Gorge of Oregon above 500 ft; Clackamas County Cascade Foothills; Cascade Foothills of Marion and Linn Counties; Lane County Cascade Foothills",
+    "geocode": {
+     "SAME": [
+      "041051",
+      "041027",
+      "041005",
+      "041047",
+      "041043",
+      "041039"
+     ],
+     "UGC": [
+      "ORZ119",
+      "ORZ123",
+      "ORZ124",
+      "ORZ125"
+     ]
+    },
+    "affectedZones": [
+     "https://api.weather.gov/zones/forecast/ORZ119",
+     "https://api.weather.gov/zones/forecast/ORZ123",
+     "https://api.weather.gov/zones/forecast/ORZ124",
+     "https://api.weather.gov/zones/forecast/ORZ125"
+    ],
+    "references": [
+     {
+      "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.b5c1b60993aafedc8dcf7a036a178017ff7f7d8f.003.1",
+      "identifier": "urn:oid:2.49.0.1.840.0.b5c1b60993aafedc8dcf7a036a178017ff7f7d8f.003.1",
+      "sender": "w-nws.webmaster@noaa.gov",
+      "sent": "2026-12-18T22:38:00-08:00"
+     }
+    ],
+    "sent": "2026-12-19T14:10:00-08:00",
+    "effective": "2026-12-19T14:10:00-08:00",
+    "onset": "2026-12-20T04:00:00-08:00",
+    "expires": "2026-12-20T04:00:00-08:00",
+    "ends": "2026-12-22T04:00:00-08:00",
+    "status": "Actual",
+    "messageType": "Update",
+    "category": "Met",
+    "severity": "Severe",
+    "certainty": "Likely",
+    "urgency": "Expected",
+    "event": "Winter Storm Warning",
+    "sender": "w-nws.webmaster@noaa.gov",
+    "senderName": "NWS Portland OR",
+    "headline": "Winter Storm Warning issued December 19 at 2:10PM PST until December 22 at 4:00AM PST by NWS Portland OR",
+    "description": "* WHAT...Heavy snow expected. Total snow accumulations up to 14\ninches. Winds gusting as high as 40 mph.\n\n* WHERE...Clackamas County Cascade Foothills, West Columbia River\nGorge of Oregon above 500 ft, Cascade Foothills of Marion and Linn\nCounties, and Lane County Cascade Foothills.\n\n* WHEN...From 4 AM Sunday to 4 AM PST Tuesday.\n\n* IMPACTS...Roads, and especially bridges and overpasses, will likely\nbecome slick and hazardous.",
+    "instruction": "Consider postponing travel until weather conditions improve.\n\nIf you must travel, be sure to slow down and allow extra time.\n\nIf your car becomes trapped in deep snow, be sure to keep your car\noff to stay safe from potential carbon monoxide poisoning.\n\nIf you are using a generator, be sure to keep it outdoors and away\nfrom windows and vents.\n\nBe aware that walking surfaces may be slick. Walk with extra care.\n\nBackcountry recreation is not advised.",
+    "response": "Prepare",
+    "note": null,
+    "parameters": {
+     "AWIPSidentifier": [
+      "WSWPQR"
+     ],
+     "WMOidentifier": [
+      "WWUS46 KPQR 192210"
+     ],
+     "NWSheadline": [
+      "WINTER STORM WARNING REMAINS IN EFFECT FROM 4 AM SUNDAY TO 4 AM PST TUESDAY"
+     ],
+     "BLOCKCHANNEL": [
+      "EAS",
+      "NWEM",
+      "CMAS"
+     ],
+     "EAS-ORG": [
+      "WXR"
+     ],
+     "VTEC": [
+      "/O.CON.KPQR.WS.W.0006.261220T1200Z-261222T1200Z/"
+     ],
+     "eventEndingTime": [
+      "2026-12-22T04:00:00-08:00"
+     ],
+     "expiredReferences": [
+      "w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.31e55eb4c2f35016e2080e1e534816cc8d983a8b.003.1,2026-12-18T11:21:00-08:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.ca389626af2f21f7b1cccc322c9d0826e67881f6.002.2,2026-12-18T11:04:00-08:00"
+     ]
+    },
+    "scope": "Public",
+    "code": "IPAWSv1.0",
+    "language": "en-US",
+    "web": "http://www.weather.gov",
+    "eventCode": {
+     "SAME": [
+      "WSW"
+     ],
+     "NationalWeatherService": [
+      "WSW"
+     ]
+    }
+   }
+  },
+  {
+   "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.d22697c405d1a9dc39abd783ed4b275a7dc420f5.006.1",
+   "type": "Feature",
+   "geometry": null,
+   "properties": {
+    "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.d22697c405d1a9dc39abd783ed4b275a7dc420f5.006.1",
+    "@type": "wx:Alert",
+    "id": "urn:oid:2.49.0.1.840.0.d22697c405d1a9dc39abd783ed4b275a7dc420f5.006.1",
+    "areaDesc": "West Hills and Chehalem Mountains",
+    "geocode": {
+     "SAME": [
+      "041067",
+      "041051",
+      "041071"
+     ],
+     "UGC": [
+      "ORZ110"
+     ]
+    },
+    "affectedZones": [
+     "https://api.weather.gov/zones/forecast/ORZ110"
+    ],
+    "references": [],
+    "sent": "2026-12-19T14:10:00-08:00",
+    "effective": "2026-12-19T14:10:00-08:00",
+    "onset": "2026-12-20T01:00:00-08:00",
+    "expires": "2026-12-20T04:00:00-08:00",
+    "ends": "2026-12-21T04:00:00-08:00",
+    "status": "Actual",
+    "messageType": "Alert",
+    "category": "Met",
+    "severity": "Moderate",
+    "certainty": "Likely",
+    "urgency": "Expected",
+    "event": "Winter Weather Advisory",
+    "sender": "w-nws.webmaster@noaa.gov",
+    "senderName": "NWS Portland OR",
+    "headline": "Winter Weather Advisory issued December 19 at 2:10PM PST until December 21 at 4:00AM PST by NWS Portland OR",
+    "description": "* WHAT...Wet snow expected. Accumulation of up to 2 inches.\n\n* WHERE...Portland West Hills and Chehalem Mountain.\n\n* WHEN...From 1 AM Sunday to 4 AM PST Monday.\n\n* IMPACTS...Roads, and especially bridges and overpasses, will likely\nbecome slick and hazardous.\n\n* ADDITIONAL DETAILS...There is a 30-40% chance of accumulation of 2\ninches or more of accumulating snow.",
+    "instruction": "Be prepared for slippery roads. Slow down and use caution while\ndriving. If you are going outside, watch your first few steps taken\non stairs, sidewalks, and driveways. These surfaces could be icy and\nslippery, increasing your risk of a fall and injury.\n\nHave a winter emergency driving kit readily available. Common items\nto include: flashlight, batteries, blankets, a shovel, water,\nnon-perishable food items, tire chains, etc.\n\nBe aware that walking surfaces may be slick. Walk with extra care.\n\nFor the latest road conditions and chain restrictions in Oregon, call\n5 1 1, or visit: www.tripcheck.com.\n\nFor the latest road conditions and chain restrictions in Washington,\nvisit: wsdot.com/travel/real-time/map",
+    "response": "Execute",
+    "note": null,
+    "parameters": {
+     "AWIPSidentifier": [
+      "WSWPQR"
+     ],
+     "WMOidentifier": [
+      "WWUS46 KPQR 192210"
+     ],
+     "NWSheadline": [
+      "WINTER WEATHER ADVISORY IN EFFECT FROM 1 AM SUNDAY TO 4 AM PST MONDAY"
+     ],
+     "BLOCKCHANNEL": [
+      "EAS",
+      "NWEM",
+      "CMAS"
+     ],
+     "VTEC": [
+      "/O.NEW.KPQR.WW.Y.0012.261220T0900Z-261221T1200Z/"
+     ],
+     "eventEndingTime": [
+      "2026-12-21T04:00:00-08:00"
+     ]
+    },
+    "scope": "Public",
+    "code": "IPAWSv1.0",
+    "language": "en-US",
+    "web": "http://www.weather.gov",
+    "eventCode": {
+     "SAME": [
+      "NWS"
+     ],
+     "NationalWeatherService": [
+      "WWY"
+     ]
+    }
+   }
+  },
+  {
+   "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.34bf69937202249f8862f265dfedd6969014c7a0.001.1",
+   "type": "Feature",
+   "geometry": null,
+   "properties": {
+    "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.34bf69937202249f8862f265dfedd6969014c7a0.001.1",
+    "@type": "wx:Alert",
+    "id": "urn:oid:2.49.0.1.840.0.34bf69937202249f8862f265dfedd6969014c7a0.001.1",
+    "areaDesc": "Eastern Sierra Slopes of Inyo County",
+    "geocode": {
+     "SAME": [
+      "006027"
+     ],
+     "UGC": [
+      "CAZ519"
+     ]
+    },
+    "affectedZones": [
+     "https://api.weather.gov/zones/forecast/CAZ519"
+    ],
+    "references": [
+     {
+      "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.96cf8746c26772c869620fe23bb33fe0a8275257.001.1",
+      "identifier": "urn:oid:2.49.0.1.840.0.96cf8746c26772c869620fe23bb33fe0a8275257.001.1",
+      "sender": "w-nws.webmaster@noaa.gov",
+      "sent": "2026-12-19T03:07:00-08:00"
+     }
+    ],
+    "sent": "2026-12-19T13:54:00-08:00",
+    "effective": "2026-12-19T13:54:00-08:00",
+    "onset": "2026-12-20T16:00:00-08:00",
+    "expires": "2026-12-20T02:00:00-08:00",
+    "ends": "2026-12-21T10:00:00-08:00",
+    "status": "Actual",
+    "messageType": "Update",
+    "category": "Met",
+    "severity": "Moderate",
+    "certainty": "Likely",
+    "urgency": "Expected",
+    "event": "Winter Weather Advisory",
+    "sender": "w-nws.webmaster@noaa.gov",
+    "senderName": "NWS Las Vegas NV",
+    "headline": "Winter Weather Advisory issued December 19 at 1:54PM PST until December 21 at 10:00AM PST by NWS Las Vegas NV",
+    "description": "* WHAT...Snow expected. Total snow accumulations between 1 and 3\ninches above 7000 feet; between 3 and 7 inches above 8000 feet; up\nto 12 inches above 9000 feet. Winds gusting as high as 65 mph.\n\n* WHERE...Eastern Sierra Slopes.\n\n* WHEN...From 4 PM Sunday to 10 AM PST Monday.\n\n* IMPACTS...Travel could be very difficult. The hazardous conditions\nwill impact the Monday morning commute. Very strong winds could\ncause extensive damage to trees and power lines.",
+    "instruction": "Slow down and use caution while traveling. The latest road conditions\nfor the state you are calling from can be obtained by calling 5 1 1.",
+    "response": "Execute",
+    "note": null,
+    "parameters": {
+     "AWIPSidentifier": [
+      "WSWVEF"
+     ],
+     "WMOidentifier": [
+      "WWUS45 KVEF 192154"
+     ],
+     "NWSheadline": [
+      "WINTER WEATHER ADVISORY REMAINS IN EFFECT FROM 4 PM SUNDAY TO 10 AM PST MONDAY"
+     ],
+     "BLOCKCHANNEL": [
+      "EAS",
+      "NWEM",
+      "CMAS"
+     ],
+     "VTEC": [
+      "/O.CON.KVEF.WW.Y.0009.261221T0000Z-261221T1800Z/"
+     ],
+     "eventEndingTime": [
+      "2026-12-21T10:00:00-08:00"
+     ]
+    },
+    "scope": "Public",
+    "code": "IPAWSv1.0",
+    "language": "en-US",
+    "web": "http://www.weather.gov",
+    "eventCode": {
+     "SAME": [
+      "NWS"
+     ],
+     "NationalWeatherService": [
+      "WWY"
+     ]
+    }
+   }
+  },
+  {
+   "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.80533edb4326c1555384fd19184196b227e8417c.001.1",
+   "type": "Feature",
+   "geometry": null,
+   "properties": {
+    "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.80533edb4326c1555384fd19184196b227e8417c.001.1",
+    "@type": "wx:Alert",
+    "id": "urn:oid:2.49.0.1.840.0.80533edb4326c1555384fd19184196b227e8417c.001.1",
+    "areaDesc": "Cross Sound",
+    "geocode": {
+     "SAME": [
+      "058022"
+     ],
+     "UGC": [
+      "PKZ022"
+     ]
+    },
+    "affectedZones": [
+     "https://api.weather.gov/zones/forecast/PKZ022"
+    ],
+    "references": [
+     {
+      "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.24a761f173e3229a8b69f538fef82a9b134599d5.003.1",
+      "identifier": "urn:oid:2.49.0.1.840.0.24a761f173e3229a8b69f538fef82a9b134599d5.003.1",
+      "sender": "w-nws.webmaster@noaa.gov",
+      "sent": "2026-12-19T05:39:00-09:00"
+     }
+    ],
+    "sent": "2026-12-19T13:35:00-09:00",
+    "effective": "2026-12-19T13:35:00-09:00",
+    "onset": "2026-12-19T13:35:00-09:00",
+    "expires": "2026-12-19T21:45:00-09:00",
+    "ends": "2026-12-20T15:00:00-09:00",
+    "status": "Actual",
+    "messageType": "Update",
+    "category": "Met",
+    "severity": "Minor",
+    "certainty": "Likely",
+    "urgency": "Expected",
+    "event": "Small Craft Advisory",
+    "sender": "w-nws.webmaster@noaa.gov",
+    "senderName": "NWS Juneau AK",
+    "headline": "Small Craft Advisory issued December 19 at 1:35PM AKST until December 20 at 3:00PM AKST by NWS Juneau AK",
+    "description": "* WHAT...Seas 8 to 13 ft.\n\n* WHERE...Cross Sound.\n\n* WHEN...Until 3 PM AKST Sunday.\n\n* IMPACTS...Conditions will be hazardous to small craft.",
+    "instruction": "Inexperienced mariners, especially those operating smaller\nvessels, should avoid navigating in hazardous conditions.",
+    "response": "Avoid",
+    "note": null,
+    "parameters": {
+     "AWIPSidentifier": [
+      "MWWAJK"
+     ],
+     "WMOidentifier": [
+      "WHAK77 PAJK 192235"
+     ],
+     "NWSheadline": [
+      "SMALL CRAFT ADVISORY NOW IN EFFECT UNTIL 3 PM AKST SUNDAY"
+     ],
+     "BLOCKCHANNEL": [
+      "EAS",
+      "NWEM",
+      "CMAS"
+     ],
+     "VTEC": [
+      "/O.EXT.PAJK.SC.Y.0405.000000T0000Z-261221T0000Z/"
+     ],
+     "eventEndingTime": [
+      "2026-12-20T15:00:00-09:00"
+     ],
+     "expiredReferences": [
+      "w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.dfaae7c2c7afd95bf59c923c6c3579ba1e90acb2.001.1,2026-12-19T04:39:00-09:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.a9c10b6bfc5cae836609a8163905c04f6e10b253.003.1,2026-12-18T22:07:00-09:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.37314555961ad5bae2c7077b4ce24ce389b7a5b0.003.1,2026-12-18T17:42:00-09:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.8bd235d788d8e82bd176e7be033cf805f4d1607e.001.1,2026-12-18T14:47:00-09:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.073ae88d9f8774d876c6624c2dc4f87ece74338d.002.1,2026-12-18T08:49:00-09:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.f4a8dcf3f8db1ad300544e65764b5189e8a8dd1f.002.1,2026-12-18T04:14:00-09:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.3a912df92c1ac29edcf1d22843b3452fe6542f6c.003.1,2026-12-18T03:01:00-09:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.12133efcc6a6a3db41fcf5adce021fe986c7a635.003.1,2026-12-18T00:28:00-09:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.8c2b49b59f5c91d133f45c699bd26521c0dd2eb5.002.1,2026-12-17T22:46:00-09:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.6c960d2e54a0ee1c993503ffc4a60b2a22c6bf66.004.1,2026-12-17T14:48:00-09:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.89f2ba6a31eef893cb93321e9ffadb059d7cd261.005.1,2026-12-17T14:46:00-09:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.12fac0ef559ae2d3006d16fc59e7178bada7720e.008.1,2026-12-17T11:48:00-09:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.19ea9f9c34c4d6fdcb2b30df5a2b054cf668183b.010.1,2026-12-17T10:43:00-09:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.ed8aca8e3a83fc04adda9c3e6b9b89e0cc7755fe.009.1,2026-12-17T08:51:00-09:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.f55646abd8b125596fd31e6a1f8e8f3cb993d808.011.1,2026-12-17T05:55:00-09:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.3ea41fab5e705b2e7e02baa5346d5b30e1c289a4.011.1,2026-12-17T04:19:00-09:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.e9a2592dde8bca4f3b49f135a28d8c8f36a93f35.011.1,2026-12-17T03:05:00-09:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.b0b4db959f7a4478d25263cb59e10f7d50ff77e5.015.1,2026-12-16T20:39:00-09:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.9f51356546621da142329c363e28aec23f404911.017.1,2026-12-16T17:31:00-09:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.5ca298d695f1f15e74fb37669351aee31d0402ce.017.1,2026-12-16T14:48:00-09:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.823f4e5ca61947e673ad05d1eb2a94b121e080ca.013.1,2026-12-16T09:16:00-09:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.15e20f34eb33f946ee13dde3fb236457883c2078.015.1,2026-12-16T05:49:00-09:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.373713546cd21bf15f9b7736cf96f6a3bb284462.017.1,2026-12-16T02:52:00-09:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.38c42e5071ebc558d5063840992f3532e409e2ac.012.1,2026-12-15T23:57:00-09:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.57e023495c494bf86f35a7cb5eef20c0e895e62b.013.1,2026-12-15T20:54:00-09:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.62b450af2d0f4528fdd9ce6c3d9426a0034b3dd3.014.1,2026-12-15T17:47:00-09:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.4c13682fc5474de0b1d9822a034c18b173fc814b.017.1,2026-12-15T15:19:00-09:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.e6ade91f8649c55f6f3da7cb3482b0c7cedb2aef.010.1,2026-12-15T11:39:00-09:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.a930bd26ed14050309fdb58f796d64df275fe88e.010.1,2026-12-15T10:34:00-09:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.0cb793cc2d6f32f91543f980b1943b73bbe08e17.014.1,2026-12-15T08:59:00-09:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.893c4f08dadbae695e94496d28dc769a94eac460.015.1,2026-12-15T05:43:00-09:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.51009a0af2408f6431223e140a663a7e4515e31d.013.1,2026-12-15T03:47:00-09:00"
+     ]
+    },
+    "scope": "Public",
+    "code": "IPAWSv1.0",
+    "language": "en-US",
+    "web": "http://www.weather.gov",
+    "eventCode": {
+     "SAME": [
+      "NWS"
+     ],
+     "NationalWeatherService": [
+      "SCY"
+     ]
+    }
+   }
+  },
+  {
+   "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.40b3d18f6bbd078d1ac67221fb7b5e9d472ce540.005.1",
+   "type": "Feature",
+   "geometry": null,
+   "properties": {
+    "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.40b3d18f6bbd078d1ac67221fb7b5e9d472ce540.005.1",
+    "@type": "wx:Alert",
+    "id": "urn:oid:2.49.0.1.840.0.40b3d18f6bbd078d1ac67221fb7b5e9d472ce540.005.1",
+    "areaDesc": "St Croix",
+    "geocode": {
+     "SAME": [
+      "078010"
+     ],
+     "UGC": [
+      "VIZ002"
+     ]
+    },
+    "affectedZones": [
+     "https://api.weather.gov/zones/forecast/VIZ002"
+    ],
+    "references": [
+     {
+      "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.57b705aacc1b24b32025c569ac980c10f93b20be.002.2",
+      "identifier": "urn:oid:2.49.0.1.840.0.57b705aacc1b24b32025c569ac980c10f93b20be.002.2",
+      "sender": "w-nws.webmaster@noaa.gov",
+      "sent": "2026-12-19T04:51:00-04:00"
+     },
+     {
+      "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.c7a9068bd1d6d2b544ed97447f595bfd4f8bd3c5.005.1",
+      "identifier": "urn:oid:2.49.0.1.840.0.c7a9068bd1d6d2b544ed97447f595bfd4f8bd3c5.005.1",
+      "sender": "w-nws.webmaster@noaa.gov",
+      "sent": "2026-12-19T10:00:00-04:00"
+     }
+    ],
+    "sent": "2026-12-19T15:37:00-04:00",
+    "effective": "2026-12-19T15:37:00-04:00",
+    "onset": "2026-12-19T15:37:00-04:00",
+    "expires": "2026-12-19T23:45:00-04:00",
+    "ends": "2026-12-20T18:00:00-04:00",
+    "status": "Actual",
+    "messageType": "Update",
+    "category": "Met",
+    "severity": "Moderate",
+    "certainty": "Likely",
+    "urgency": "Expected",
+    "event": "Rip Current Statement",
+    "sender": "w-nws.webmaster@noaa.gov",
+    "senderName": "NWS San Juan PR",
+    "headline": "Rip Current Statement issued December 19 at 3:37PM AST until December 20 at 6:00PM AST by NWS San Juan PR",
+    "description": "* WHAT...Life-threatening rip currents.\n\n* WHERE...Northern and eastern exposed beaches of St Croix.\n\n* WHEN...Through Sunday afternoon.\n\n* IMPACTS...Rip currents can sweep even the best swimmers away\nfrom shore into deeper water, where it becomes difficult to\nreturn to safety.",
+    "instruction": "There is a high risk of rip currents.\n\nRip currents are powerful channels of water flowing quickly away\nfrom shore, which occur most often at low spots or breaks in the\nsandbar and in the vicinity of structures such as groins, jetties\nand piers. Heed the advice of lifeguards, beach patrol flags and\nsigns.\n\nIf you become caught in a rip current, yell for help. Remain\ncalm, do not exhaust yourself and stay afloat while waiting for\nhelp. If you have to swim out of a rip current, swim parallel to\nshore and back toward the beach when possible. Do not attempt to\nswim directly against a rip current as you will tire quickly.",
+    "response": "Avoid",
+    "note": null,
+    "parameters": {
+     "AWIPSidentifier": [
+      "CFWSJU"
+     ],
+     "WMOidentifier": [
+      "WHCA42 TJSJ 191937"
+     ],
+     "NWSheadline": [
+      "HIGH RIP CURRENT RISK REMAINS IN EFFECT THROUGH SUNDAY AFTERNOON"
+     ],
+     "BLOCKCHANNEL": [
+      "EAS",
+      "NWEM",
+      "CMAS"
+     ],
+     "VTEC": [
+      "/O.CON.TJSJ.RP.S.0031.000000T0000Z-261220T2200Z/"
+     ],
+     "eventEndingTime": [
+      "2026-12-20T18:00:00-04:00"
+     ],
+     "expiredReferences": [
+      "w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.e34204e38b35f5bd14e4248dcad4eac71aeee521.003.2,2026-12-18T21:51:00-04:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.e86e1233ae5633b272d54064950bbbb0f3801450.003.2,2026-12-18T16:53:00-04:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.18d627dbe75aa1e90633d8da3edb1d2193209255.003.2,2026-12-18T10:15:00-04:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.2295abb5f8fcb7e977510d883689ee03d6eb094c.001.2,2026-12-18T02:39:00-04:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.9c0564b019e7e25a716a937b7b02f4bdeda00025.004.1,2026-12-17T21:47:00-04:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.c5baf78fc8abc0631efbaaaaef2666083501098e.004.1,2026-12-17T17:49:00-04:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.3dfd48a718d377bebcac876324b4a3bc59425e5c.002.1,2026-12-17T10:37:00-04:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.9924cabd1a1f4fce3187142103757841578f01ef.002.1,2026-12-17T08:22:00-04:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.91d1a0f6e886b39cbac53e783786ec1f0369ba54.001.1,2026-12-17T03:40:00-04:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.d3f16cebfadff7dd2fbb56e2ff04186cdde6a649.001.1,2026-12-16T20:59:00-04:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.a5026f214ede5b517bbb1df00b6c30153f9b3d5a.002.1,2026-12-16T16:34:00-04:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.b9d0c2929c636105181cf944ca00348459810328.001.1,2026-12-16T10:11:00-04:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.907d797828956f198b6e1783297c0400eec5cbf2.001.1,2026-12-16T03:52:00-04:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.849271df67b5b959f4fade0b000acfdb8a92149f.001.1,2026-12-15T22:05:00-04:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.df22f719dc901531cbb9c40b2cb5e3a1744d09e5.001.1,2026-12-15T16:33:00-04:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.5c4103980ed983abcb52cd2253f38592dbc2e669.001.1,2026-12-15T10:51:00-04:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.750cd509e0cc72909fe85ef4ac9120e702e24e78.001.1,2026-12-15T03:52:00-04:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.5c90dacc46292347c2d036235d367a995ec95400.001.1,2026-12-14T20:38:00-04:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.9062ec2468873ed3983c825a25031fa500ba8f4a.001.1,2026-12-14T16:21:00-04:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.46e71b75e2f67d868a19a8346ca815a23eaaacc6.001.1,2026-12-14T10:03:00-04:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.3a0dae34a8c0ed62f9d581828b5658148dd767f7.002.1,2026-12-14T03:56:00-04:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.a44308e2cca9aebb1da0ed583b80748a9dae66da.002.1,2026-12-13T16:00:00-04:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.9c67bbc161d4822923c197749569a3cdf4a435aa.002.1,2026-12-13T21:40:00-04:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.3dd650635b24d0e8f10b789b63bce045efd3982b.003.1,2026-12-13T10:28:00-04:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.3010e65948d11bffacc44f8ed8580dd0c95a3450.003.1,2026-12-13T04:11:00-04:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.c44f32f9e821f593ff56826c89dcaa73a1ceb187.003.1,2026-12-12T20:27:00-04:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.58a1089f0986f17fff7dc299b68bba139376bf5c.003.1,2026-12-12T16:26:00-04:00"
+     ]
+    },
+    "scope": "Public",
+    "code": "IPAWSv1.0",
+    "language": "en-US",
+    "web": "http://www.weather.gov",
+    "eventCode": {
+     "SAME": [
+      "NWS"
+     ],
+     "NationalWeatherService": [
+      "RPS"
+     ]
+    }
+   }
+  },
+  {
+   "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.35ae91b7f2c9dd2a82161358f7cc302e377811ed.001.1",
+   "type": "Feature",
+   "geometry": null,
+   "properties": {
+    "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.35ae91b7f2c9dd2a82161358f7cc302e377811ed.001.1",
+    "@type": "wx:Alert",
+    "id": "urn:oid:2.49.0.1.840.0.35ae91b7f2c9dd2a82161358f7cc302e377811ed.001.1",
+    "areaDesc": "Northwest Plateau; Chuska Mountains; Far Northwest Highlands; Northwest Highlands; West Central Plateau; West Central Mountains; West Central Highlands; Southwest Mountains; San Francisco River Valley; Tusas Mountains Including Chama; Jemez Mountains; Glorieta Mesa Including Glorieta Pass; Northern Sangre de Cristo Mountains; Southern Sangre de Cristo Mountains; East Slopes Sangre de Cristo Mountains; Upper Rio Grande Valley; Espanola Valley; Santa Fe Metro Area; Middle Rio Grande Valley/Albuquerque Metro Area; Lower Rio Grande Valley; Sandia/Manzano Mountains Including Edgewood; Estancia Valley; Central Highlands; South Central Highlands; Upper Tularosa Valley; South Central Mountains; Johnson and Bartlett Mesas Including Raton Pass; Far Northeast Highlands; Northeast Highlands; Union County; Harding County; Eastern San Miguel County; Guadalupe County; Quay County; Curry County; Roosevelt County; De Baca County; Chaves County Plains; Eastern Lincoln County; Southwest Chaves County; San Agustin Plains and Adjacent Lowlands",
+    "geocode": {
+     "SAME": [
+      "035031",
+      "035045",
+      "035039",
+      "035043",
+      "035003",
+      "035006",
+      "035053",
+      "035001",
+      "035061",
+      "035055",
+      "035028",
+      "035047",
+      "035049",
+      "035007",
+      "035033",
+      "035057",
+      "035027",
+      "035059",
+      "035021",
+      "035019",
+      "035037",
+      "035009",
+      "035041",
+      "035011",
+      "035005"
+     ],
+     "UGC": [
+      "NMZ201",
+      "NMZ202",
+      "NMZ203",
+      "NMZ204",
+      "NMZ205",
+      "NMZ206",
+      "NMZ207",
+      "NMZ208",
+      "NMZ209",
+      "NMZ210",
+      "NMZ211",
+      "NMZ212",
+      "NMZ213",
+      "NMZ214",
+      "NMZ215",
+      "NMZ216",
+      "NMZ217",
+      "NMZ218",
+      "NMZ219",
+      "NMZ220",
+      "NMZ221",
+      "NMZ222",
+      "NMZ223",
+      "NMZ224",
+      "NMZ225",
+      "NMZ226",
+      "NMZ227",
+      "NMZ228",
+      "NMZ229",
+      "NMZ230",
+      "NMZ231",
+      "NMZ232",
+      "NMZ233",
+      "NMZ234",
+      "NMZ235",
+      "NMZ236",
+      "NMZ237",
+      "NMZ238",
+      "NMZ239",
+      "NMZ240",
+      "NMZ241"
+     ]
+    },
+    "affectedZones": [
+     "https://api.weather.gov/zones/forecast/NMZ201",
+     "https://api.weather.gov/zones/forecast/NMZ202",
+     "https://api.weather.gov/zones/forecast/NMZ203",
+     "https://api.weather.gov/zones/forecast/NMZ204",
+     "https://api.weather.gov/zones/forecast/NMZ205",
+     "https://api.weather.gov/zones/forecast/NMZ206",
+     "https://api.weather.gov/zones/forecast/NMZ207",
+     "https://api.weather.gov/zones/forecast/NMZ208",
+     "https://api.weather.gov/zones/forecast/NMZ209",
+     "https://api.weather.gov/zones/forecast/NMZ210",
+     "https://api.weather.gov/zones/forecast/NMZ211",
+     "https://api.weather.gov/zones/forecast/NMZ212",
+     "https://api.weather.gov/zones/forecast/NMZ213",
+     "https://api.weather.gov/zones/forecast/NMZ214",
+     "https://api.weather.gov/zones/forecast/NMZ215",
+     "https://api.weather.gov/zones/forecast/NMZ216",
+     "https://api.weather.gov/zones/forecast/NMZ217",
+     "https://api.weather.gov/zones/forecast/NMZ218",
+     "https://api.weather.gov/zones/forecast/NMZ219",
+     "https://api.weather.gov/zones/forecast/NMZ220",
+     "https://api.weather.gov/zones/forecast/NMZ221",
+     "https://api.weather.gov/zones/forecast/NMZ222",
+     "https://api.weather.gov/zones/forecast/NMZ223",
+     "https://api.weather.gov/zones/forecast/NMZ224",
+     "https://api.weather.gov/zones/forecast/NMZ225",
+     "https://api.weather.gov/zones/forecast/NMZ226",
+     "https://api.weather.gov/zones/forecast/NMZ227",
+     "https://api.weather.gov/zones/forecast/NMZ228",
+     "https://api.weather.gov/zones/forecast/NMZ229",
+     "https://api.weather.gov/zones/forecast/NMZ230",
+     "https://api.weather.gov/zones/forecast/NMZ231",
+     "https://api.weather.gov/zones/forecast/NMZ232",
+     "https://api.weather.gov/zones/forecast/NMZ233",
+     "https://api.weather.gov/zones/forecast/NMZ234",
+     "https://api.weather.gov/zones/forecast/NMZ235",
+     "https://api.weather.gov/zones/forecast/NMZ236",
+     "https://api.weather.gov/zones/forecast/NMZ237",
+     "https://api.weather.gov/zones/forecast/NMZ238",
+     "https://api.weather.gov/zones/forecast/NMZ239",
+     "https://api.weather.gov/zones/forecast/NMZ240",
+     "https://api.weather.gov/zones/forecast/NMZ241"
+    ],
+    "references": [],
+    "sent": "2026-12-19T13:51:00-07:00",
+    "effective": "2026-12-19T13:51:00-07:00",
+    "onset": "2026-12-19T13:51:00-07:00",
+    "expires": "2026-12-20T04:00:00-07:00",
+    "ends": null,
+    "status": "Actual",
+    "messageType": "Alert",
+    "category": "Met",
+    "severity": "Moderate",
+    "certainty": "Observed",
+    "urgency": "Expected",
+    "event": "Special Weather Statement",
+    "sender": "w-nws.webmaster@noaa.gov",
+    "senderName": "NWS Albuquerque NM",
+    "headline": "Special Weather Statement issued December 19 at 1:51PM MST by NWS Albuquerque NM",
+    "description": "A vigorous Pacific storm system will cross New Mexico during the\nfirst half of the coming work week with strong winds, the coldest\ntemperatures so far this season, and snow with winter travel\nconditions.\n\nStrong southwest winds will precede the storm system on Monday.\nWidespread gusts from 35 to 50 mph will be common. These strong\nwinds will then continue in the mountains Monday night and\nTuesday, before spreading to lower elevation locations across east\ncentral New Mexico on Tuesday. Wind gusts of 50 to 60 mph are\nexpected in the Southwest and South Central Mountains Monday night\ninto Tuesday.\n\nRain and snow that breaks out over western areas Monday evening\nwill quickly change over to all snow as it spreads eastward\nto the Central Mountain Chain along and behind a Pacific cold\nfront late Monday night and Tuesday. Late Tuesday morning, a\nbackdoor cold front will move into northeast NM with additional\nsnow forming along and behind it. There is some uncertainty\nregarding how far south and how long snow will linger across\neastern NM, but may continue into Wednesday. Gusty winds will\nresult in blowing snow, reduced visibility, and frigid wind chills\nareawide. Temperatures will struggle to rise above freezing\nacross western and central NM on Tuesday, and across all areas on\nWednesday. Wind chill temperatures will mostly drop into the\nsingle digits above and below zero Tuesday night, then even colder\nreadings are forecast Wednesday night. Confidence is high in this\nfrigid temperature forecast.\n\nThough there is some uncertainty regarding snowfall amounts,\nconfidence is increasing that accumulating snow will impact much\nof northern and central NM. This includes the I-25 and I-40\ncorridors. Those intending to travel for the holiday should stay\ntuned to weather.gov/abq and trustworthy media sources for\nupdates, advisories, and warnings on this evolving winter storm.\nBegin considering alternate travel plans, winterize your home and\nvehicles, and build an adequate preparedness kit with food and\nsupplies.",
+    "instruction": null,
+    "response": "Execute",
+    "note": null,
+    "parameters": {
+     "AWIPSidentifier": [
+      "SPSABQ"
+     ],
+     "WMOidentifier": [
+      "WWUS85 KABQ 192051"
+     ],
+     "NWSheadline": [
+      "STRONG WINDS, MUCH COLDER TEMPERATURES, AND WINTER TRAVEL CONDITIONS DUE TO SNOW EARLY NEXT WEEK"
+     ],
+     "BLOCKCHANNEL": [
+      "EAS",
+      "NWEM",
+      "CMAS"
+     ],
+     "EAS-ORG": [
+      "WXR"
+     ]
+    },
+    "scope": "Public",
+    "code": "IPAWSv1.0",
+    "language": "en-US",
+    "web": "http://www.weather.gov",
+    "eventCode": {
+     "SAME": [
+      "SPS"
+     ],
+     "NationalWeatherService": [
+      "SPS"
+     ]
+    }
+   }
+  },
+  {
+   "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.ec4da644cb0e88e829d348fd41529eb47998d407.001.1",
+   "type": "Feature",
+   "geometry": null,
+   "properties": {
+    "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.ec4da644cb0e88e829d348fd41529eb47998d407.001.1",
+    "@type": "wx:Alert",
+    "id": "urn:oid:2.49.0.1.840.0.ec4da644cb0e88e829d348fd41529eb47998d407.001.1",
+    "areaDesc": "Benton, OR; Clackamas, OR; Clatsop, OR; Columbia, OR; Lane, OR; Lincoln, OR; Linn, OR; Marion, OR; Multnomah, OR; Polk, OR; Tillamook, OR; Washington, OR; Yamhill, OR; Clark, WA; Cowlitz, WA; Pacific, WA; Skamania, WA; Wahkiakum, WA",
+    "geocode": {
+     "SAME": [
+      "041003",
+      "041005",
+      "041007",
+      "041009",
+      "041039",
+      "041041",
+      "041043",
+      "041047",
+      "041051",
+      "041053",
+      "041057",
+      "041067",
+      "041071",
+      "053011",
+      "053015",
+      "053049",
+      "053059",
+      "053069"
+     ],
+     "UGC": [
+      "ORC003",
+      "ORC005",
+      "ORC007",
+      "ORC009",
+      "ORC039",
+      "ORC041",
+      "ORC043",
+      "ORC047",
+      "ORC051",
+      "ORC053",
+      "ORC057",
+      "ORC067",
+      "ORC071",
+      "WAC011",
+      "WAC015",
+      "WAC049",
+      "WAC059",
+      "WAC069"
+     ]
+    },
+    "affectedZones": [
+     "https://api.weather.gov/zones/county/ORC003",
+     "https://api.weather.gov/zones/county/ORC005",
+     "https://api.weather.gov/zones/county/ORC007",
+     "https://api.weather.gov/zones/county/ORC009",
+     "https://api.weather.gov/zones/county/ORC039",
+     "https://api.weather.gov/zones/county/ORC041",
+     "https://api.weather.gov/zones/county/ORC043",
+     "https://api.weather.gov/zones/county/ORC047",
+     "https://api.weather.gov/zones/county/ORC051",
+     "https://api.weather.gov/zones/county/ORC053",
+     "https://api.weather.gov/zones/county/ORC057",
+     "https://api.weather.gov/zones/county/ORC067",
+     "https://api.weather.gov/zones/county/ORC071",
+     "https://api.weather.gov/zones/county/WAC011",
+     "https://api.weather.gov/zones/county/WAC015",
+     "https://api.weather.gov/zones/county/WAC049",
+     "https://api.weather.gov/zones/county/WAC059",
+     "https://api.weather.gov/zones/county/WAC069"
+    ],
+    "references": [],
+    "sent": "2026-12-19T12:48:00-08:00",
+    "effective": "2026-12-19T12:48:00-08:00",
+    "onset": "2026-12-19T12:48:00-08:00",
+    "expires": "2026-12-20T16:00:00-08:00",
+    "ends": null,
+    "status": "Actual",
+    "messageType": "Alert",
+    "category": "Met",
+    "severity": "Unknown",
+    "certainty": "Possible",
+    "urgency": "Future",
+    "event": "Hydrologic Outlook",
+    "sender": "w-nws.webmaster@noaa.gov",
+    "senderName": "NWS Portland OR",
+    "headline": "Hydrologic Outlook issued December 19 at 12:48PM PST by NWS Portland OR",
+    "description": "ESFPQR\n\nAn atmospheric river is forecast through early next week which could\nbring substantial rain to the area. The most notable period will be\ntoday through Monday, where persistent rainfall will lead to rising\nrivers across southwest Washington and northwest Oregon. There is a\npotential for flooding along small creeks and streams, as well as\nurban flooding, including roadway flooding, for locations in the\nWillamette Valley and coastal areas. Periods of heavy rain will also\nincrease the risk for landslides in areas of steep terrain, and\ndebris flows over recently burned areas. The coastal range is\nparticularly susceptible to landslides triggered by higher intensity\nrainfall in locations that previously have had landslides.\n\nRivers draining the Coast Range and Willapa Hills have a 15-40%\nchance of reaching minor flood stage and a 10-20% chance of reaching\nmoderate flood stage. Additionally, many Willamette River tributaries\nthat drain from the Coast Range and Cascades have anywhere from a\n20-50% chance of reaching minor flood stage and a less than 20%\nchance of reaching moderate flood stage. Slower-responding rivers\ncould see their peak levels later into next week. Flooding of the\nWillamette River is unlikely to occur (less than 10%).\n\nProbabilities and official forecasts for specific river points can be\nfound at the National Water Prediction Service website,\nwater.noaa.gov.",
+    "instruction": null,
+    "response": "Monitor",
+    "note": null,
+    "parameters": {
+     "AWIPSidentifier": [
+      "ESFPQR"
+     ],
+     "WMOidentifier": [
+      "FGUS76 KPQR 192048"
+     ],
+     "NWSheadline": [
+      "AN ATMOSPHERIC RIVER COULD BRING PERIODS OF HEAVY RAIN THROUGH DECEMBER 21ST RESULTING IN AN INCREASED RISK FOR RIVER ANDURBANFLOODING"
+     ],
+     "BLOCKCHANNEL": [
+      "EAS",
+      "NWEM",
+      "CMAS"
+     ]
+    },
+    "scope": "Public",
+    "code": "IPAWSv1.0",
+    "language": "en-US",
+    "web": "http://www.weather.gov",
+    "eventCode": {
+     "SAME": [
+      "NWS"
+     ],
+     "NationalWeatherService": [
+      "ESF"
+     ]
+    }
+   }
+  }
+ ],
+ "title": "trimmed from real api.weather.gov /alerts and /alerts/active responses, 2026-12-19",
+ "updated": "2026-12-19T22:53:39+00:00"
+}

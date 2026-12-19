@@ -1,0 +1,8 @@
+{
+    "correlationId": "75a6f43b",
+    "title": "Alert Does Not Exist",
+    "type": "https://api.weather.gov/problems/InvalidAlert",
+    "status": 404,
+    "detail": "Alert NOTREAL-404 does not exist",
+    "instance": "https://api.weather.gov/requests/75a6f43b"
+}

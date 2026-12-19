@@ -1,0 +1,135 @@
+{
+ "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.1997d2f0f6a3a8132385330134266916b0d76037.001.1",
+ "type": "Feature",
+ "geometry": {
+  "type": "Polygon",
+  "coordinates": [
+   [
+    [
+     -85.84,
+     34.83
+    ],
+    [
+     -85.81,
+     34.92
+    ],
+    [
+     -85.65,
+     34.99
+    ],
+    [
+     -85.62,
+     34.99
+    ],
+    [
+     -85.6,
+     34.98
+    ],
+    [
+     -85.6,
+     34.93
+    ],
+    [
+     -85.59,
+     34.88
+    ],
+    [
+     -85.84,
+     34.83
+    ]
+   ]
+  ]
+ },
+ "properties": {
+  "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.1997d2f0f6a3a8132385330134266916b0d76037.001.1",
+  "@type": "wx:Alert",
+  "id": "urn:oid:2.49.0.1.840.0.1997d2f0f6a3a8132385330134266916b0d76037.001.1",
+  "areaDesc": "Jackson, AL",
+  "geocode": {
+   "SAME": [
+    "001071"
+   ],
+   "UGC": [
+    "ALC071"
+   ]
+  },
+  "affectedZones": [
+   "https://api.weather.gov/zones/county/ALC071"
+  ],
+  "references": [
+   {
+    "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.8a2d4063e6ca5b28ca5c3e28949ca20d7407c38a.001.1",
+    "identifier": "urn:oid:2.49.0.1.840.0.8a2d4063e6ca5b28ca5c3e28949ca20d7407c38a.001.1",
+    "sender": "w-nws.webmaster@noaa.gov",
+    "sent": "2026-12-14T18:59:00-06:00"
+   }
+  ],
+  "sent": "2026-12-14T19:10:00-06:00",
+  "effective": "2026-12-14T19:10:00-06:00",
+  "onset": "2026-12-14T19:10:00-06:00",
+  "expires": "2026-12-14T19:45:00-06:00",
+  "ends": "2026-12-14T19:45:00-06:00",
+  "status": "Actual",
+  "messageType": "Update",
+  "category": "Met",
+  "severity": "Extreme",
+  "certainty": "Observed",
+  "urgency": "Immediate",
+  "event": "Tornado Warning",
+  "sender": "w-nws.webmaster@noaa.gov",
+  "senderName": "NWS Huntsville AL",
+  "headline": "Tornado Warning issued December 14 at 7:10PM CST until December 14 at 7:45PM CST by NWS Huntsville AL",
+  "description": "At 710 PM CST, a previously confirmed tornado near County Road 55 and\nCounty Road 53 is currently located near Bridgeport, moving east at\n35 mph.\n\nHAZARD...Damaging tornado.\n\nSOURCE...Law enforcement confirmed tornado.\n\nIMPACT...Flying debris will be dangerous to those caught without\nshelter. Mobile homes will be damaged or destroyed. Damage\nto roofs, windows and vehicles will occur. Tree damage is\nlikely.\n\nLocations impacted include...\nBridgeport, Stevenson and Long Island.",
+  "instruction": "Move to an interior room on the lowest floor of a well-built building\naway from windows. If you are outdoors, in a mobile home, or in a\nvehicle, move to the closest substantial shelter and protect yourself\nfrom flying debris.\n\nTornadoes are difficult to observe at night. Take cover now!",
+  "response": "Shelter",
+  "note": null,
+  "parameters": {
+   "AWIPSidentifier": [
+    "SVSHUN"
+   ],
+   "WMOidentifier": [
+    "WWUS54 KHUN 150110"
+   ],
+   "NWSheadline": [
+    "TORNADO WARNING REMAINS IN EFFECT UNTIL 745 PM CST FOR NORTHEASTERN JACKSON COUNTY"
+   ],
+   "eventMotionDescription": [
+    "2026-12-15T00:59:00-00:00...storm...250DEG...30KT...34.87,-85.86"
+   ],
+   "maxHailSize": [
+    "0.00"
+   ],
+   "tornadoDetection": [
+    "OBSERVED"
+   ],
+   "BLOCKCHANNEL": [
+    "EAS",
+    "NWEM",
+    "CMAS"
+   ],
+   "EAS-ORG": [
+    "WXR"
+   ],
+   "VTEC": [
+    "/O.CON.KHUN.TO.W.0023.000000T0000Z-261215T0145Z/"
+   ],
+   "eventEndingTime": [
+    "2026-12-14T19:45:00-06:00"
+   ]
+  },
+  "scope": "Public",
+  "code": "IPAWSv1.0",
+  "language": "en-US",
+  "web": "http://www.weather.gov",
+  "eventCode": {
+   "SAME": [
+    "SVS"
+   ],
+   "NationalWeatherService": [
+    "TOW"
+   ]
+  },
+  "replacedBy": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.f48773e556537e012f18570dabf00c0503a4a1e7.001.1",
+  "replacedAt": "2026-12-14T19:18:00-06:00"
+ }
+}

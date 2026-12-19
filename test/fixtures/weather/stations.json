@@ -1,0 +1,257 @@
+{
+    "@context": [
+        "https://geojson.org/geojson-ld/geojson-context.jsonld",
+        {
+            "@version": "1.1",
+            "wx": "https://api.weather.gov/ontology#",
+            "s": "https://schema.org/",
+            "geo": "http://www.opengis.net/ont/geosparql#",
+            "unit": "http://codes.wmo.int/common/unit/",
+            "@vocab": "https://api.weather.gov/ontology#",
+            "geometry": {
+                "@id": "s:GeoCoordinates",
+                "@type": "geo:wktLiteral"
+            },
+            "city": "s:addressLocality",
+            "state": "s:addressRegion",
+            "distance": {
+                "@id": "s:Distance",
+                "@type": "s:QuantitativeValue"
+            },
+            "bearing": {
+                "@type": "s:QuantitativeValue"
+            },
+            "value": {
+                "@id": "s:value"
+            },
+            "unitCode": {
+                "@id": "s:unitCode",
+                "@type": "@id"
+            },
+            "forecastOffice": {
+                "@type": "@id"
+            },
+            "forecastGridData": {
+                "@type": "@id"
+            },
+            "publicZone": {
+                "@type": "@id"
+            },
+            "county": {
+                "@type": "@id"
+            },
+            "observationStations": {
+                "@container": "@list",
+                "@type": "@id"
+            }
+        }
+    ],
+    "type": "FeatureCollection",
+    "features": [
+        {
+            "id": "https://api.weather.gov/stations/KDFW",
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    -97.02196,
+                    32.89743
+                ]
+            },
+            "properties": {
+                "@id": "https://api.weather.gov/stations/KDFW",
+                "@type": "wx:ObservationStation",
+                "elevation": {
+                    "unitCode": "wmoUnit:m",
+                    "value": 164.8968
+                },
+                "stationIdentifier": "KDFW",
+                "name": "Dallas/Fort Worth International Airport",
+                "timeZone": "America/Chicago",
+                "dataProviders": [
+                    "ASOS-HFM",
+                    "ASOS"
+                ],
+                "provider": "ASOS-HFM",
+                "subProvider": "",
+                "distance": {
+                    "unitCode": "wmoUnit:m",
+                    "value": 2524.7472111006
+                },
+                "bearing": {
+                    "unitCode": "wmoUnit:degree_(angle)",
+                    "value": 70
+                },
+                "forecast": "https://api.weather.gov/zones/forecast/TXZ119",
+                "county": "https://api.weather.gov/zones/county/TXC113",
+                "fireWeatherZone": "https://api.weather.gov/zones/fire/TXZ119"
+            }
+        },
+        {
+            "id": "https://api.weather.gov/stations/KDAL",
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    -96.85506,
+                    32.85416
+                ]
+            },
+            "properties": {
+                "@id": "https://api.weather.gov/stations/KDAL",
+                "@type": "wx:ObservationStation",
+                "elevation": {
+                    "unitCode": "wmoUnit:m",
+                    "value": 145.0848
+                },
+                "stationIdentifier": "KDAL",
+                "name": "Dallas Love Field",
+                "timeZone": "America/Chicago",
+                "dataProviders": [
+                    "ASOS-HFM",
+                    "ASOS"
+                ],
+                "provider": "ASOS-HFM",
+                "subProvider": "",
+                "distance": {
+                    "unitCode": "wmoUnit:m",
+                    "value": 18402.449571651
+                },
+                "bearing": {
+                    "unitCode": "wmoUnit:degree_(angle)",
+                    "value": 102
+                },
+                "forecast": "https://api.weather.gov/zones/forecast/TXZ119",
+                "county": "https://api.weather.gov/zones/county/TXC113",
+                "fireWeatherZone": "https://api.weather.gov/zones/fire/TXZ119"
+            }
+        },
+        {
+            "id": "https://api.weather.gov/stations/KGPM",
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    -97.04667,
+                    32.69861
+                ]
+            },
+            "properties": {
+                "@id": "https://api.weather.gov/stations/KGPM",
+                "@type": "wx:ObservationStation",
+                "elevation": {
+                    "unitCode": "wmoUnit:m",
+                    "value": 180.1368
+                },
+                "stationIdentifier": "KGPM",
+                "name": "Grand Prairie, Grand Prairie Municipal Airport",
+                "timeZone": "America/Chicago",
+                "dataProviders": [
+                    "OTHER-MTR"
+                ],
+                "provider": "OTHER-MTR",
+                "subProvider": "",
+                "distance": {
+                    "unitCode": "wmoUnit:m",
+                    "value": 21268.534982475
+                },
+                "bearing": {
+                    "unitCode": "wmoUnit:degree_(angle)",
+                    "value": 179
+                },
+                "forecast": "https://api.weather.gov/zones/forecast/TXZ118",
+                "county": "https://api.weather.gov/zones/county/TXC439",
+                "fireWeatherZone": "https://api.weather.gov/zones/fire/TXZ118"
+            }
+        },
+        {
+            "id": "https://api.weather.gov/stations/KADS",
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    -96.83333,
+                    32.96667
+                ]
+            },
+            "properties": {
+                "@id": "https://api.weather.gov/stations/KADS",
+                "@type": "wx:ObservationStation",
+                "elevation": {
+                    "unitCode": "wmoUnit:m",
+                    "value": 195.9864
+                },
+                "stationIdentifier": "KADS",
+                "name": "Dallas / Addison Airport",
+                "timeZone": "America/Chicago",
+                "dataProviders": [
+                    "NonFedAWOS",
+                    "NonFedAWOS:TG",
+                    "OTHER-MTR"
+                ],
+                "provider": "NonFedAWOS",
+                "subProvider": "",
+                "distance": {
+                    "unitCode": "wmoUnit:m",
+                    "value": 21732.958111664
+                },
+                "bearing": {
+                    "unitCode": "wmoUnit:degree_(angle)",
+                    "value": 66
+                },
+                "forecast": "https://api.weather.gov/zones/forecast/TXZ119",
+                "county": "https://api.weather.gov/zones/county/TXC113",
+                "fireWeatherZone": "https://api.weather.gov/zones/fire/TXZ119"
+            }
+        },
+        {
+            "id": "https://api.weather.gov/stations/KGKY",
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    -97.09509,
+                    32.65829
+                ]
+            },
+            "properties": {
+                "@id": "https://api.weather.gov/stations/KGKY",
+                "@type": "wx:ObservationStation",
+                "elevation": {
+                    "unitCode": "wmoUnit:m",
+                    "value": 178.9176
+                },
+                "stationIdentifier": "KGKY",
+                "name": "Arlington Municipal Airport",
+                "timeZone": "America/Chicago",
+                "dataProviders": [
+                    "ASOS-HFM",
+                    "ASOS"
+                ],
+                "provider": "ASOS-HFM",
+                "subProvider": "",
+                "distance": {
+                    "unitCode": "wmoUnit:m",
+                    "value": 26133.942540628
+                },
+                "bearing": {
+                    "unitCode": "wmoUnit:degree_(angle)",
+                    "value": 189
+                },
+                "forecast": "https://api.weather.gov/zones/forecast/TXZ118",
+                "county": "https://api.weather.gov/zones/county/TXC439",
+                "fireWeatherZone": "https://api.weather.gov/zones/fire/TXZ118"
+            }
+        }
+    ],
+    "observationStations": [
+        "https://api.weather.gov/stations/KDFW",
+        "https://api.weather.gov/stations/KDAL",
+        "https://api.weather.gov/stations/KGPM",
+        "https://api.weather.gov/stations/KADS",
+        "https://api.weather.gov/stations/KGKY"
+    ],
+    "pagination": {
+        "next": "https://api.weather.gov/stations?id%5B0%5D=K0F2&id%5B1%5D=K11R&id%5B2%5D=K1F0&id%5B3%5D=K6P9&id%5B4%5D=KABI&id%5B5%5D=KACT&id%5B6%5D=KADM&id%5B7%5D=KADS&id%5B8%5D=KAFW&id%5B9%5D=KAQO&id%5B10%5D=KATT&id%5B11%5D=KAUS&id%5B12%5D=KBKD&id%5B13%5D=KBMQ&id%5B14%5D=KBWD&id%5B15%5D=KCLL&id%5B16%5D=KCPT&id%5B17%5D=KCRS&id%5B18%5D=KCXO&id%5B19%5D=KDAL&id%5B20%5D=KDEQ&id%5B21%5D=KDFW&id%5B22%5D=KDTO&id%5B23%5D=KDUA&id%5B24%5D=KETN&id%5B25%5D=KF00&id%5B26%5D=KF05&id%5B27%5D=KF44&id%5B28%5D=KF46&id%5B29%5D=KFTW&id%5B30%5D=KFWS&id%5B31%5D=KGDJ&id%5B32%5D=KGGG&id%5B33%5D=KGKY&id%5B34%5D=KGLE&id%5B35%5D=KGOP&id%5B36%5D=KGPM&id%5B37%5D=KGRK&id%5B38%5D=KGTU&id%5B39%5D=KGVT&id%5B40%5D=KGYI&id%5B41%5D=KGZN&id%5B42%5D=KHQZ&id%5B43%5D=KINJ&id%5B44%5D=KJCT&id%5B45%5D=KJDD&id%5B46%5D=KJSO&id%5B47%5D=KJWY&id%5B48%5D=KJXI&id%5B49%5D=KLBR&id%5B50%5D=KLFK&id%5B51%5D=KLHB&id%5B52%5D=KLNC&id%5B53%5D=KLUD&id%5B54%5D=KLXY&id%5B55%5D=KLZZ&id%5B56%5D=KMKN&id%5B57%5D=KMNZ&id%5B58%5D=KMWL&id%5B59%5D=KOCH&id%5B60%5D=KOSA&id%5B61%5D=KPRX&id%5B62%5D=KPSN&id%5B63%5D=KPWG&id%5B64%5D=KRBD&id%5B65%5D=KRPH&id%5B66%5D=KSEP&id%5B67%5D=KSLR&id%5B68%5D=KSPS&id%5B69%5D=KT35&id%5B70%5D=KT82&id%5B71%5D=KTKI&id%5B72%5D=KTPL&id%5B73%5D=KTRL&id%5B74%5D=KTYR&id%5B75%5D=KUTS&id%5B76%5D=KXBP&cursor=eyJzIjo1MDB9"
+    }
+}
