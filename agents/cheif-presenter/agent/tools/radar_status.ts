@@ -17,8 +17,13 @@ export default defineTool({
     if (!isHubConfigured()) {
       return "Radar hub is not configured (AGENT_API_KEY not set). Cannot check radar status.";
     }
-    const result = await radarStatus(view);
-    if (!result.ok) {
+    let result;
+    try {
+      result = await radarStatus(view);
+    } catch {
+      result = null;
+    }
+    if (!result || !result.ok) {
       return `Radar status for view "${view}": no snapshot yet or it is over 2 minutes old.`;
     }
     const { meta } = result;

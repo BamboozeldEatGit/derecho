@@ -1,20 +1,38 @@
 // test:radar — Derecho radar engine v1 test suite.
 //
 // Covers:
-//   • palette.json: valid, colours and breakpoints match spec
-//   • palette breakpoints → colours, below 5 dBZ transparent
+//   • a clear failure when there is no Next build
+//   • palette.json: one shared file, colours and breakpoints match the spec,
+//     and palette.ts / ingest.py / this test all read it
+//   • dBZ → colour and transparency, in JS and in the real Python ingester
+//     (radar_core.py: below 5 dBZ and no-data are alpha 0)
+//   • the ingester never uses the clock for a frame with no GRIB valid time
 //   • staleness: 9 min normal, 11 min delayed, 31 min hidden
+//   • the label is exactly "Updated <h:mm AM/PM> <zone>"
+//   • loop timing: 12 frames × 0.4 s, last frame held 1.5 s
 //   • hub: radar.status / radar.snapshot (200 / 503 / 401)
-//   • overlays.list includes radar with props
-//   • live.patch view accepted (allowed) / refused (403)
-//   • Updated label format: "Updated <h:mm AM/PM> <zone>"
+//   • snapshot through the Next route → radar.status 200, no key in the browser
+//   • overlays.list includes radar with props; live.patch view/loop
 //
 // Starts the hub and Next.js on test ports. No .env, no downloaded data,
 // no frame files on disk.
 
-import { spawn } from "child_process";
-import { readFileSync, existsSync } from "fs";
-import { io as socketIo } from "socket.io-client";
+import { spawn, spawnSync } from "child_process";
+import { readFileSync, existsSync, readdirSync, statSync } from "fs";
+import { join } from "path";
+
+// ---------------------------------------------------------------------------
+// 0. Needs a production build: fail clearly, before anything else runs.
+// ---------------------------------------------------------------------------
+if (!existsSync(".next/BUILD_ID")) {
+  console.error("✗ test:radar needs a production build and none was found (.next/BUILD_ID is missing).");
+  console.error("  Run `npm run build` first, then `npm run test:radar`.");
+  process.exit(1);
+}
+
+const { io: socketIo } = await import("socket.io-client");
+const { formatUpdatedLabel, radarStaleness, frameAgeSeconds } = await import("../lib/radar/label.mjs");
+const { loopFrames, loopStep, FRAME_MS, HOLD_LAST_MS, LOOP_MAX_FRAMES } = await import("../lib/radar/loop.mjs");
 
 // ---------------------------------------------------------------------------
 // Load shared palette (lib/radar/palette.json)
@@ -47,6 +65,11 @@ function levelToColour(level) {
   return COLOURS[LEVELS[level]];
 }
 
+function hexToRgba(hex) {
+  const h = hex.replace("#", "");
+  return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16), 255];
+}
+
 let passed = 0;
 let failed = 0;
 
@@ -65,7 +88,7 @@ function assertEq(actual, expected, msg) {
 }
 
 // ---------------------------------------------------------------------------
-// 1. Palette.json validity
+// 1. Palette.json validity, and every consumer reads the one file
 // ---------------------------------------------------------------------------
 console.log("1. Palette.json");
 
@@ -78,11 +101,24 @@ assert(palette.colours.intense === "#F84C41", "intense colour");
 assert(palette.colours.severe === "#E8179B", "severe colour");
 assert(palette.colours.extreme === "#C48CFF", "extreme colour");
 assert(palette.colours.hail === "#F4EFFF", "hail colour");
-assert(BREAKPOINTS[0][0] === 5, "first breakpoint min = 5");
+assertEq(BREAKPOINTS.map((b) => b[0]), [5, 15, 25, 35, 45, 50, 55, 60, 65], "breakpoints 5/15/25/35/45/50/55/60/65+");
 assert(BREAKPOINTS[BREAKPOINTS.length - 1][1] === null, "last breakpoint is open-ended (hail)");
+assertEq(LEVELS, ["trace", "light", "moderate", "heavy", "veryHeavy", "intense", "severe", "extreme", "hail"], "levels in order");
+
+const paletteTs = readFileSync("lib/radar/palette.ts", "utf8");
+const coreSrc = readFileSync("radar/ingester/radar_core.py", "utf8");
+const ingestSrc = readFileSync("radar/ingester/ingest.py", "utf8");
+const dockerfile = readFileSync("radar/ingester/Dockerfile", "utf8");
+assert(/from\s+["']@\/lib\/radar\/palette\.json["']/.test(paletteTs), "palette.ts imports lib/radar/palette.json");
+assert(coreSrc.includes('"lib" / "radar" / "palette.json"'), "radar_core.py reads lib/radar/palette.json");
+assert(/from radar_core import/.test(ingestSrc), "ingest.py uses radar_core's palette mapping");
+assert(dockerfile.includes("COPY lib/radar/palette.json"), "Dockerfile copies the shared palette into the image");
+const hexRe = /#[0-9A-Fa-f]{6}\b/;
+assert(!hexRe.test(coreSrc) && !hexRe.test(ingestSrc), "no hard-coded colours in the ingester");
+assert(readFileSync("package.json", "utf8").includes("-p 127.0.0.1:8077:8077"), "radar:ingest publishes on 127.0.0.1 only");
 
 // ---------------------------------------------------------------------------
-// 2. Palette breakpoints → colours / transparency
+// 2. Palette breakpoints → colours / transparency (JS)
 // ---------------------------------------------------------------------------
 console.log("\n2. Palette breakpoints");
 
@@ -103,77 +139,137 @@ assert(levelToColour(0) === COLOURS.trace, "level 0 → trace colour");
 assert(levelToColour(8) === COLOURS.hail, "level 8 → hail colour");
 
 // ---------------------------------------------------------------------------
-// 3. Staleness rules
+// 2b. The real ingester (radar_core.py): colour, transparency, valid time
+// ---------------------------------------------------------------------------
+console.log("\n2b. Ingester colour mapping (Python)");
+
+function findPython() {
+  const candidates = [process.env.RADAR_PYTHON, "python3", "python"].filter(Boolean);
+  for (const py of candidates) {
+    const r = spawnSync(py, ["-c", "import numpy, PIL"], { encoding: "utf8" });
+    if (r.status === 0) return py;
+  }
+  return null;
+}
+
+const py = findPython();
+if (!py) {
+  console.warn("  ⚠ skipped: no Python with numpy and Pillow found (pip install numpy Pillow, or set RADAR_PYTHON)");
+} else {
+  const script = `
+import io, json, sys
+sys.path.insert(0, "radar/ingester")
+import numpy as np
+from PIL import Image
+import radar_core as rc
+vals = [float("nan"), -999.0, 4.9, 5, 14.9, 15, 25, 35, 45, 50, 55, 60, 64.9, 65, 80]
+idx = rc.quantize_dbz(np.array([vals], dtype=np.float32))
+png = rc.render_png(idx)
+px = np.array(Image.open(io.BytesIO(png)).convert("RGBA"))[0].tolist()
+nat = rc.valid_time_from_coords({"valid_time": np.datetime64("NaT")})
+none = rc.valid_time_from_coords({})
+ok = rc.valid_time_from_coords({"valid_time": np.datetime64("2026-12-19T22:18:00")})
+grid, bounds = rc.normalise_grid(np.zeros((2, 3)), np.array([20.0, 21.0]), np.array([230.0, 231.0, 232.0]))
+print(json.dumps({"px": px, "nat": nat is None, "none": none is None,
+  "ok": ok.isoformat() if ok else None, "bounds": bounds, "palette": str(rc.PALETTE_PATH)}))
+`;
+  const r = spawnSync(py, ["-c", script], { encoding: "utf8" });
+  if (r.status !== 0) {
+    assert(false, `radar_core.py ran (${(r.stderr || "").trim().split("\n").pop()})`);
+  } else {
+    const out = JSON.parse(r.stdout.trim().split("\n").pop());
+    const T = [0, 0, 0, 0];
+    const C = (k) => hexToRgba(COLOURS[k]);
+    const expected = [T, T, T, C("trace"), C("trace"), C("light"), C("moderate"), C("heavy"), C("veryHeavy"),
+      C("intense"), C("severe"), C("extreme"), C("extreme"), C("hail"), C("hail")];
+    const names = ["NaN", "-999", "4.9", "5", "14.9", "15", "25", "35", "45", "50", "55", "60", "64.9", "65", "80"];
+    names.forEach((n, i) => assertEq(out.px[i], expected[i], `ingester PNG pixel for ${n} dBZ`));
+    assert(out.palette.replace(/\\/g, "/").endsWith("lib/radar/palette.json"), "ingester loaded lib/radar/palette.json");
+    assert(out.nat && out.none, "no GRIB valid time (missing or NaT) → None, so the frame is skipped");
+    assert(out.ok === "2026-12-19T22:18:00+00:00", "GRIB valid time kept as UTC");
+    assertEq(out.bounds, [-130.5, 19.5, -127.5, 21.5], "0–360° longitudes normalised, bounds at cell edges");
+  }
+}
+assert(/except NoValidTime/.test(ingestSrc) && !/datetime\.now\([^)]*\)\s*$/m.test(ingestSrc.split("def decode_grib2")[1].split("def ")[0]),
+  "decode_grib2 skips frames with no valid time and never reads the clock");
+
+// ---------------------------------------------------------------------------
+// 3. Staleness rules (lib/radar/label.mjs, used by the overlay)
 // ---------------------------------------------------------------------------
 console.log("\n3. Staleness rules");
 
-const DELAYED_MIN = 10;
-const HIDDEN_MIN = 30;
-
-function isDelayed(ageSec) {
-  return ageSec > DELAYED_MIN * 60;
-}
-function isHidden(ageSec) {
-  return ageSec > HIDDEN_MIN * 60;
-}
-
-assert(!isHidden(9 * 60), "9 min → not hidden (normal)");
-assert(!isDelayed(9 * 60), "9 min → not delayed (normal)");
-assert(isDelayed(11 * 60), "11 min → delayed (>10 min)");
-assert(!isHidden(11 * 60), "11 min → not hidden (<30 min)");
-assert(isHidden(31 * 60), "31 min → hidden (>30 min)");
-assert(isDelayed(31 * 60), "31 min → delayed too (>10 min)");
-assert(isHidden(30 * 60 + 1), "30:01 → hidden (just over 30 min)");
-assert(!isDelayed(10 * 60), "10:00 → not delayed (exactly 10 min, not over)");
-assert(!isHidden(30 * 60), "30:00 → not hidden (exactly 30 min, not over)");
+assert(radarStaleness(9 * 60) === "normal", "9 min → normal");
+assert(radarStaleness(11 * 60) === "delayed", "11 min → delayed (>10 min)");
+assert(radarStaleness(31 * 60) === "hidden", "31 min → hidden (>30 min)");
+assert(radarStaleness(10 * 60) === "normal", "10:00 → not delayed (exactly 10 min, not over)");
+assert(radarStaleness(30 * 60) === "delayed", "30:00 → not hidden (exactly 30 min, not over)");
+assert(radarStaleness(30 * 60 + 1) === "hidden", "30:01 → hidden");
+assert(radarStaleness(null) === "none", "no frame → none");
+assert(frameAgeSeconds("2026-12-19T22:00:00Z", Date.parse("2026-12-19T22:11:00Z")) === 660, "age from the GRIB valid time");
 
 // ---------------------------------------------------------------------------
 // 4. Updated label format: "Updated <h:mm AM/PM> <zone>"
 // ---------------------------------------------------------------------------
 console.log("\n4. Updated label format");
 
-function formatLocalTime(iso) {
-  if (!iso) return "--:--";
-  try {
-    const d = new Date(iso);
-    // timeZoneName: "short" gives "10:18 AM CST" — extract zone as last token.
-    const full = d.toLocaleTimeString(undefined, {
-      hour: "numeric",
-      minute: "2-digit",
-      hour12: true,
-      timeZoneName: "short",
-    });
-    const parts = full.split(" ");
-    const zone = parts[parts.length - 1] ?? "";
-    const time = parts.slice(0, -1).join(" ");
-    return `Updated ${time} ${zone}`;
-  } catch {
-    return "Updated --:--";
-  }
-}
+assertEq(formatUpdatedLabel("2026-12-19T22:18:00Z", "America/Chicago"), "Updated 4:18 PM CST", "Chicago winter");
+assertEq(formatUpdatedLabel("2026-07-04T15:05:00Z", "America/Chicago"), "Updated 10:05 AM CDT", "Chicago summer");
+assertEq(formatUpdatedLabel("2026-12-20T05:07:00Z", "America/New_York"), "Updated 12:07 AM EST", "just after midnight Eastern");
+assertEq(formatUpdatedLabel("2026-12-19T19:00:00Z", "America/Denver"), "Updated 12:00 PM MST", "noon Mountain");
+assert(formatUpdatedLabel(null) === null && formatUpdatedLabel("not a date") === null, "no valid time → no label");
+const localLabel = formatUpdatedLabel(new Date().toISOString());
+assert(/^Updated \d{1,2}:\d{2} (AM|PM) \S+$/.test(localLabel ?? ""), `local zone label (got "${localLabel}")`);
+const overlaySrc = readFileSync("user/overlays/radar/RadarOverlay.tsx", "utf8");
+assert(overlaySrc.includes("formatUpdatedLabel") && overlaySrc.includes("radarStaleness"), "overlay uses the tested label and staleness code");
 
-// Use a fixed timestamp to check format deterministically.
-// 2026-12-19T16:18:00Z → in US/Central that's 10:18 AM CST (or CDT depending on DST).
-// We just check the format matches "Updated h:mm AM/PM <zone>".
-const label = formatLocalTime("2026-12-19T16:18:00Z");
-assert(/^Updated \d+:\d{2} (AM|PM) [A-Z]{2,4}$/.test(label), `label format "Updated h:mm AM/PM <zone>" (got: "${label}")`);
-assert(label.startsWith("Updated "), "label starts with 'Updated '");
+// ---------------------------------------------------------------------------
+// 4b. Loop timing
+// ---------------------------------------------------------------------------
+console.log("\n4b. Loop timing");
+
+assert(LOOP_MAX_FRAMES === 12 && FRAME_MS === 400 && HOLD_LAST_MS === 1500, "12 frames × 0.4 s, hold 1.5 s");
+const fake = Array.from({ length: 14 }, (_, i) => ({ validTimeUtc: new Date(Date.UTC(2026, 11, 19, 22, i * 2)).toISOString() })).reverse();
+const lf = loopFrames(fake);
+assert(lf.length === 12, "keeps 12 frames");
+assert(lf[0].validTimeUtc < lf[11].validTimeUtc && lf[11].validTimeUtc === fake[0].validTimeUtc, "oldest first, ends on the newest");
+let t = 0;
+let i = 0;
+const seq = [];
+for (let n = 0; n < 12; n++) {
+  const s = loopStep(i, 12);
+  seq.push(i);
+  t += s.delayMs;
+  i = s.next;
+}
+assertEq(seq, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], "steps through every frame, no interpolated frames");
+assert(t === 11 * 400 + 1500 && i === 0, "one cycle is 11 × 0.4 s + 1.5 s hold, then restarts");
+assert(/useState\(0\)/.test(overlaySrc) && /setFrameIndex\(next\)/.test(overlaySrc), "frame index kept in React state");
 
 // ---------------------------------------------------------------------------
 // 5. Start hub + Next.js, then test HTTP endpoints
 // ---------------------------------------------------------------------------
 console.log("\n5. Hub + Next.js HTTP endpoints");
 
-// Fail with a clear message if there's no Next build.
-if (!existsSync(".next")) {
-  console.error("✗ No .next build found. Run 'npm run build' first.");
-  process.exit(1);
-}
-
 const HUB_PORT = 3099;
 const NEXT_PORT = 3098;
-const AGENT_API_KEY = "k";
+const AGENT_API_KEY = "test-agent-key-7f3a9c";
 const ADMIN_KEY = "a";
+
+// The browser bundle must never contain the agent key name or a key value.
+function walk(dir) {
+  const out = [];
+  if (!existsSync(dir)) return out;
+  for (const name of readdirSync(dir)) {
+    const p = join(dir, name);
+    if (statSync(p).isDirectory()) out.push(...walk(p));
+    else if (p.endsWith(".js")) out.push(p);
+  }
+  return out;
+}
+const leaks = walk(".next/static").filter((f) => readFileSync(f, "utf8").includes("AGENT_API_KEY"));
+assert(leaks.length === 0, `no AGENT_API_KEY in the browser bundle${leaks.length ? ` (found in ${leaks[0]})` : ""}`);
+
+const children = [];
 
 // Start hub
 const hub = spawn("node", ["socket-server.mjs"], {
@@ -188,13 +284,15 @@ const hub = spawn("node", ["socket-server.mjs"], {
   stdio: ["ignore", "pipe", "pipe"],
 });
 hub.on("error", () => {});
+children.push(hub);
 
-// Start Next.js (production build)
+// Start Next.js (production build). The snapshot route reads the key server-side.
 const next = spawn("node", ["node_modules/next/dist/bin/next", "start", "-p", String(NEXT_PORT)], {
-  env: { ...process.env, PORT: String(NEXT_PORT) },
+  env: { ...process.env, PORT: String(NEXT_PORT), AGENT_API_KEY, RADAR_HUB_URL: `http://localhost:${HUB_PORT}` },
   stdio: ["ignore", "pipe", "pipe"],
 });
 next.on("error", () => {});
+children.push(next);
 
 let hubReady = false;
 let nextReady = false;
@@ -370,6 +468,53 @@ console.log("  5h. live.patch radar loop → 200 (allowed)");
   assert(r.body.ok === true, "live.patch radar loop → ok:true");
 }
 
+// 5i. Snapshot through the Next route (server adds the key and args.view) → radar.status 200
+console.log("  5i. snapshot via /api/radar/snapshot → radar.status 200");
+{
+  // A real 1×1 PNG.
+  const png1x1 =
+    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+  const meta = {
+    view: "dfw",
+    bounds: [-97.5, 32.2, -96.2, 33.2],
+    product: "reflectivity",
+    newestValidTimeUtc: new Date(Date.now() - 120_000).toISOString(),
+    ageSeconds: 120,
+    stale: false,
+    hidden: false,
+    warningsShown: true,
+    frameCount: 12,
+    capturedAt: new Date().toISOString(),
+  };
+  const routeRes = await fetch(`http://localhost:${NEXT_PORT}/api/radar/snapshot`, {
+    method: "POST",
+    headers: { "content-type": "application/json" }, // no key from the browser side
+    body: JSON.stringify({ view: "dfw", meta, image: png1x1 }),
+  });
+  const routeBody = await routeRes.json().catch(() => ({}));
+  assert(routeRes.status === 200 && routeBody.ok === true, `route → hub radar.snapshot 200 (got ${routeRes.status} ${JSON.stringify(routeBody).slice(0, 120)})`);
+
+  const r = await hubReq("/agent/command", {
+    method: "POST",
+    body: { command: "radar.status", args: { view: "dfw" } },
+    key: AGENT_API_KEY,
+  });
+  assert(r.status === 200, `radar.status dfw after route snapshot → 200 (got ${r.status})`);
+  assert(r.body.meta?.view === "dfw" && r.body.meta?.ageSeconds === 120, "radar.status carries the posted meta");
+
+  const img = await fetch(`http://localhost:${HUB_PORT}/agent/radar/snapshot/dfw`, {
+    headers: { Authorization: `Bearer ${AGENT_API_KEY}` },
+  });
+  assert(img.status === 200 && (img.headers.get("content-type") || "").startsWith("image/png"), "hub serves the snapshot as image/png");
+
+  const bad = await fetch(`http://localhost:${NEXT_PORT}/api/radar/snapshot`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ view: "atlantis", meta }),
+  });
+  assert(bad.status === 400, `route refuses an unknown view → 400 (got ${bad.status})`);
+}
+
 // ---------------------------------------------------------------------------
 // Summary
 // ---------------------------------------------------------------------------
@@ -377,7 +522,12 @@ console.log(`\n${passed} passed, ${failed} failed`);
 
 try { client.disconnect(); } catch {}
 
-// Let child processes be cleaned up by the OS when the parent exits.
-// Killing them on Windows triggers an internal Node.js C-level assertion.
+// Stop the child servers. On Windows, killing them triggers an internal
+// Node.js assertion, so leave them to the OS there.
+if (process.platform !== "win32") {
+  for (const c of children) {
+    try { c.kill("SIGTERM"); } catch {}
+  }
+}
 
 process.exit(failed > 0 ? 1 : 0);

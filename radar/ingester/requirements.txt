@@ -1,5 +1,8 @@
-# Derecho radar ingester dependencies
-cfgrib==0.9.10.1
+# Derecho radar ingester dependencies (system libeccodes0 comes from the Dockerfile)
+eccodes==1.7.1
+cfgrib==0.9.14.1
+xarray==2024.6.0
+pandas==2.2.2
 numpy==1.26.4
 Pillow==10.2.0
 requests==2.31.0
