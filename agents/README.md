@@ -1,0 +1,29 @@
+# Derecho Eve Agents
+
+Four separately addressable agents in an eve agent workspace:
+
+- **cheif-presenter** — Cheif, Derecho's main on-air presenter. Talks on stream and drives overlays when he's on air. Model: `nvidia/nemotron-3.5-lightning-30b-a3b`.
+- **gale-presenter** — Gale, Derecho's second on-air presenter. Talks on stream and drives overlays only when she's on air. Model: `nvidia/nemotron-3.5-lightning-30b-a3b`.
+- **cheif-meteorologist** — Researches weather and feeds briefings to Cheif. Never on air. Model: `nvidia/nemotron-3.5-super-vl-120b-a12b`.
+- **gale-meteorologist** — Researches weather and feeds briefings to Gale. Never on air. Model: `nvidia/nemotron-3.5-super-vl-120b-a12b`.
+
+All agents call NVIDIA's API directly via `https://integrate.api.nvidia.com/v1`. Set `NVIDIA_API_KEY` in `.env` before running any agent. Each agent uses `modelContextWindowTokens: 262144`.
+
+## Running an agent
+
+From the workspace root:
+
+```bash
+npm run dev:cheif-presenter
+npm run dev:gale-presenter
+npm run dev:cheif-meteorologist
+npm run dev:gale-meteorologist
+```
+
+Or equivalently:
+
+```bash
+npx eve dev --agent cheif-presenter
+```
+
+Each agent ships the built-in HTTP channel (`/eve/v1/session/...`) and the NVIDIA Nemotron model selected above.

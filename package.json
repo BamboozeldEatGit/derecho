@@ -8,15 +8,21 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test:agent": "node scripts/test-agent-mode.mjs"
+    "test:agent": "node scripts/test-agent-mode.mjs",
+    "dev:cheif-presenter": "eve dev --agent cheif-presenter",
+    "dev:gale-presenter": "eve dev --agent gale-presenter",
+    "dev:cheif-meteorologist": "eve dev --agent cheif-meteorologist",
+    "dev:gale-meteorologist": "eve dev --agent gale-meteorologist"
   },
   "dependencies": {
+    "@ai-sdk/openai-compatible": "^3.0.109",
     "@base-ui/react": "^1.7.0",
     "@remotion/bundler": "4.0.517",
     "@remotion/renderer": "4.0.517",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "concurrently": "^10.0.3",
+    "eve": "^1.21.0",
     "framer-motion": "^12.40.0",
     "lucide-react": "^1.35.0",
     "next": "^16.3.4",
@@ -38,6 +44,7 @@
     "@types/react-dom": "^19",
     "eslint": "^9",
     "eslint-config-next": "^16.3.4",
+    "just-bash": "^3.6.5",
     "tailwindcss": "^4",
     "typescript": "^5"
   }
