@@ -159,6 +159,10 @@ same key after unfreezing or waiting runs the command.
 | `obs.stopRecord` | — | Stop OBS recording | **Yes** |
 | `obs.request` | `{ requestType, requestData? }` | Raw obs-websocket v5 passthrough | **Yes** |
 | `hub:set-callback-url` | `{ url }` | Set the webhook callback URL (http/https; empty clears) | **Yes** |
+| `voice.speak` | `{ speaker, text, priority?, id? }` | Queue a spoken line (see docs/VOICE.md). 409 if `speaker` is not on air; 403 for an urgent line from Gale | No |
+| `voice.status` | — | Voice mode, on-air presenter, current line, queue and monthly usage | No |
+| `voice.stop` | — | Stop the current line at once and clear the queue | **Yes** |
+| `voice.onAir` | `{ speaker }` (`cheif`, `gale` or `null`) | Set which presenter is on air | **Yes** |
 
 ### Tabs
 
@@ -186,7 +190,8 @@ Connect to `http://localhost:3002/agent`. Events:
 | `agent:status` | `{ agentMode, agentApiKeySet, agentCallbackUrl, obsConnected, frozen }` |
 | `agent:frozen` | `boolean` (default namespace) |
 | `agent.command` | `{ command, args, result, ok }` |
-| `agent.event` | `{ type: "overlay.entered" \| "overlay.left" \| "transition.done" \| "obs.connected" \| "obs.disconnected", ... }` |
+| `agent.event` | `{ type: "overlay.entered" \| "overlay.left" \| "transition.done" \| "obs.connected" \| "obs.disconnected" \| "voice.queued" \| "voice.started" \| "voice.done" \| "voice.cut" \| "voice.error" \| "voice.warning" \| "voice.mode" \| "voice.stopped" \| "voice.onAir", ... }` |
+| `voice.level` | `{ speaker, level, at }`, about 30 a second while someone speaks |
 
 `tab.go` emits `overlay.left` for each overlay leaving, `overlay.entered` for each overlay
 entering, then `transition.done`. With `animate: false` they fire immediately in that order;

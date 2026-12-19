@@ -2,6 +2,10 @@ import { createServer } from "http";
 import { Server } from "socket.io";
 import { mkdirSync, existsSync, appendFileSync } from "fs";
 import { join } from "path";
+import { createVoiceService } from "./lib/voice/service.mjs";
+import { createUsageGuard } from "./lib/voice/usage.mjs";
+import { synthesize as elevenSynthesize, fetchSubscription } from "./lib/voice/elevenlabs.mjs";
+import { voiceMode, monthlyCharLimit, SPEAKERS } from "./lib/voice/voices.mjs";
 
 const PORT = process.env.SOCKET_PORT ? parseInt(process.env.SOCKET_PORT) : 3002;
 const VMIX_URL = process.env.VMIX_URL || "http://127.0.0.1:8088/api";
@@ -351,6 +355,65 @@ function normalizeCallbackUrl(url) {
   }
 }
 
+
+// ---------------------------------------------------------------------------
+// Voice (ElevenLabs speech service). See docs/VOICE.md.
+// ---------------------------------------------------------------------------
+// The presenter on air. Only they may speak (409 otherwise). Set by the local
+// operator (voice:set-on-air on the default namespace) or the admin command
+// voice.onAir. Defaults to Cheif, who leads the show.
+let voiceOnAir = SPEAKERS.includes(process.env.VOICE_ON_AIR) ? process.env.VOICE_ON_AIR : "cheif";
+const voicePlayWaiters = new Map(); // `${id}:${seq}` -> resolve
+
+function voiceEmit(event, payload) {
+  if (event === "voice.audio") {
+    io.emit("voice:audio", payload); // only the /voice browser source needs the audio
+    return;
+  }
+  io.emit(event, payload);
+  if (event === "voice.level") {
+    agentNs.emit("voice.level", payload);
+    return;
+  }
+  agentNs.emit("agent.event", { type: event, ...payload });
+  if (event === "voice.error" || event === "voice.warning" || event === "voice.mode") {
+    if (agentCallbackUrl) postCallback(event, payload);
+  }
+}
+
+function voicePlay(clip, signal) {
+  // Wait for the /voice page to say it finished, or for the clip's length
+  // (plus a little) if no page answers, so lines never overlap.
+  return new Promise((resolve) => {
+    const key = `${clip.id}:${clip.seq}`;
+    const done = () => {
+      clearTimeout(timer);
+      voicePlayWaiters.delete(key);
+      resolve();
+    };
+    const timer = setTimeout(done, (clip.durationMs || 1000) + 1500);
+    voicePlayWaiters.set(key, done);
+    signal?.addEventListener("abort", () => {
+      io.emit("voice:stop", { id: clip.id });
+      done();
+    });
+  });
+}
+
+const voiceService = createVoiceService({
+  mode: voiceMode(),
+  emit: voiceEmit,
+  play: voicePlay,
+  synthesize: ({ speaker, text, signal }) => elevenSynthesize({ speaker, text, signal }),
+  usage: createUsageGuard({ file: join(process.cwd(), ".voice-usage.json"), limit: monthlyCharLimit() }),
+  dryRunMsPerWord: process.env.VOICE_DRY_RUN_MS_PER_WORD ? Number(process.env.VOICE_DRY_RUN_MS_PER_WORD) : undefined,
+});
+voiceService.initRemoteUsage(() => fetchSubscription());
+
+function voiceStatusPayload() {
+  return { ...voiceService.status(), onAir: voiceOnAir };
+}
+
 // ---------------------------------------------------------------------------
 // Agent command handler
 // ---------------------------------------------------------------------------
@@ -361,6 +424,39 @@ async function handleAgentCommand(command, args, role) {
   switch (command) {
     case "overlays.list": {
       return { ok: true, overlays: getOverlaySchema() };
+    }
+
+    case "voice.speak": {
+      const { speaker, text, priority = "normal", id } = args;
+      if (!SPEAKERS.includes(speaker)) return fail(400, `speaker must be one of ${SPEAKERS.join(", ")}`);
+      if (priority === "urgent" && speaker !== "cheif") {
+        return fail(403, "Only Cheif reads warnings: urgent lines must come from Cheif. Hand the warning to Cheif.");
+      }
+      if (voiceOnAir !== speaker) {
+        return fail(409, `${speaker} is not on air (on air: ${voiceOnAir ?? "nobody"})`, { onAir: voiceOnAir });
+      }
+      const r = voiceService.speak({ speaker, text, priority, id });
+      if (!r.ok) return fail(r.status ?? 400, r.error);
+      return r;
+    }
+
+    case "voice.status": {
+      return { ok: true, ...voiceStatusPayload() };
+    }
+
+    case "voice.stop": {
+      if (role !== "admin") return fail(403, "Admin key required");
+      return { ...voiceService.stop(), ok: true };
+    }
+
+    case "voice.onAir": {
+      if (role !== "admin") return fail(403, "Admin key required");
+      const { speaker } = args;
+      if (speaker !== null && !SPEAKERS.includes(speaker)) return fail(400, `speaker must be one of ${SPEAKERS.join(", ")} or null`);
+      voiceOnAir = speaker;
+      io.emit("voice.onAir", { speaker: voiceOnAir });
+      agentNs.emit("agent.event", { type: "voice.onAir", speaker: voiceOnAir });
+      return { ok: true, onAir: voiceOnAir };
     }
 
     case "radar.status": {
@@ -1448,6 +1544,27 @@ io.on("connection", (socket) => {
   socket.emit("agent:frozen", agentFrozen);
 
   socket.emit("agent:status", agentStatusPayload());
+
+  // --- Voice: the /voice browser source and the local operator ---
+  socket.on("voice:played", ({ id, seq } = {}) => {
+    voicePlayWaiters.get(`${id}:${seq}`)?.();
+  });
+  socket.on("voice:level", ({ speaker, level } = {}) => {
+    voiceService.level(speaker, level);
+  });
+  socket.on("voice:get-status", (respond) => {
+    if (typeof respond === "function") respond(voiceStatusPayload());
+  });
+  socket.on("voice:set-on-air", (speaker, respond) => {
+    if (speaker !== null && !SPEAKERS.includes(speaker)) {
+      if (typeof respond === "function") respond({ ok: false, error: "unknown speaker" });
+      return;
+    }
+    voiceOnAir = speaker;
+    io.emit("voice.onAir", { speaker: voiceOnAir });
+    agentNs.emit("agent.event", { type: "voice.onAir", speaker: voiceOnAir });
+    if (typeof respond === "function") respond({ ok: true, onAir: voiceOnAir });
+  });
 
   socket.on("agent:freeze", (frozen) => {
     // Local human operator kill switch on the default namespace (fix #8)
