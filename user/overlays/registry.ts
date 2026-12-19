@@ -48,11 +48,65 @@ export interface OverlayConfig {
   import: () => Promise<any>;
 }
 
-export const overlays: OverlayConfig[] = [];
+export const overlays: OverlayConfig[] = [
+  {
+    id: "radar",
+    name: "Radar",
+    description: "Derecho radar v1 — MRMS CONUS reflectivity overlay with loop, warnings and view presets.",
+    position: "center",
+    priority: 0, // lowest: bug, lower thirds and alerts sit on top
+    animation: { enter: 600, leave: 400 },
+    retainPropsDuringTransition: true,
+    props: [
+      {
+        key: "view",
+        label: "View",
+        type: "select",
+        default: "national",
+        options: [
+          { label: "National (CONUS)", value: "national" },
+          { label: "South Plains", value: "south-plains" },
+          { label: "Southeast", value: "southeast" },
+          { label: "Midwest", value: "midwest" },
+          { label: "Northeast", value: "northeast" },
+          { label: "Northern Plains", value: "northern-plains" },
+          { label: "West", value: "west" },
+          { label: "Oklahoma City", value: "okc" },
+          { label: "Dallas-Fort Worth", value: "dfw" },
+          { label: "Austin", value: "austin" },
+        ],
+      },
+      {
+        key: "loop",
+        label: "Loop",
+        type: "boolean",
+        default: true,
+      },
+      {
+        key: "warnings",
+        label: "Warnings",
+        type: "boolean",
+        default: true,
+      },
+      {
+        key: "product",
+        label: "Product",
+        type: "select",
+        default: "reflectivity",
+        options: [{ label: "Reflectivity", value: "reflectivity" }],
+      },
+    ],
+    import: () => import("@/user/overlays/radar/RadarOverlay").then((m) => ({ default: m.default })),
+  },
+];
 
-export const overlayMap: Record<string, OverlayConfig> = {};
+export const overlayMap: Record<string, OverlayConfig> = Object.fromEntries(
+  overlays.map((o) => [o.id, o]),
+);
 
-export const overlayImports: Record<string, () => Promise<any>> = {};
+export const overlayImports: Record<string, () => Promise<any>> = Object.fromEntries(
+  overlays.map((o) => [o.id, o.import]),
+);
 
 export const positionStyles: Record<OverlayPosition, string> = {
   "top-left": "",

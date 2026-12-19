@@ -45,6 +45,10 @@ let agentMode = false; // Settings toggle: agents can only command when true
 let agentCallbackUrl = AGENT_CALLBACK_URL || null;
 let agentFrozen = false; // kill switch
 
+// Radar snapshot store (latest snapshot per view, in memory only).
+const RADAR_SNAPSHOT_MAX_AGE_MS = 2 * 60 * 1000; // 2 minutes
+const radarSnapshots = new Map(); // view -> { meta, image, capturedAt }
+
 // Default state for relayState when no browser has connected yet
 const defaultState = {
   preview: [],
@@ -357,6 +361,38 @@ async function handleAgentCommand(command, args, role) {
   switch (command) {
     case "overlays.list": {
       return { ok: true, overlays: getOverlaySchema() };
+    }
+
+    case "radar.status": {
+      const { view } = args || {};
+      if (!view || typeof view !== "string") {
+        return fail(400, "Missing view");
+      }
+      const snap = radarSnapshots.get(view);
+      if (!snap) {
+        return fail(503, "No radar snapshot yet for this view");
+      }
+      const ageMs = Date.now() - snap.capturedAt;
+      if (ageMs > RADAR_SNAPSHOT_MAX_AGE_MS) {
+        return fail(503, "Radar snapshot is over 2 minutes old");
+      }
+      return { ok: true, view, meta: snap.meta };
+    }
+
+    case "radar.snapshot": {
+      const { view, meta, image } = args || {};
+      if (!view || typeof view !== "string") {
+        return fail(400, "Missing view");
+      }
+      if (!meta || typeof meta !== "object") {
+        return fail(400, "Missing meta");
+      }
+      radarSnapshots.set(view, {
+        meta,
+        image: image || null,
+        capturedAt: Date.now(),
+      });
+      return { ok: true, view, meta };
     }
 
     case "state.get": {
@@ -1658,6 +1694,41 @@ httpServer.on("request", async (req, res) => {
     }
     res.writeHead(200, { "content-type": "application/json" });
     res.end(JSON.stringify(agentStatusPayload()));
+    return;
+  }
+
+  // --- GET /agent/radar/snapshot/:view ---
+  const radarSnapshotMatch = pathname.match(/^\/agent\/radar\/snapshot\/([^\/]+)$/);
+  if (radarSnapshotMatch && req.method === "GET") {
+    const auth = checkAuth(req);
+    if (!auth.ok) {
+      res.writeHead(auth.status, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: auth.error }));
+      return;
+    }
+    const view = decodeURIComponent(radarSnapshotMatch[1]);
+    const snap = radarSnapshots.get(view);
+    if (!snap || !snap.image) {
+      res.writeHead(503, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: "No radar snapshot image for this view" }));
+      return;
+    }
+    const ageMs = Date.now() - snap.capturedAt;
+    if (ageMs > RADAR_SNAPSHOT_MAX_AGE_MS) {
+      res.writeHead(503, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: "Radar snapshot is over 2 minutes old" }));
+      return;
+    }
+    // image is a data URL: data:image/png;base64,...
+    const match = snap.image.match(/^data:image\/([a-zA-Z]+);base64,(.*)$/);
+    if (!match) {
+      res.writeHead(500, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: "Invalid snapshot image format" }));
+      return;
+    }
+    const buffer = Buffer.from(match[2], "base64");
+    res.writeHead(200, { "content-type": `image/${match[1]}` });
+    res.end(buffer);
     return;
   }
 

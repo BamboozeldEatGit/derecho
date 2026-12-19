@@ -11,3 +11,6 @@ next-env.d.ts
 /user/replay-projects/
 logs/
 .env
+radar/ingester/frames/
+*.grib2
+*.grib2.gz
