@@ -1,0 +1,13 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "composio": {
+      "type": "remote",
+      "url": "https://composio.dev",
+      "enabled": true,
+      "headers": {
+        "x-composio-api-key": "ak_TDcYINgCKz_tCnFWR1EK"
+      }
+    }
+  }
+}

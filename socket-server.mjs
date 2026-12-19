@@ -1,0 +1,1759 @@
+import { createServer } from "http";
+import { Server } from "socket.io";
+import { mkdirSync, existsSync, appendFileSync } from "fs";
+import { join } from "path";
+
+const PORT = process.env.SOCKET_PORT ? parseInt(process.env.SOCKET_PORT) : 3002;
+const VMIX_URL = process.env.VMIX_URL || "http://127.0.0.1:8088/api";
+const VMIX_POLL_MS = process.env.VMIX_POLL_MS ? parseInt(process.env.VMIX_POLL_MS) : 500;
+const OBS_RECONNECT_MS = 5000;
+const BROWSER_TITLE_PREFIX = "Overlay ";
+
+// ---------------------------------------------------------------------------
+// Agent Mode configuration (from env)
+// ---------------------------------------------------------------------------
+const AGENT_API_KEY = process.env.AGENT_API_KEY || null;
+const AGENT_ADMIN_KEY = process.env.AGENT_ADMIN_KEY || null;
+const AGENT_CALLBACK_URL = process.env.AGENT_CALLBACK_URL || null;
+const AGENT_ALLOWED_SCENES = (process.env.AGENT_ALLOWED_SCENES || "")
+  .split(",")
+  .map((s) => s.trim())
+  .filter(Boolean);
+const AGENT_LIVE_PATCH_ALLOW = (() => {
+  try {
+    return JSON.parse(process.env.AGENT_LIVE_PATCH_ALLOW || "{}");
+  } catch {
+    return {};
+  }
+})();
+
+// If AGENT_API_KEY is not set, agent mode is off entirely.
+const AGENT_ENABLED = !!AGENT_API_KEY;
+
+// ---------------------------------------------------------------------------
+// HTTP + Socket.io setup (must exist before anything uses io or httpServer)
+// ---------------------------------------------------------------------------
+const httpServer = createServer();
+const io = new Server(httpServer, {
+  cors: { origin: "*" },
+});
+
+// ---------------------------------------------------------------------------
+// Agent Mode runtime state (owned by the hub, not the browser)
+// ---------------------------------------------------------------------------
+let agentMode = false; // Settings toggle: agents can only command when true
+let agentCallbackUrl = AGENT_CALLBACK_URL || null;
+let agentFrozen = false; // kill switch
+
+// Default state for relayState when no browser has connected yet
+const defaultState = {
+  preview: [],
+  live: [],
+  keybinds: {},
+  previewOverlayProps: {},
+  liveOverlayProps: {},
+  inputOverlayConfigs: {},
+  vmixActiveInputKey: null,
+  obsActiveSceneUuid: null,
+  previousLiveOverlayProps: {},
+  broadcastMode: "vmix",
+  obsUrl: process.env.OBS_URL || "ws://localhost:4455",
+  obsConnected: false,
+  sceneTransitionVideoEndedAt: null,
+  addedOverlays: [],
+  hubDisconnectSeconds: 6,
+  nextSourceKey: null,
+  previewTabs: buildDefaultPreviewTabs(),
+  activePreviewTab: "green",
+};
+
+// Five preview tabs matching the browser store's initial shape (lib/store.ts
+// buildPreviewTabs). Overlays and overlayProps start empty on the hub; the
+// browser store fills them in from the overlay registry once it connects.
+function buildDefaultPreviewTabs() {
+  const defs = [
+    { id: "green", name: "Preview Green", color: "text-emerald-400 border-emerald-500/40" },
+    { id: "yellow", name: "Preview Yellow", color: "text-amber-400 border-amber-500/40" },
+    { id: "blue", name: "Preview Blue", color: "text-blue-400 border-blue-500/40" },
+    { id: "purple", name: "Preview Purple", color: "text-violet-400 border-violet-500/40" },
+    { id: "red", name: "Preview Red", color: "text-rose-400 border-rose-500/40" },
+  ];
+  const tabs = {};
+  for (const d of defs) {
+    tabs[d.id] = { ...d, overlays: [], overlayProps: {}, nextSourceKey: null };
+  }
+  return tabs;
+}
+
+function cloneDefaultState() {
+  return JSON.parse(JSON.stringify(defaultState));
+}
+
+// Status snapshot shared by HTTP status, /agent and the local operator UI
+function agentStatusPayload() {
+  return {
+    agentMode,
+    agentApiKeySet: !!AGENT_API_KEY,
+    agentCallbackUrl,
+    obsConnected: !!obsClient?.isConnected,
+    frozen: agentFrozen,
+  };
+}
+
+// Broadcast agent status to both the default namespace (Settings UI) and /agent
+function broadcastAgentStatus() {
+  const payload = agentStatusPayload();
+  io.emit("agent:status", payload);
+  agentNs.emit("agent:status", payload);
+}
+
+// Failure helper: every failed command carries an HTTP status
+function fail(status, error, extra = {}) {
+  return { ok: false, status, error, ...extra };
+}
+
+// Rate limiting: 10 commands per second overall, 1 tab.go every 2s
+const rateLimitState = {
+  commandTimestamps: [],
+  lastTabGo: 0,
+};
+
+function rateLimitCheck(command) {
+  const now = Date.now();
+  rateLimitState.commandTimestamps = rateLimitState.commandTimestamps.filter(
+    (t) => now - t < 1000
+  );
+  if (rateLimitState.commandTimestamps.length >= 10) {
+    const oldest = Math.min(...rateLimitState.commandTimestamps);
+    return { ok: false, retryAfterMs: oldest + 1000 - now };
+  }
+  if (command === "tab.go" && now - rateLimitState.lastTabGo < 2000) {
+    return { ok: false, retryAfterMs: 2000 - (now - rateLimitState.lastTabGo) };
+  }
+  rateLimitState.commandTimestamps.push(now);
+  if (command === "tab.go") rateLimitState.lastTabGo = now;
+  return { ok: true };
+}
+
+// Idempotency: remember last 500 keys for 10 minutes.
+// Do NOT cache 429 (rate-limited) or 423 (frozen) results.
+const idempotencyCache = new Map();
+const IDEMPOTENCY_TTL = 10 * 60 * 1000;
+const IDEMPOTENCY_MAX = 500;
+
+function idempotencyCheck(key) {
+  if (!key) return null;
+  const entry = idempotencyCache.get(key);
+  if (entry && entry.expiresAt > Date.now()) {
+    return entry;
+  }
+  return null;
+}
+
+function idempotencyStore(key, result, status) {
+  if (!key) return;
+  // Never cache rate-limited or frozen responses
+  if (status === 429 || status === 423) return;
+  const now = Date.now();
+  for (const [k, v] of idempotencyCache.entries()) {
+    if (v.expiresAt <= now) idempotencyCache.delete(k);
+  }
+  if (idempotencyCache.size >= IDEMPOTENCY_MAX) {
+    const firstKey = idempotencyCache.keys().next().value;
+    if (firstKey !== undefined) idempotencyCache.delete(firstKey);
+  }
+  idempotencyCache.set(key, {
+    result,
+    status,
+    expiresAt: now + IDEMPOTENCY_TTL,
+  });
+}
+
+// Audit log
+const LOG_DIR = join(process.cwd(), "logs");
+const LOG_FILE = join(LOG_DIR, "agent.log");
+if (!existsSync(LOG_DIR)) {
+  mkdirSync(LOG_DIR, { recursive: true });
+}
+
+function auditLog(command, args, result, ok) {
+  const line = JSON.stringify({
+    time: new Date().toISOString(),
+    command,
+    args,
+    result,
+    ok,
+  });
+  try {
+    appendFileSync(LOG_FILE, line + "\n");
+  } catch {
+    // ignore log errors
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Callback URL posting
+// ---------------------------------------------------------------------------
+async function postCallback(eventType, payload) {
+  if (!agentCallbackUrl) return;
+  try {
+    await fetch(agentCallbackUrl, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ type: eventType, ...payload, time: new Date().toISOString() }),
+    });
+  } catch {
+    // ignore callback errors
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Overlay schema cache (loaded at startup, retried every 10s)
+// ---------------------------------------------------------------------------
+let overlaySchemaCache = null;
+let overlaySchemaLoaded = false;
+
+async function loadOverlaySchema() {
+  try {
+    const appUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3001";
+    const res = await fetch(`${appUrl}/api/overlays/schema`, { cache: "no-store" });
+    if (res.ok) {
+      const body = await res.json();
+      overlaySchemaCache = body.overlays || [];
+      overlaySchemaLoaded = true;
+      return;
+    }
+  } catch {
+    // ignore, retry later
+  }
+}
+
+function getOverlaySchema() {
+  return overlaySchemaCache || [];
+}
+
+// Load schema at startup, retry every 10s until it loads (fix #9)
+loadOverlaySchema();
+setInterval(loadOverlaySchema, 10000);
+
+// Validate a single prop value against its prop definition
+function validateProp(propDef, value, key) {
+  if (!propDef) return { ok: false, error: `Unknown prop key: ${key ?? "(unknown)"}` };
+  const { type, options, min, max } = propDef;
+
+  switch (type) {
+    case "string":
+      if (typeof value !== "string") {
+        return { ok: false, error: `Prop ${propDef.key} must be a string` };
+      }
+      break;
+    case "number": {
+      if (typeof value !== "number" && typeof value !== "string") {
+        return { ok: false, error: `Prop ${propDef.key} must be a number` };
+      }
+      const n = Number(value);
+      if (value === "" || isNaN(n)) {
+        return { ok: false, error: `Prop ${propDef.key} must be a number` };
+      }
+      if (min != null && n < min) {
+        return { ok: false, error: `Prop ${propDef.key} must be >= ${min}` };
+      }
+      if (max != null && n > max) {
+        return { ok: false, error: `Prop ${propDef.key} must be <= ${max}` };
+      }
+      break;
+    }
+    case "boolean":
+      if (typeof value !== "boolean") {
+        return { ok: false, error: `Prop ${propDef.key} must be a boolean` };
+      }
+      break;
+    case "color":
+      if (typeof value !== "string" || !/^#[0-9A-Fa-f]{6}$/.test(value)) {
+        return { ok: false, error: `Prop ${propDef.key} must be a hex color` };
+      }
+      break;
+    case "select":
+      if (options && !options.some((o) => o.value === value)) {
+        return { ok: false, error: `Prop ${propDef.key} must be one of: ${options.map((o) => o.value).join(", ")}` };
+      }
+      break;
+  }
+  return { ok: true };
+}
+
+// Validate overlayId exists in schema and props are valid
+function validateOverlayProps(overlayId, props) {
+  const schema = getOverlaySchema();
+  const overlayDef = schema.find((o) => o.id === overlayId);
+  if (!overlayDef) {
+    return { ok: false, error: `Unknown overlayId: ${overlayId}` };
+  }
+  const propMap = {};
+  for (const p of overlayDef.props || []) {
+    propMap[p.key] = p;
+  }
+  for (const [key, value] of Object.entries(props || {})) {
+    const propDef = propMap[key];
+    if (!propDef) {
+      return { ok: false, error: `Unknown prop key "${key}" for overlay ${overlayId}` };
+    }
+    const result = validateProp(propDef, value, key);
+    if (!result.ok) return result;
+  }
+  return { ok: true };
+}
+
+// Check if overlayId is allowed for live.patch
+function isLivePatchAllowed(overlayId, propKey) {
+  const allowlist = AGENT_LIVE_PATCH_ALLOW[overlayId];
+  if (!allowlist || !Array.isArray(allowlist)) return false;
+  return allowlist.includes(propKey);
+}
+
+// ---------------------------------------------------------------------------
+// Auth helper: accepts AGENT_API_KEY or AGENT_ADMIN_KEY, returns role
+// ---------------------------------------------------------------------------
+function checkAuth(req) {
+  if (!AGENT_ENABLED) {
+    return { ok: false, status: 403, error: "Agent mode is not enabled on the hub", role: null };
+  }
+  const auth = req.headers.authorization;
+  if (!auth || !auth.startsWith("Bearer ")) {
+    return { ok: false, status: 401, error: "Missing or invalid Authorization header", role: null };
+  }
+  const key = auth.slice(7).trim();
+  if (key === AGENT_ADMIN_KEY) {
+    return { ok: true, status: 200, error: null, role: "admin" };
+  }
+  if (key === AGENT_API_KEY) {
+    return { ok: true, status: 200, error: null, role: "agent" };
+  }
+  return { ok: false, status: 401, error: "Invalid agent API key", role: null };
+}
+
+// Validate a callback URL: http(s) only, empty clears it
+function normalizeCallbackUrl(url) {
+  if (url === null || url === undefined || url === "") return { ok: true, url: null };
+  if (typeof url !== "string") return { ok: false, error: "url must be a string" };
+  try {
+    const u = new URL(url);
+    if (u.protocol !== "http:" && u.protocol !== "https:") {
+      return { ok: false, error: "url must be http(s)" };
+    }
+    return { ok: true, url: u.toString() };
+  } catch {
+    return { ok: false, error: "Invalid url" };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Agent command handler
+// ---------------------------------------------------------------------------
+async function handleAgentCommand(command, args, role) {
+  if (!command || typeof command !== "string") return fail(400, "Missing command");
+  if (args == null) args = {};
+  if (typeof args !== "object" || Array.isArray(args)) return fail(400, "args must be an object");
+  switch (command) {
+    case "overlays.list": {
+      return { ok: true, overlays: getOverlaySchema() };
+    }
+
+    case "state.get": {
+      const state = relayState || defaultState || {};
+      const tabs = {};
+      for (const [tabId, tab] of Object.entries(state.previewTabs || {})) {
+        tabs[tabId] = {
+          name: tab.name,
+          color: tab.color,
+          nextSourceKey: tab.nextSourceKey,
+          overlays: tab.overlays.filter((o) => o.enabled).map((o) => o.id),
+          overlayProps: tab.overlayProps,
+        };
+      }
+      return {
+        ok: true,
+        preview: state.preview ? state.preview.filter((o) => o.enabled) : [],
+        live: state.live ? state.live.filter((o) => o.enabled) : [],
+        liveOverlayProps: state.liveOverlayProps || {},
+        tabs,
+        activePreviewTab: state.activePreviewTab,
+        broadcastMode: state.broadcastMode,
+      };
+    }
+
+    case "tab.stage": {
+      const { tab, overlayId, props, enabled } = args;
+      if (!tab || !overlayId) return fail(400, "Missing tab or overlayId");
+
+      const state = relayState || defaultState || {};
+      const tabState = state.previewTabs?.[tab];
+      if (!tabState) return fail(400, `Unknown tab: ${tab}`);
+
+      // Validate overlayId exists in schema
+      const schema = getOverlaySchema();
+      if (!schema.some((o) => o.id === overlayId)) {
+        return fail(400, `Unknown overlayId: ${overlayId}`);
+      }
+
+      if (props !== undefined && (props === null || typeof props !== "object" || Array.isArray(props))) {
+        return fail(400, "props must be an object");
+      }
+      if (enabled !== undefined && typeof enabled !== "boolean") {
+        return fail(400, "enabled must be a boolean");
+      }
+
+      // Validate props if provided
+      if (props) {
+        const validation = validateOverlayProps(overlayId, props);
+        if (!validation.ok) return fail(400, validation.error);
+      }
+
+      // Add overlay to tab if not present
+      let overlays = tabState.overlays;
+      if (!overlays.some((o) => o.id === overlayId)) {
+        overlays = [...overlays, { id: overlayId, enabled: false, offsetX: 0, offsetY: 0 }];
+      }
+
+      // Set enabled state
+      const enabledState = enabled !== undefined ? enabled : true;
+
+      // Apply props
+      let overlayProps = { ...tabState.overlayProps };
+      if (props) {
+        overlayProps = {
+          ...overlayProps,
+          [overlayId]: { ...overlayProps[overlayId], ...props },
+        };
+      }
+
+      const next = {
+        ...state,
+        previewTabs: {
+          ...state.previewTabs,
+          [tab]: {
+            ...tabState,
+            overlays: overlays.map((o) =>
+              o.id === overlayId ? { ...o, enabled: enabledState } : o
+            ),
+            overlayProps,
+          },
+        },
+      };
+
+      if (next.activePreviewTab === tab) {
+        next.preview = next.previewTabs[tab].overlays.map((o) => ({ ...o }));
+        next.previewOverlayProps = JSON.parse(JSON.stringify(next.previewTabs[tab].overlayProps));
+      }
+
+      relayState = next;
+      io.emit("state:update", relayState);
+
+      if (enabledState) {
+        agentNs.emit("agent.event", {
+          type: "overlay.entered",
+          tab,
+          overlayId,
+        });
+        postCallback("overlay.entered", { tab, overlayId });
+      }
+
+      return { ok: true, tab, overlayId, enabled: enabledState };
+    }
+
+    case "tab.clear": {
+      const { tab } = args;
+      if (!tab) return fail(400, "Missing tab");
+      const state = relayState || defaultState || {};
+      const tabState = state.previewTabs?.[tab];
+      if (!tabState) return fail(400, `Unknown tab: ${tab}`);
+
+      const next = {
+        ...state,
+        previewTabs: {
+          ...state.previewTabs,
+          [tab]: {
+            ...tabState,
+            overlays: tabState.overlays.map((o) => ({ ...o, enabled: false })),
+            overlayProps: {},
+          },
+        },
+      };
+
+      if (next.activePreviewTab === tab) {
+        next.preview = state.preview.map((o) => ({ ...o, enabled: false }));
+        next.previewOverlayProps = {};
+      }
+
+      relayState = next;
+      io.emit("state:update", relayState);
+      return { ok: true, tab };
+    }
+
+    case "tab.go": {
+      const { tab, animate = true } = args;
+      if (!tab) return fail(400, "Missing tab");
+      if (typeof animate !== "boolean") return fail(400, "animate must be a boolean");
+
+      const state = relayState || defaultState || {};
+      const tabState = state.previewTabs?.[tab];
+      if (!tabState) return fail(400, `Unknown tab: ${tab}`);
+
+      const enabledOverlays = tabState.overlays.filter((o) => o.enabled);
+
+      if (enabledOverlays.length === 0) {
+        return fail(400, `No overlays enabled in tab: ${tab}`);
+      }
+
+      // Capture currently live ids BEFORE replacing relayState (fix #11)
+      const currentLiveIds = new Set(
+        (state.live || []).filter((o) => o.enabled !== false).map((o) => o.id)
+      );
+      const newLiveIds = new Set(enabledOverlays.map((o) => o.id));
+
+      // Use cached schema for animation times (fix #9)
+      const schema = getOverlaySchema();
+      const animationTimes = {};
+      for (const o of schema) {
+        animationTimes[o.id] = {
+          enter: o.animation?.enter ?? 0,
+          leave: o.animation?.leave ?? 0,
+        };
+      }
+
+      // Transition the tab to live
+      relayState = {
+        ...state,
+        live: enabledOverlays.map((o) => ({ ...o })),
+        liveOverlayProps: JSON.parse(JSON.stringify(tabState.overlayProps)),
+        transitionSource: "manual",
+        disableAnimation: !animate,
+      };
+      io.emit("state:update", relayState);
+
+      const leavingIds = Array.from(currentLiveIds).filter((id) => !newLiveIds.has(id));
+      const emitLeft = (id) => {
+        agentNs.emit("agent.event", { type: "overlay.left", overlayId: id });
+        postCallback("overlay.left", { overlayId: id });
+      };
+      const emitEntered = (id) => {
+        agentNs.emit("agent.event", { type: "overlay.entered", tab, overlayId: id });
+        postCallback("overlay.entered", { tab, overlayId: id });
+      };
+      const emitDone = () => {
+        agentNs.emit("agent.event", { type: "transition.done", tab });
+        postCallback("transition.done", { tab });
+      };
+
+      if (!animate) {
+        // No animation: everything happens at once, but keep a deterministic
+        // order so overlay.left always precedes transition.done.
+        setTimeout(() => {
+          for (const id of leavingIds) emitLeft(id);
+          for (const ov of enabledOverlays) emitEntered(ov.id);
+          emitDone();
+        }, 0);
+      } else {
+        // Emit overlay.left for overlays leaving
+        for (const id of leavingIds) {
+          setTimeout(() => emitLeft(id), animationTimes[id]?.leave ?? 350);
+        }
+        // Emit overlay.entered for overlays entering
+        for (const ov of enabledOverlays) {
+          setTimeout(() => emitEntered(ov.id), animationTimes[ov.id]?.enter ?? 1200);
+        }
+        // Emit transition.done after all animations (+1ms so it lands after the
+        // last enter/leave timer scheduled for the same delay)
+        const maxTime = Math.max(
+          ...enabledOverlays.map((o) => animationTimes[o.id]?.enter ?? 1200),
+          ...leavingIds.map((id) => animationTimes[id]?.leave ?? 350),
+          0
+        );
+        setTimeout(emitDone, maxTime + 1);
+      }
+
+      return { ok: true, tab, overlays: enabledOverlays.map((o) => o.id) };
+    }
+
+    case "live.patch": {
+      const { overlayId, props } = args;
+      if (!overlayId || !props) return fail(400, "Missing overlayId or props");
+      if (typeof props !== "object" || Array.isArray(props)) return fail(400, "props must be an object");
+
+      const state = relayState || defaultState || {};
+
+      // Validate overlayId exists in schema
+      const schema = getOverlaySchema();
+      if (!schema.some((o) => o.id === overlayId)) {
+        return fail(400, `Unknown overlayId: ${overlayId}`);
+      }
+
+      // Check allowlist (fix #9)
+      for (const propKey of Object.keys(props)) {
+        if (!isLivePatchAllowed(overlayId, propKey)) {
+          return fail(403, `Prop "${propKey}" not allowed for live.patch on overlay "${overlayId}"`);
+        }
+        // Validate prop type
+        const overlayDef = schema.find((o) => o.id === overlayId);
+        const propDef = overlayDef?.props?.find((p) => p.key === propKey);
+        if (propDef) {
+          const validation = validateProp(propDef, props[propKey], propKey);
+          if (!validation.ok) return fail(400, validation.error);
+        }
+      }
+
+      relayState = {
+        ...state,
+        liveOverlayProps: {
+          ...state.liveOverlayProps,
+          [overlayId]: {
+            ...state.liveOverlayProps[overlayId],
+            ...props,
+          },
+        },
+      };
+      io.emit("state:update", relayState);
+      return { ok: true, overlayId, props };
+    }
+
+    case "live.hide": {
+      const { overlayId } = args;
+      if (!overlayId) return fail(400, "Missing overlayId");
+
+      const state = relayState || defaultState || {};
+
+      // Validate overlayId exists in schema (fix #9)
+      const schema = getOverlaySchema();
+      if (!schema.some((o) => o.id === overlayId)) {
+        return fail(400, `Unknown overlayId: ${overlayId}`);
+      }
+
+      // Remove from live
+      relayState = {
+        ...state,
+        live: (state.live || []).filter((o) => o.id !== overlayId),
+        liveOverlayProps: {
+          ...state.liveOverlayProps,
+          [overlayId]: undefined,
+        },
+      };
+      delete relayState.liveOverlayProps[overlayId];
+      io.emit("state:update", relayState);
+
+      // Play leave animation using cached schema
+      const leaveMs = schema.find((o) => o.id === overlayId)?.animation?.leave ?? 350;
+
+      setTimeout(() => {
+        agentNs.emit("agent.event", { type: "overlay.left", overlayId });
+        postCallback("overlay.left", { overlayId });
+      }, leaveMs);
+
+      return { ok: true, overlayId };
+    }
+
+    case "obs.scene": {
+      const { name } = args;
+      if (!name) return fail(400, "Missing scene name");
+
+      // Check allowed scenes
+      if (
+        AGENT_ALLOWED_SCENES.length > 0 &&
+        !AGENT_ALLOWED_SCENES.includes(name)
+      ) {
+        return fail(403, `Scene not allowed: ${name}`);
+      }
+
+      if (!obsClient || !obsClient.isConnected) {
+        return fail(503, "OBS not connected");
+      }
+
+      try {
+        await obsClient.setCurrentProgramScene(name);
+        return { ok: true, scene: name };
+      } catch (err) {
+        return fail(502, err?.message ?? "Failed to switch scene");
+      }
+    }
+
+    case "obs.startStream":
+    case "obs.stopStream":
+    case "obs.startRecord":
+    case "obs.stopRecord":
+    case "obs.request":
+    case "hub:set-callback-url": {
+      // Admin-only (fix #3)
+      if (role !== "admin") {
+        return fail(403, "Admin key required");
+      }
+
+      if (command === "hub:set-callback-url") {
+        const { url } = args;
+        const check = normalizeCallbackUrl(url);
+        if (!check.ok) return fail(400, check.error);
+        agentCallbackUrl = check.url;
+        broadcastAgentStatus();
+        return { ok: true, agentCallbackUrl };
+      }
+
+      if (!obsClient || !obsClient.isConnected) {
+        return fail(503, "OBS not connected");
+      }
+
+      if (command === "obs.request") {
+        const { requestType, requestData } = args;
+        if (!requestType) return fail(400, "Missing requestType");
+        try {
+          const result = await obsClient.sendRequest(requestType, requestData || {});
+          return { ok: true, result };
+        } catch (err) {
+          return fail(502, err?.message ?? "OBS request failed");
+        }
+      }
+
+      const action = command.replace("obs.", "");
+      try {
+        if (action === "startStream") await obsClient.startStream();
+        else if (action === "stopStream") await obsClient.stopStream();
+        else if (action === "startRecord") await obsClient.startRecord();
+        else if (action === "stopRecord") await obsClient.stopRecord();
+        return { ok: true, action };
+      } catch (err) {
+        return fail(502, err?.message ?? `Failed to ${action}`);
+      }
+    }
+
+    default:
+      return fail(400, `Unknown command: ${command}`);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Shared store relay (multi-browser state sync) — kept from before
+// ---------------------------------------------------------------------------
+// If null, agent commands start from defaultState (fix #14)
+let relayState = cloneDefaultState();
+
+// ---------------------------------------------------------------------------
+// Hub configuration (pushed by browser clients)
+// OBS_URL and OBS_PASSWORD are read from env; browser-sent obsPassword is ignored
+// ---------------------------------------------------------------------------
+let hubConfig = {
+  broadcastMode: "vmix",
+  obsUrl: process.env.OBS_URL || "ws://localhost:4455",
+  obsPassword: process.env.OBS_PASSWORD || "",
+  origin: "http://localhost:3001",
+};
+
+// ---------------------------------------------------------------------------
+// vMix (HTTP API — polled server-side, fast)
+// ---------------------------------------------------------------------------
+let vmixState = {
+  connected: false,
+  url: VMIX_URL,
+  inputs: [],
+  activeInputKey: null,
+  previewInputNumber: null,
+  activeInputNumber: null,
+};
+let lastVmixJson = "";
+
+// ---------------------------------------------------------------------------
+// OBS (obs-websocket v5 — event driven)
+// ---------------------------------------------------------------------------
+let obsState = {
+  connected: false,
+  url: hubConfig.obsUrl,
+  scenes: [],
+  programSceneUuid: null,
+  programSceneName: null,
+  previewSceneUuid: null,
+  previewSceneName: null,
+};
+let lastObsJson = "";
+
+class ObsClient {
+  constructor(url, password) {
+    this.url = url;
+    this.password = password;
+    this.ws = null;
+    this.pending = new Map();
+    this.reqCounter = 0;
+    this.identified = false;
+    this.onEvent = null;
+    this.onStatus = null;
+    this.connecting = false;
+  }
+
+  connect() {
+    if (this.connecting) return Promise.reject(new Error("already connecting"));
+    this.connecting = true;
+    return new Promise((resolve, reject) => {
+      if (this.ws) {
+        try { this.ws.close(); } catch {}
+        this.ws = null;
+      }
+      this.identified = false;
+      this.pending.clear();
+
+      let ws;
+      try {
+        ws = new WebSocket(this.url, "obswebsocket.json");
+      } catch (err) {
+        this.connecting = false;
+        reject(err);
+        return;
+      }
+      this.ws = ws;
+
+      const timeout = setTimeout(() => {
+        this.connecting = false;
+        reject(new Error("Connection timeout"));
+        try { ws.close(); } catch {}
+      }, 5000);
+
+      ws.onopen = () => {};
+      ws.onerror = () => {
+        clearTimeout(timeout);
+        this.connecting = false;
+        reject(new Error("WebSocket connection error"));
+        this.onStatus && this.onStatus(false);
+      };
+      ws.onclose = () => {
+        clearTimeout(timeout);
+        this.connecting = false;
+        this.identified = false;
+        this.onStatus && this.onStatus(false);
+      };
+      ws.onmessage = async (ev) => {
+        try {
+          const msg = JSON.parse(ev.data);
+          await this.handleMessage(msg);
+          if (msg.op === 2) {
+            clearTimeout(timeout);
+            this.connecting = false;
+            this.onStatus && this.onStatus(true);
+            resolve();
+          }
+        } catch (err) {
+          clearTimeout(timeout);
+          this.connecting = false;
+          reject(err);
+        }
+      };
+    });
+  }
+
+  disconnect() {
+    if (this.ws) {
+      try { this.ws.close(); } catch {}
+      this.ws = null;
+    }
+    this.identified = false;
+    this.pending.clear();
+  }
+
+  async handleMessage(msg) {
+    if (msg.op === 0) await this.handleHello(msg.d);
+    else if (msg.op === 2) this.identified = true;
+    else if (msg.op === 5) this.onEvent && this.onEvent(msg.d.eventType, msg.d.eventData ?? {});
+    else if (msg.op === 7) this.handleResponse(msg.d);
+  }
+
+  async handleHello(d) {
+    const rpcVersion = d.rpcVersion ?? 1;
+    const auth = d.authentication;
+    const identify = {
+      op: 1,
+      d: {
+        rpcVersion: Math.min(rpcVersion, 1),
+        eventSubscriptions: (1 << 0) | (1 << 1) | (1 << 2) | (1 << 3) | (1 << 5) | (1 << 6) | (1 << 7),
+      },
+    };
+    if (auth && this.password) {
+      const enc = new TextEncoder();
+      const pwHash = await crypto.subtle.digest("SHA-256", enc.encode(this.password + auth.salt));
+      const secret = Buffer.from(new Uint8Array(pwHash)).toString("base64");
+      const authStr = secret + auth.challenge;
+      const authHash = await crypto.subtle.digest("SHA-256", enc.encode(authStr));
+      const authChallenge = Buffer.from(new Uint8Array(authHash)).toString("base64");
+      identify.d.authentication = authChallenge;
+    } else if (auth && !this.password) {
+      identify.d.authentication = "";
+    }
+    this.ws && this.ws.send(JSON.stringify(identify));
+  }
+
+  handleResponse(d) {
+    const pending = this.pending.get(d.requestId);
+    if (!pending) return;
+    this.pending.delete(d.requestId);
+    if (d.requestStatus?.result) pending.resolve(d.responseData ?? {});
+    else pending.reject(new Error(d.requestStatus?.comment ?? "Request failed"));
+  }
+
+  sendRequest(requestType, requestData = {}) {
+    return new Promise((resolve, reject) => {
+      if (!this.ws || !this.identified) {
+        reject(new Error("Not connected"));
+        return;
+      }
+      const reqId = "req_" + (++this.reqCounter);
+      this.pending.set(reqId, { resolve, reject });
+      this.ws.send(JSON.stringify({ op: 6, d: { requestType, requestId: reqId, requestData } }));
+    });
+  }
+
+  async getSceneList() {
+    const data = await this.sendRequest("GetSceneList");
+    return (data.scenes ?? []).map((s) => ({
+      sceneName: s.sceneName ?? "Unknown",
+      sceneUuid: s.sceneUuid ?? s.sceneName,
+    }));
+  }
+
+  async getCurrentProgramScene() {
+    const data = await this.sendRequest("GetCurrentProgramScene");
+    const name = data.currentProgramSceneName ?? data.sceneName ?? null;
+    const uuid = data.currentProgramSceneUuid ?? data.sceneUuid ?? name;
+    return name ? { sceneName: name, sceneUuid: uuid } : null;
+  }
+
+  async getCurrentPreviewScene() {
+    const data = await this.sendRequest("GetCurrentPreviewScene");
+    const name = data.currentPreviewSceneName ?? data.sceneName ?? null;
+    const uuid = data.currentPreviewSceneUuid ?? data.sceneUuid ?? name;
+    return name ? { sceneName: name, sceneUuid: uuid } : null;
+  }
+
+  async setCurrentPreviewScene(sceneName) {
+    await this.sendRequest("SetCurrentPreviewScene", { sceneName });
+  }
+
+  async setCurrentProgramScene(sceneName) {
+    await this.sendRequest("SetCurrentProgramScene", { sceneName });
+  }
+
+  async triggerStudioModeTransition() {
+    await this.sendRequest("TriggerStudioModeTransition", {});
+  }
+
+  async getSceneItemList(sceneName) {
+    const data = await this.sendRequest("GetSceneItemList", { sceneName });
+    return data.sceneItems ?? [];
+  }
+
+  async getInputSettings(inputUuid, inputName) {
+    return this.sendRequest("GetInputSettings", {
+      ...(inputUuid ? { inputUuid } : {}),
+      ...(inputName ? { inputName } : {}),
+    });
+  }
+
+  async getInputList() {
+    const data = await this.sendRequest("GetInputList");
+    return data.inputs ?? [];
+  }
+
+  async pressInputPropertiesButton(inputUuid, propertyName) {
+    await this.sendRequest("PressInputPropertiesButton", {
+      inputUuid,
+      propertyName,
+    });
+  }
+
+  async createInput(inputName, inputKind, inputSettings, sceneName) {
+    const data = await this.sendRequest("CreateInput", {
+      inputName,
+      inputKind,
+      inputSettings,
+      ...(sceneName ? { sceneName } : {}),
+    });
+    return data.inputUuid ?? data.sourceUuid;
+  }
+
+  async createSceneItem(sceneName, sourceName) {
+    const data = await this.sendRequest("CreateSceneItem", { sceneName, sourceName });
+    return data.sceneItemId;
+  }
+
+  async setSceneItemIndex(sceneName, sceneItemId, sceneItemIndex) {
+    await this.sendRequest("SetSceneItemIndex", { sceneName, sceneItemId, sceneItemIndex });
+  }
+
+  get isConnected() {
+    return !!this.ws && this.identified;
+  }
+}
+
+let obsClient = null;
+// Last OBS connection state we announced via obs.connected / obs.disconnected
+let lastObsConnectedEvent = false;
+
+// ---------------------------------------------------------------------------
+// vMix XML parsing (subset)
+// ---------------------------------------------------------------------------
+function parseVmix(xml) {
+  const inputs = [];
+  const re = /<input\b[^>]*>/g;
+  let m;
+  while ((m = re.exec(xml))) {
+    const tag = m[0];
+    const key = / key="([^"]*)"/.exec(tag)?.[1] ?? null;
+    const number = parseInt(/ number="([^"]*)"/.exec(tag)?.[1] ?? "0", 10) || 0;
+    const type = / type="([^"]*)"/.exec(tag)?.[1] ?? "";
+    const title = / title="([^"]*)"/.exec(tag)?.[1] ?? "";
+    const state = / state="([^"]*)"/.exec(tag)?.[1] ?? "";
+    inputs.push({ key, number, type, title, state });
+  }
+  const am = /<active>([^<]*)<\/active>/.exec(xml);
+  const pm = /<preview>([^<]*)<\/preview>/.exec(xml);
+  const activeNumber = am ? parseInt(am[1], 10) : null;
+  const previewNumber = pm ? parseInt(pm[1], 10) : null;
+  const activeInputKey = inputs.find((i) => i.number === activeNumber)?.key ?? null;
+  return { inputs, activeInputKey, activeInputNumber: activeNumber, previewInputNumber: previewNumber };
+}
+
+// ---------------------------------------------------------------------------
+// vMix polling
+// ---------------------------------------------------------------------------
+async function pollVmix() {
+  try {
+    const res = await fetch(VMIX_URL, { cache: "no-store" });
+    const text = await res.text();
+    if (!res.ok || !text.includes("<vmix")) {
+      if (vmixState.connected) {
+        vmixState = { ...vmixState, connected: false, inputs: [], activeInputKey: null, previewInputNumber: null, activeInputNumber: null };
+        emitVmix();
+      }
+      return;
+    }
+    const parsed = parseVmix(text);
+    const next = {
+      connected: true,
+      url: VMIX_URL,
+      inputs: parsed.inputs,
+      activeInputKey: parsed.activeInputKey,
+      previewInputNumber: parsed.previewInputNumber,
+      activeInputNumber: parsed.activeInputNumber,
+    };
+    const json = JSON.stringify(next);
+    if (json !== lastVmixJson) {
+      lastVmixJson = json;
+      vmixState = next;
+      emitVmix();
+    }
+    scanVmixOnlyNeeded(parsed.inputs);
+  } catch {
+    if (vmixState.connected) {
+      vmixState = { ...vmixState, connected: false, inputs: [], activeInputKey: null, previewInputNumber: null, activeInputNumber: null };
+      emitVmix();
+    }
+  }
+}
+
+function emitVmix() {
+  io.emit("vmix:state", vmixState);
+}
+
+async function vmixCommand(params) {
+  const qs = new URLSearchParams(params).toString();
+  const res = await fetch(`${VMIX_URL}/?${qs}`, { cache: "no-store" });
+  return res;
+}
+
+async function vmixSetPreviewInput(input) {
+  await vmixCommand({ Function: "PreviewInput", Input: input });
+}
+
+async function vmixCut() {
+  await vmixCommand({ Function: "Cut" });
+}
+
+async function vmixTransition(input) {
+  // Set the preview input then cut preview -> program
+  await vmixSetPreviewInput(input);
+  await vmixCut();
+}
+
+async function vmixResetInput(inputKey) {
+  await vmixCommand({ Function: "ResetInput", Input: inputKey });
+}
+
+// Refresh every overlay browser source in the active broadcast software
+async function refreshOverlaySources() {
+  const kind = hubConfig.broadcastMode;
+  if (kind === "obs") {
+    if (!obsClient?.isConnected) return { ok: false, error: "OBS not connected" };
+    const inputs = await obsClient.getInputList();
+    const browsers = inputs.filter((i) => i.inputKind === "browser_source");
+    for (const b of browsers) {
+      try {
+        await obsClient.pressInputPropertiesButton(b.inputUuid, "refreshnocache");
+      } catch {}
+    }
+    return { ok: true, count: browsers.length };
+  }
+  // vMix: reload each Browser input
+  const browsers = vmixState.inputs.filter((i) => i.type === "Browser");
+  for (const b of browsers) {
+    try {
+      await vmixResetInput(b.key);
+    } catch {}
+  }
+  return { ok: true, count: browsers.length };
+}
+
+// ---------------------------------------------------------------------------
+// OBS connection + events
+// ---------------------------------------------------------------------------
+async function refreshObsState() {
+  if (!obsClient || !obsClient.isConnected) return;
+  try {
+    const [scenes, program, preview] = await Promise.all([
+      obsClient.getSceneList(),
+      obsClient.getCurrentProgramScene(),
+      obsClient.getCurrentPreviewScene(),
+    ]);
+    const next = {
+      connected: true,
+      url: hubConfig.obsUrl,
+      scenes,
+      programSceneUuid: program?.sceneUuid ?? null,
+      programSceneName: program?.sceneName ?? null,
+      previewSceneUuid: preview?.sceneUuid ?? null,
+      previewSceneName: preview?.sceneName ?? null,
+    };
+    const json = JSON.stringify(next);
+    if (json !== lastObsJson) {
+      lastObsJson = json;
+      obsState = next;
+      io.emit("obs:state", obsState);
+    }
+    scanObsNeeded(scenes);
+  } catch {
+    // transient request failure; keep last known state
+  }
+}
+
+async function connectObsAndSync() {
+  if (obsClient) obsClient.disconnect();
+  const client = new ObsClient(hubConfig.obsUrl, hubConfig.obsPassword);
+  obsClient = client;
+
+  client.onStatus = (connected) => {
+    const next = { ...obsState, connected, url: hubConfig.obsUrl };
+    const json = JSON.stringify(next);
+    if (json !== lastObsJson) {
+      lastObsJson = json;
+      obsState = next;
+      io.emit("obs:state", obsState);
+    }
+    // Emit obs.connected / obs.disconnected only when the connection state
+    // actually changes, not on every failed reconnect attempt.
+    if (connected !== lastObsConnectedEvent) {
+      lastObsConnectedEvent = connected;
+      const type = connected ? "obs.connected" : "obs.disconnected";
+      agentNs.emit("agent.event", { type });
+      postCallback(type, {});
+      broadcastAgentStatus();
+    }
+  };
+
+  client.onEvent = async (eventType, eventData) => {
+    io.emit("obs:event", { type: eventType, data: eventData });
+    if (eventType === "CurrentProgramSceneChanged" || eventType === "CurrentPreviewSceneChanged") {
+      await refreshObsState();
+    } else if (
+      eventType === "SceneListChanged" ||
+      eventType === "SceneItemCreated" ||
+      eventType === "SceneItemRemoved" ||
+      eventType === "InputCreated" ||
+      eventType === "InputRemoved" ||
+      eventType === "CurrentSceneCollectionChanged"
+    ) {
+      await refreshObsState();
+    }
+  };
+
+  (async function keepAlive() {
+    while (true) {
+      if (!obsClient || obsClient !== client) return;
+      if (!client.isConnected) {
+        try {
+          await client.connect();
+          await refreshObsState();
+        } catch {}
+      }
+      await new Promise((r) => setTimeout(r, OBS_RECONNECT_MS));
+    }
+  })();
+}
+
+// ---------------------------------------------------------------------------
+// Missing browser-source detection (permission-gated)
+// ---------------------------------------------------------------------------
+let vmixMissing = [];
+let obsMissing = [];
+let missingBrowsers = [];
+let lastMissingJson = "";
+let ignoredAdds = new Set();
+
+function normalizeUrl(url) {
+  return url.replace(/\/+$/, "");
+}
+
+function sortMissing(list) {
+  return [...list].sort((a, b) => (a.kind === b.kind ? a.id.localeCompare(b.id) : a.kind.localeCompare(b.kind)));
+}
+
+function updateMissing(kind, missing) {
+  if (kind === "obs") obsMissing = missing;
+  else vmixMissing = missing;
+  const merged = sortMissing([...obsMissing, ...vmixMissing]);
+  const json = JSON.stringify(merged);
+  if (json === lastMissingJson) return;
+  lastMissingJson = json;
+  missingBrowsers = merged;
+  io.emit("browser:needed", missingBrowsers);
+}
+
+async function scanObsNeeded(scenes) {
+  if (!obsClient || !obsClient.isConnected || !hubConfig.origin) return;
+  const origin = normalizeUrl(hubConfig.origin);
+  try {
+    const missing = [];
+    for (let i = 0; i < scenes.length; i++) {
+      const scene = scenes[i];
+      const expected = `${origin}/${i + 1}`;
+      const items = await obsClient.getSceneItemList(scene.sceneName);
+      let covered = false;
+      for (const item of items) {
+        if (
+          item.inputKind !== "browser_source" &&
+          item.itemKind !== "browser_source" &&
+          !item.sourceName?.startsWith(BROWSER_TITLE_PREFIX)
+        ) {
+          continue;
+        }
+        try {
+          const settings = await obsClient.getInputSettings(item.inputUuid, item.sourceName);
+          const url = settings.inputSettings?.url ?? "";
+          if (url.startsWith(`${origin}/`) || item.sourceName?.startsWith(BROWSER_TITLE_PREFIX)) {
+            covered = true;
+            break;
+          }
+        } catch {}
+      }
+      if (!covered) {
+        const id = `obs:${scene.sceneUuid}`;
+        if (!ignoredAdds.has(id)) {
+          missing.push({ kind: "obs", id, label: scene.sceneName, url: expected });
+        }
+      }
+    }
+    updateMissing("obs", missing);
+  } catch {}
+}
+
+function scanVmixOnlyNeeded(inputs) {
+  if (!hubConfig.origin) return;
+  const origin = normalizeUrl(hubConfig.origin);
+  const missing = [];
+  for (const input of inputs) {
+    if (input.type === "Browser") continue;
+    const expectedTitle = `${BROWSER_TITLE_PREFIX}${input.number}`;
+    const exists = inputs.some(
+      (i) => i.type === "Browser" && i.title === expectedTitle
+    );
+    if (!exists) {
+      const id = `vmix:${input.key}`;
+      if (!ignoredAdds.has(id)) {
+        missing.push({
+          kind: "vmix",
+          id,
+          label: `${input.title} (#${input.number})`,
+          url: `${origin}/${input.number}`,
+        });
+      }
+    }
+  }
+  updateMissing("vmix", missing);
+}
+
+// ---------------------------------------------------------------------------
+// Adding browser sources (only after user approval)
+// ---------------------------------------------------------------------------
+async function findObsInputByName(name) {
+  // GetInputList occasionally returns stale/empty results right after a create;
+  // retry a couple of times before giving up.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const inputs = await obsClient.getInputList();
+      const match = inputs.find((s) => s.inputName === name);
+      if (match) return match;
+    } catch {}
+    await new Promise((r) => setTimeout(r, 120));
+  }
+  return null;
+}
+
+async function ensureObsInput(inputName, url, sceneName) {
+  // Reuse an existing input if one already exists (OBS inputs are global across
+  // scenes) — otherwise create it. If creation fails because a source with that
+  // name appeared in the meantime, fall back to reusing it.
+  const existing = await findObsInputByName(inputName);
+  if (existing) {
+    try {
+      await obsClient.sendRequest("SetInputSettings", {
+        inputUuid: existing.inputUuid,
+        inputSettings: { url },
+        overlay: true,
+      });
+    } catch {}
+    return existing.inputUuid;
+  }
+  try {
+    const created = await obsClient.createInput(inputName, "browser_source", {
+      url,
+      width: 1920,
+      height: 1080,
+    }, sceneName);
+    return created;
+  } catch (err) {
+    const again = await findObsInputByName(inputName);
+    if (again) {
+      try {
+        await obsClient.sendRequest("SetInputSettings", {
+          inputUuid: again.inputUuid,
+          inputSettings: { url },
+          overlay: true,
+        });
+      } catch {}
+      return again.inputUuid;
+    }
+    throw err;
+  }
+}
+
+async function addObsBrowser(item) {
+  const i = parseInt(/(\d+)$/.exec(item.url)?.[1] ?? "1", 10) || 1;
+  const inputName = `${BROWSER_TITLE_PREFIX}${i}`;
+
+  // Resolve the scene by the UUID embedded in the item id (obs:<uuid>), falling back to label
+  const uuid = item.id.startsWith("obs:") ? item.id.slice(4) : null;
+  let scene = obsState.scenes.find((s) => s.sceneUuid === uuid || s.sceneName === item.label);
+  if (!scene) {
+    await refreshObsState();
+    scene = obsState.scenes.find((s) => s.sceneUuid === uuid || s.sceneName === item.label);
+  }
+  if (!scene) throw new Error(`Scene "${item.label}" not found in OBS`);
+
+  const inputUuid = await ensureObsInput(inputName, item.url, scene.sceneName);
+
+  // Verify the scene item exists; create it manually if not
+  const items = await obsClient.getSceneItemList(scene.sceneName);
+  const added = items.some((si) => si.sourceName === inputName || si.inputName === inputName);
+  if (!added) {
+    const itemId = await obsClient.createSceneItem(scene.sceneName, inputName);
+    await obsClient.setSceneItemIndex(scene.sceneName, itemId, 99999);
+  }
+  return inputUuid;
+}
+
+async function addVmixBrowser(item) {
+  const n = parseInt(/(\d+)$/.exec(item.url)?.[1] ?? "1", 10) || 1;
+  const title = `${BROWSER_TITLE_PREFIX}${n}`;
+  const qs = encodeURIComponent(item.url);
+  const res = await fetch(`${VMIX_URL}/?Function=AddInput&Input=Browser&Title=${encodeURIComponent(title)}&Value=${qs}`, { cache: "no-store" });
+  if (!res.ok) throw new Error(`vMix AddInput failed (${res.status})`);
+  return title;
+}
+
+async function processApproval(items) {
+  const results = [];
+  for (const item of items) {
+    try {
+      if (item.kind === "obs") {
+        await addObsBrowser(item);
+      } else if (item.kind === "vmix") {
+        await addVmixBrowser(item);
+      }
+      ignoredAdds.add(item.id);
+      results.push({ kind: item.kind, id: item.id, ok: true });
+      io.emit("browser:added", { id: item.id, ok: true });
+    } catch (err) {
+      results.push({ kind: item.kind, id: item.id, ok: false, error: err.message });
+      io.emit("browser:added", { id: item.id, ok: false, error: err.message });
+    }
+  }
+  refreshMissingFromScans();
+  io.emit("browser:processed", results);
+}
+
+function refreshMissingFromScans() {
+  // Re-scan so successfully added sources drop out, failures (still absent) stay visible
+  if (obsClient?.isConnected && obsState.scenes.length) {
+    scanObsNeeded(obsState.scenes);
+  }
+  if (vmixState.inputs.length) {
+    scanVmixOnlyNeeded(vmixState.inputs);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Socket wiring
+// ---------------------------------------------------------------------------
+io.on("connection", (socket) => {
+  socket.emit("state:update", relayState);
+  socket.emit("vmix:state", vmixState);
+  socket.emit("obs:state", obsState);
+  socket.emit("browser:needed", missingBrowsers);
+  // Send current frozen state to each new default-namespace connection (fix #8)
+  socket.emit("agent:frozen", agentFrozen);
+
+  socket.emit("agent:status", agentStatusPayload());
+
+  socket.on("agent:freeze", (frozen) => {
+    // Local human operator kill switch on the default namespace (fix #8)
+    agentFrozen = !!frozen;
+    io.emit("agent:frozen", agentFrozen);
+    broadcastAgentStatus();
+  });
+
+  // Local operator UI (Settings) toggles Agent Mode on the default namespace.
+  // /agent keeps its own admin-only handler.
+  socket.on("agent:set-enabled", (enabled, respond) => {
+    agentMode = !!enabled;
+    broadcastAgentStatus();
+    io.emit("agent:frozen", agentFrozen);
+    if (typeof respond === "function") respond({ ok: true, ...agentStatusPayload() });
+  });
+
+  // Read-only status for the local operator UI (no key required)
+  socket.on("agent:get-status", (respond) => {
+    const payload = agentStatusPayload();
+    socket.emit("agent:status", payload);
+    if (typeof respond === "function") respond(payload);
+  });
+
+  // Local operator UI sets the webhook callback URL
+  socket.on("agent:set-callback-url", (url, respond) => {
+    const check = normalizeCallbackUrl(url);
+    if (!check.ok) {
+      if (typeof respond === "function") respond({ ok: false, error: check.error });
+      return;
+    }
+    agentCallbackUrl = check.url;
+    broadcastAgentStatus();
+    if (typeof respond === "function") respond({ ok: true, ...agentStatusPayload() });
+  });
+
+  // Test an OBS connection using the hub's env credentials (OBS_PASSWORD).
+  // The browser may pass a URL to test; the password never leaves the hub.
+  socket.on("obs:test", async (opts, respond) => {
+    if (typeof opts === "function") {
+      respond = opts;
+      opts = {};
+    }
+    const url = (opts && typeof opts.url === "string" && opts.url) || hubConfig.obsUrl;
+    const client = new ObsClient(url, hubConfig.obsPassword);
+    let result;
+    try {
+      await client.connect();
+      result = { ok: true, url };
+    } catch (err) {
+      result = { ok: false, url, error: err?.message ?? "Connection failed" };
+    } finally {
+      client.disconnect();
+    }
+    if (typeof respond === "function") respond(result);
+  });
+
+  socket.on("state:update", (newState) => {
+    // A null / non-object state falls back to the hub's default state so
+    // agent commands always have tabs to work with.
+    if (!newState || typeof newState !== "object") {
+      relayState = cloneDefaultState();
+      return;
+    }
+    relayState = newState;
+    socket.broadcast.emit("state:update", newState);
+  });
+
+  socket.on("config:update", (cfg) => {
+    const prev = hubConfig;
+    // obsPassword is read from env only; ignore browser-sent values (fix #5)
+    hubConfig = {
+      broadcastMode: cfg?.broadcastMode ?? prev.broadcastMode,
+      obsUrl: cfg?.obsUrl || prev.obsUrl,
+      obsPassword: prev.obsPassword,
+      origin: cfg?.origin || prev.origin,
+    };
+    if (hubConfig.obsUrl !== prev.obsUrl || hubConfig.obsPassword !== prev.obsPassword) {
+      connectObsAndSync();
+    }
+    if (hubConfig.origin !== prev.origin) {
+      lastVmixJson = "";
+      lastObsJson = "";
+      refreshObsState();
+      if (vmixState.connected) pollVmix();
+    }
+    socket.emit("config:ack", { ok: true });
+  });
+
+  socket.on("browser:approve", ({ items } = {}) => {
+    if (Array.isArray(items) && items.length) processApproval(items);
+  });
+
+  socket.on("browser:dismiss", ({ items } = {}) => {
+    if (!Array.isArray(items)) return;
+    for (const item of items) ignoredAdds.add(item.id);
+    for (const item of items) {
+      if (item.kind === "obs") obsMissing = obsMissing.filter((b) => b.id !== item.id);
+      else vmixMissing = vmixMissing.filter((b) => b.id !== item.id);
+    }
+    updateMissing("obs", obsMissing);
+    updateMissing("vmix", vmixMissing);
+  });
+
+  socket.on("refresh:overlays", async (respond) => {
+    let result;
+    try {
+      result = await refreshOverlaySources();
+    } catch (err) {
+      result = { ok: false, error: err.message };
+    }
+    if (typeof respond === "function") respond(result);
+  });
+
+  socket.on("transition:preview-select", async ({ key, kind } = {}) => {
+    try {
+      // Select the clicked scene/input as the "next" source in the broadcast software.
+      // This must NOT touch the program/live output — only set the preview/bus target.
+      if (kind === "obs") {
+        if (!obsClient?.isConnected) return;
+        const scene = obsState.scenes.find((s) => s.sceneUuid === key);
+        if (scene) {
+          try {
+            await obsClient.setCurrentPreviewScene(scene.sceneName);
+            refreshObsState();
+          } catch {
+            // Studio mode is off — nothing to preview yet; the cut happens on transition:go.
+          }
+        }
+      } else if (kind === "vmix") {
+        const input = vmixState.inputs.find((i) => i.key === key);
+        if (input) {
+          await vmixSetPreviewInput(input.key);
+          pollVmix();
+        }
+      }
+    } catch {}
+  });
+
+  socket.on("transition:go", async ({ key, kind } = {}) => {
+    try {
+      // Run the default/current transition to the selected next source
+      if (kind === "obs") {
+        if (!obsClient?.isConnected) return;
+        const scene = obsState.scenes.find((s) => s.sceneUuid === key);
+        if (!scene) return;
+        const programName = obsState.programSceneName;
+        const wantsSameAsProgram = programName === scene.sceneName;
+        if (!wantsSameAsProgram) {
+          try {
+            await obsClient.setCurrentPreviewScene(scene.sceneName);
+            await obsClient.triggerStudioModeTransition();
+          } catch {
+            await obsClient.setCurrentProgramScene(scene.sceneName);
+          }
+          refreshObsState();
+        }
+      } else if (kind === "vmix") {
+        const input = vmixState.inputs.find((i) => i.key === key);
+        if (input && input.number !== vmixState.activeInputNumber) {
+          await vmixTransition(input.key);
+          pollVmix();
+        }
+      }
+    } catch {}
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Agent Socket.io namespace — for realtime events back to agents
+// ---------------------------------------------------------------------------
+const agentNs = io.of("/agent");
+
+// Agent namespace auth middleware (fix #7)
+agentNs.use((socket, next) => {
+  const token = socket.handshake.auth?.token;
+  if (!AGENT_API_KEY && !AGENT_ADMIN_KEY) {
+    return next(new Error("Agent mode is not enabled on the hub"));
+  }
+  if (token === AGENT_API_KEY || token === AGENT_ADMIN_KEY) {
+    return next();
+  }
+  return next(new Error("Invalid agent token"));
+});
+
+agentNs.on("connection", (socket) => {
+  socket.join("agent");
+
+  socket.on("agent:set-enabled", (enabled) => {
+    // Only admin key may set agent mode (fix #7)
+    const token = socket.handshake.auth?.token;
+    if (token !== AGENT_ADMIN_KEY) {
+      socket.emit("agent:error", { error: "Admin key required" });
+      return;
+    }
+    agentMode = !!enabled;
+    broadcastAgentStatus();
+    // Also broadcast frozen state to all clients
+    io.emit("agent:frozen", agentFrozen);
+  });
+
+  socket.on("agent:freeze", (frozen) => {
+    // Only admin key may freeze (fix #7)
+    const token = socket.handshake.auth?.token;
+    if (token !== AGENT_ADMIN_KEY) {
+      socket.emit("agent:error", { error: "Admin key required" });
+      return;
+    }
+    agentFrozen = !!frozen;
+    io.emit("agent:frozen", agentFrozen);
+    broadcastAgentStatus();
+  });
+
+  socket.on("agent:get-status", () => {
+    socket.emit("agent:status", agentStatusPayload());
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Startup
+// ---------------------------------------------------------------------------
+pollVmix();
+setInterval(pollVmix, VMIX_POLL_MS);
+connectObsAndSync();
+setInterval(() => {
+  refreshObsState();
+  io.emit("obs:event", { type: "__ping__", data: {} });
+}, 5000);
+
+// ---------------------------------------------------------------------------
+// Agent HTTP routes
+// ---------------------------------------------------------------------------
+httpServer.on("request", async (req, res) => {
+  const url = new URL(req.url, `http://localhost:${PORT}`);
+  const pathname = url.pathname;
+
+  // --- GET /agent/status ---
+  if (pathname === "/agent/status" && req.method === "GET") {
+    const auth = checkAuth(req);
+    if (!auth.ok) {
+      res.writeHead(auth.status, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: auth.error }));
+      return;
+    }
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify(agentStatusPayload()));
+    return;
+  }
+
+  // --- POST /agent/command ---
+  if (pathname === "/agent/command" && req.method === "POST") {
+    const auth = checkAuth(req);
+    if (!auth.ok) {
+      res.writeHead(auth.status, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: auth.error }));
+      return;
+    }
+    if (!agentMode) {
+      res.writeHead(403, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: "Agent mode is disabled (enable it in Settings)" }));
+      return;
+    }
+    if (agentFrozen) {
+      res.writeHead(423, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: "Agent mode is frozen (kill switch active)" }));
+      return;
+    }
+
+    let body;
+    try {
+      body = await new Promise((resolve, reject) => {
+        let data = "";
+        req.on("data", (chunk) => (data += chunk));
+        req.on("end", () => resolve(data ? JSON.parse(data) : {}));
+        req.on("error", reject);
+      });
+    } catch {
+      res.writeHead(400, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: "Invalid JSON body" }));
+      return;
+    }
+
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      res.writeHead(400, { "content-type": "application/json" });
+      res.end(JSON.stringify({ ok: false, error: "Body must be a JSON object" }));
+      return;
+    }
+
+    const { command, args = {}, idempotencyKey } = body;
+
+    // Idempotency check
+    const cached = idempotencyCheck(idempotencyKey);
+    if (cached) {
+      res.writeHead(cached.status, { "content-type": "application/json" });
+      res.end(JSON.stringify(cached.result));
+      return;
+    }
+
+    // Rate limit
+    const rl = rateLimitCheck(command);
+    if (!rl.ok) {
+      const result = { ok: false, error: "Rate limited", retryAfterMs: rl.retryAfterMs };
+      res.writeHead(429, { "content-type": "application/json" });
+      res.end(JSON.stringify(result));
+      return;
+    }
+
+    // Execute command (pass role from auth)
+    let result;
+    let status;
+    try {
+      result = await handleAgentCommand(command, args, auth.role);
+      status = result?.ok === false ? (result.status ?? 400) : 200;
+    } catch (err) {
+      result = { ok: false, error: err?.message ?? String(err) };
+      status = 500;
+    }
+    const ok = status === 200;
+    const { status: _ignored, ...resultBody } = result || {};
+
+    const response = { ...resultBody, ok, command };
+    idempotencyStore(idempotencyKey, response, status);
+
+    auditLog(command, args, response, ok);
+
+    // Post callback event
+    if (agentCallbackUrl) {
+      postCallback("agent.command", { command, args, result: response, ok });
+    }
+
+    // Emit on /agent namespace (fix #6: use agentNs.emit, not io.to("agent").emit)
+    agentNs.emit("agent.command", { command, args, result: response, ok });
+
+    res.writeHead(status, { "content-type": "application/json" });
+    res.end(JSON.stringify(response));
+    return;
+  }
+
+  // Fallback: let socket.io handle other requests (upgrade, etc.)
+  // socket.io handles its own paths; we don't intercept them.
+});
+
+httpServer.listen(PORT, () => {
+  console.log(`[socket] Hub running on port ${PORT}`);
+});

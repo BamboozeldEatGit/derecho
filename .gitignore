@@ -1,0 +1,11 @@
+node_modules/
+.next/
+out/
+.env*.local
+*.tsbuildinfo
+next-env.d.ts
+.game-state.json
+.vercel/
+/user/replay-projects/
+logs/
+.env

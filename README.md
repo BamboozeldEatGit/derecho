@@ -1,0 +1,168 @@
+# VMix / OBS Overlay Controller
+
+A React + Next.js overlay controller for live broadcast production. It wraps OBS Studio and vMix browser sources so a single operator (or an AI broadcast team) can stage graphics, lower thirds, timers, and scoreboards **offline in preview** and transition them to the live feed cleanly — without dedicated hardware switchers.
+
+## Headline Feature: Five Preview Tabs (Independent M/E Staging Buses)
+
+Standard OBS Studio Mode gives you **one Preview window and one Program (Live) window**. If you are halfway through building a complex scene or typing a lower third and breaking action happens (a fast break in basketball, a sudden Tornado Warning), you either lose your unfinished work or rush an incomplete graphic live.
+
+This controller solves that with **five independent, color-coded preview tabs** — Green, Yellow, Blue, Purple, Red — each a fully stateful staging bus (the software equivalent of M/E buses or preset banks on a Ross Carbonite / Grass Valley switcher):
+
+- **Zero-loss context switching** — each tab preserves its own scene selection, component tree, video-slot assignments, and prop values. Switch to Preview Green to fire an urgent layout while Preview Yellow stays untouched where you left it.
+- **Staged prop isolation (anti-typo buffer)** — prop changes are held inside the active tab's state. Nothing reaches the live output until you explicitly trigger that tab's transition.
+- **Code-defined transitions & stitching** — transitioning a tab to live executes the entrance, exit, and morph animations defined for every overlay and video slot in that tab, cleanly stitching the new state onto the broadcast.
+- **Parallel production** — one operator (or an AI team) can prepare up to five simultaneous looks without hardware switchers.
+
+See [`docs/PREVIEW-TABS.md`](docs/PREVIEW-TABS.md) for the full feature guide.
+
+## Project Structure
+
+```
+vmixoverlaycontroller/
+├── app/                          # Next.js App Router pages & API routes
+│   ├── page.tsx                  # Landing: select vMix or OBS mode
+│   ├── controls/page.tsx         # Main operator console (PREVIEW / LIVE / transition)
+│   ├── previewout/page.tsx       # Transparent preview output (OBS/vMix browser source)
+│   ├── settings/page.tsx         # OBS/vMix connection settings
+│   ├── streamout/page.tsx        # Live output monitor
+│   ├── inputs/page.tsx           # vMix inputs / OBS scenes
+│   ├── [inputNumber]/page.tsx    # Per-input controls
+│   ├── replay/                   # Replay mode (project picker, editor, export)
+│   ├── user/                     # User game-control API routes
+│   └── api/                      # API routes (vmix, overlays, replay, export)
+├── components/
+│   ├── preview-tabs/             # Five preview tabs (TabBar, StagingPanel)
+│   │   ├── TabBar.tsx
+│   │   ├── StagingPanel.tsx
+│   │   └── index.tsx
+│   ├── ui/                       # shadcn/ui primitives
+│   ├── BroadcastAutoApplyProvider.tsx
+│   ├── BrowserAddDialog.tsx
+│   ├── HubConnectionGuard.tsx
+│   ├── ReplayExportDialog.tsx
+│   ├── ReplayProjectPicker.tsx
+│   └── SceneConfigDialog.tsx
+├── lib/
+│   ├── store.ts                  # Central state incl. previewTabs (M/E buses)
+│   ├── obs.ts                    # OBS WebSocket client
+│   ├── vmix.ts                   # vMix HTTP API client
+│   ├── realtime.ts               # Socket.io hub client
+│   ├── replay.ts                 # Replay timeline engine
+│   └── useBroadcastAutoApply.ts
+├── remotion/                     # Remotion video compositions (replay export)
+├── user/                         # User content: overlays, game state, replay projects
+│   ├── overlays/
+│   │   ├── registry.ts           # Overlay definitions (id, props, animation, import)
+│   │   ├── StartingSoon.tsx
+│   │   ├── GameTimer.tsx
+│   │   ├── ScoreBoard.tsx
+│   │   ├── PlayerNameCard.tsx
+│   │   └── registry.ts
+│   ├── lib/gameState.ts
+│   └── replay-projects/
+├── docs/
+│   └── PREVIEW-TABS.md           # Detailed 5-preview-tabs feature guide
+├── socket-server.mjs             # Socket.io hub: OBS/vMix relay + state sync
+├── next.config.ts
+├── package.json
+├── tsconfig.json
+└── README.md
+```
+
+## Getting Started
+
+### Prerequisites
+
+- Node.js 20+
+- OBS Studio (with obs-websocket plugin) **or** vMix
+- The Socket.io hub running alongside the Next.js app
+
+### Install
+
+```bash
+npm install
+```
+
+### Run in development
+
+The dev script starts both the Next.js app (port 3001) and the Socket.io hub (port 3002):
+
+```bash
+npm run dev
+```
+
+Open [http://localhost:3000](http://localhost:3000), select vMix or OBS mode, and continue to the Controls console.
+
+### Run the hub alone
+
+```bash
+npm run socket
+```
+
+### Build for production
+
+```bash
+npm run build
+npm run start
+```
+
+## Architecture Overview
+
+### Central store (`lib/store.ts`)
+
+A single `AppState` holds overlays, live/preview buses, keybinds, input overlay configs, OBS/vMix connection state, and — new — the five `previewTabs`. State is persisted to `localStorage` (`vmix-ov-state-v2`) and synced across browser tabs via the Socket.io hub.
+
+### Preview tabs (`components/preview-tabs/`)
+
+- `TabBar.tsx` — color-coded tab bar; clicking switches the active staging bus.
+- `StagingPanel.tsx` — per-tab overlay staging: toggles, props, offsets, next-source target, per-tab TRANSITION button.
+- `index.tsx` — combines both; SSR-safe via `getServerSnapshot`.
+
+### Broadcast backends
+
+- **vMix**: polled HTTP API (`/api/vmix`), `PreviewInput` → `Cut` transitions, Browser input reload.
+- **OBS**: obs-websocket v5, event-driven scene/program/preview tracking, `TriggerStudioModeTransition`, browser-source creation.
+
+### Real-time hub (`socket-server.mjs`)
+
+Socket.io server on port 3002 relays:
+- OBS/vMix state to clients
+- Overlay state between browser tabs
+- Transition commands (`transition:preview-select`, `transition:go`)
+- Browser-source add/refresh flows
+
+## Using the Preview Tabs
+
+1. Open **Controls** (`/controls`).
+2. To the left of the PREVIEW pane is the **Preview Buses (M/E)** tab bar. Click a tab (Green / Yellow / Blue / Purple / Red).
+3. The **Staging Panel** shows that tab's overlays. Enable overlays, edit their props, set offsets — all staged only in that tab.
+4. Set the tab's **Next source** (the vMix input / OBS scene to transition to).
+5. Click **TRANSITION <Color>** to push that tab's staged state to the live bus. Other tabs are untouched.
+6. Click another tab to switch context with zero loss; your previous tab is preserved exactly.
+
+For the complete guide, see [`docs/PREVIEW-TABS.md`](docs/PREVIEW-TABS.md).
+
+## Overlays
+
+Overlays are defined in `user/overlays/registry.ts`. Each overlay has an id, name, position, priority, animation timings, and prop definitions. Built-in overlays:
+
+- **Starting Soon** — fullscreen intro with logo and sponsor footer
+- **Game Timer** — quarter and clock (top-left)
+- **Score Board** — team names, scores, clock, colors (center)
+- **Player Name Card** — player name, number, team logo (bottom-left)
+
+Add your own overlays by registering them in the registry and creating a React component under `user/overlays/`.
+
+## Scripts
+
+| Script | Purpose |
+|--------|---------|
+| `npm run dev` | Start Next.js (3001) + Socket hub (3002) concurrently |
+| `npm run socket` | Start only the Socket.io hub |
+| `npm run build` | Production build |
+| `npm run start` | Start production server |
+| `npm run lint` | Run ESLint |
+
+## License
+
+MIT
