@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom"> 
+  <channel>
+    <title>SPC Mesoscale Discussions</title>
+    <link>https://www.spc.noaa.gov/</link>
+    <description>Storm Prediction Center</description>
+    <language>en-us</language>
+    <copyright>None</copyright>
+    <managingEditor>spc.feedback@noaa.gov (spc.feedback@noaa.gov)</managingEditor>
+    <webMaster>spc.feedback@noaa.gov (spc.feedback@noaa.gov)</webMaster>
+    <pubDate>Thu, 17 Dec 2026 02:16:02 +0000</pubDate>
+    <lastBuildDate>Thu, 17 Dec 2026 02:16:02 +0000</lastBuildDate>
+    <rating>general</rating>
+    <docs>http://validator.w3.org/feed/rss2.html</docs>
+    <ttl>1</ttl>
+    <atom:link href="https://www.spc.noaa.gov/products/spcmdrss.xml" rel="self" type="application/rss+xml" />
+
+    <image>
+      <url>http://weather.gov/images/xml_logo.gif</url>
+      <title>SPC Mesoscale Discussions</title>
+      <link>https://www.spc.noaa.gov/</link>
+    </image> 
+
+      <item>
+        <link>https://www.spc.noaa.gov/products/md/</link>
+        <title>SPC - No MDs are in effect as of Thu Dec 17 02:16:02 UTC 2026</title>
+        <description>No Mesoscale Discussions are in effect as of Thu Dec 17 02:16:02 UTC 2026.</description>
+        <pubDate>Thu, 17 Dec 2026 02:15:05 +0000</pubDate>
+        <guid isPermaLink="false">https://www.spc.noaa.gov/products/md/20261217</guid>
+      </item>
+  </channel>
+</rss>
