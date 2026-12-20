@@ -1,0 +1,107 @@
+#!/usr/bin/env node
+// Derecho show runner (docs/SHOW-RUNNER.md). Started by `npm run dev` and
+// `npm run dev:replay`; SHOW_RUNNER=off disables it.
+//
+// - Listens to the hub's /agent namespace for alert.new / alert.update and
+//   wakes the presenter on air through eve's session API (warnings: Cheif
+//   only, with a handoff from Gale through the voice on-air state).
+// - Serves POST /brief for the meteorologists' brief_presenter tool and
+//   GET /status, on 127.0.0.1:$SHOW_RUNNER_PORT (3003), AGENT_API_KEY required.
+//
+// Env: AGENT_API_KEY (required), AGENT_ADMIN_KEY (needed for the handoff),
+// SHOW_RUNNER_HUB_URL (http://localhost:$SOCKET_PORT), SHOW_RUNNER_PORT (3003),
+// SHOW_RUNNER_HOST (127.0.0.1), SHOW_RUNNER_CHEIF_URL (http://127.0.0.1:2101),
+// SHOW_RUNNER_GALE_URL (http://127.0.0.1:2102), SHOW_RUNNER_MERGE_MS (1500),
+// SHOW_RUNNER_QUEUE_CAP (20), SHOW_RUNNER_QUEUE_TTL_SECONDS (600),
+// SHOW_RUNNER_DEDUPE_HOURS (12), SHOW_RUNNER_POLL_MS (1000).
+
+import { createServer } from "node:http";
+import { createShowRunner } from "../lib/show-runner/runner.mjs";
+import { createEveLink } from "../lib/show-runner/eve-client.mjs";
+import { connectRunnerHub, hubCommand, hubUrlFromEnv } from "../lib/show-runner/hub.mjs";
+
+const env = process.env;
+const log = (m) => console.log(m);
+const num = (v, d) => (v !== undefined && v !== "" && Number.isFinite(Number(v)) ? Number(v) : d);
+
+if ((env.SHOW_RUNNER || "").toLowerCase() === "off") {
+  log("[runner] SHOW_RUNNER=off: show runner not started");
+  setInterval(() => {}, 1 << 30); // stay alive quietly for `concurrently`
+} else if (!env.AGENT_API_KEY) {
+  log("[runner] AGENT_API_KEY is not set: the show runner needs Agent Mode. Not started.");
+  setInterval(() => {}, 1 << 30);
+} else {
+  const hubUrl = hubUrlFromEnv(env);
+  const port = num(env.SHOW_RUNNER_PORT, 3003);
+  const host = env.SHOW_RUNNER_HOST || "127.0.0.1";
+  const eve = {
+    cheif: createEveLink({ name: "cheif-presenter", url: env.SHOW_RUNNER_CHEIF_URL || "http://127.0.0.1:2101", log }),
+    gale: createEveLink({ name: "gale-presenter", url: env.SHOW_RUNNER_GALE_URL || "http://127.0.0.1:2102", log }),
+  };
+
+  const runner = createShowRunner({
+    eve,
+    log,
+    mergeMs: num(env.SHOW_RUNNER_MERGE_MS, 1500),
+    queueCap: num(env.SHOW_RUNNER_QUEUE_CAP, 20),
+    queueTtlMs: num(env.SHOW_RUNNER_QUEUE_TTL_SECONDS, 600) * 1000,
+    dedupeTtlMs: num(env.SHOW_RUNNER_DEDUPE_HOURS, 12) * 3600_000,
+    async switchOnAir(speaker) {
+      if (!env.AGENT_ADMIN_KEY) return { ok: false, error: "AGENT_ADMIN_KEY is not set (voice.onAir is admin-only)" };
+      const r = await hubCommand({ url: hubUrl, key: env.AGENT_ADMIN_KEY, command: "voice.onAir", args: { speaker } });
+      return r.ok ? { ok: true, onAir: r.body.onAir } : { ok: false, error: `${r.status} ${r.body?.error ?? ""}`.trim() };
+    },
+  });
+
+  const hub = connectRunnerHub({
+    url: hubUrl,
+    key: env.AGENT_API_KEY,
+    log,
+    onEvent: (e) => runner.onAlertEvent(e),
+    onOnAir: (s) => runner.setOnAir(s),
+    onStatus: (s) => runner.setFrozen(!!s?.frozen),
+  });
+
+  const timer = setInterval(() => void runner.tick(), num(env.SHOW_RUNNER_POLL_MS, 1000));
+
+  const server = createServer(async (req, res) => {
+    const send = (status, body) => {
+      res.writeHead(status, { "content-type": "application/json" });
+      res.end(JSON.stringify(body));
+    };
+    const auth = req.headers.authorization || "";
+    const tok = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
+    if (tok !== env.AGENT_API_KEY && !(env.AGENT_ADMIN_KEY && tok === env.AGENT_ADMIN_KEY)) return send(401, { ok: false, error: "Missing or invalid key" });
+    const url = new URL(req.url, `http://${host}`);
+    if (req.method === "GET" && url.pathname === "/status") return send(200, { ok: true, ...runner.status() });
+    if (req.method === "POST" && url.pathname === "/brief") {
+      let body;
+      try {
+        body = await new Promise((resolve, reject) => {
+          let d = "";
+          req.on("data", (c) => {
+            d += c;
+            if (d.length > 64_000) reject(new Error("too large"));
+          });
+          req.on("end", () => resolve(d ? JSON.parse(d) : {}));
+          req.on("error", reject);
+        });
+      } catch {
+        return send(400, { ok: false, error: "Invalid JSON body" });
+      }
+      const r = await runner.brief(body ?? {});
+      return send(r.ok ? 200 : r.status ?? 400, r);
+    }
+    send(404, { ok: false, error: "Not found" });
+  });
+  server.listen(port, host, () => log(`[runner] show runner on http://${host}:${port} (hub ${hubUrl}; cheif ${eve.cheif.url}, gale ${eve.gale.url})`));
+
+  const shutdown = () => {
+    clearInterval(timer);
+    hub.close();
+    server.close();
+    process.exit(0);
+  };
+  process.on("SIGINT", shutdown);
+  process.on("SIGTERM", shutdown);
+}

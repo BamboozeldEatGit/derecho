@@ -88,6 +88,10 @@ if ((process.env.ALERT_SYNC || "").toLowerCase() === "off" && !flag("replay")) {
       if (print) console.log(JSON.stringify(data, null, 2));
     },
     emit(event, payload) {
+      if (event === "alert.update") {
+        hub.emitUpdate(payload);
+        return;
+      }
       hub.emitAlert(payload);
       log(`[alerts] ${event}: ${payload.emergencyLabel ?? payload.event} - ${payload.place ?? ""} ${payload.untilLabel ?? ""}${payload.box ? " [box]" : ""}${payload.mode === "replay" ? " (replay)" : ""}`);
     },
