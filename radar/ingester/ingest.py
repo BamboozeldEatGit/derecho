@@ -14,26 +14,33 @@ Environment:
   RADAR_APP_ORIGIN    App origin(s) for CORS, comma-separated
                       (default http://localhost:3001,http://127.0.0.1:3001)
   RADAR_PALETTE_PATH  Override the shared palette file location
+  RADAR_REPLAY_DIR    Archived frames for replay mode, written ahead of time by
+                      fetch_replay.py (default ./replay). Served only on
+                      /radar/replay.json and /radar/replay/frames/, never mixed
+                      with the live frames.
+  RADAR_LIVE          "off" stops the live MRMS polling (replay-only runs)
 """
 
-import gzip
 import json
 import os
-import re
 import threading
 import time
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
-import numpy as np
-import requests
 from flask import Flask, jsonify, send_file, abort, make_response, request
 
-from radar_core import (
-    quantize_dbz,
-    render_png,
-    valid_time_from_coords,
-    normalise_grid,
+from radar_core import parse_utc, select_replay_frames
+from mrms import (
+    MRMS_BUCKET,
+    MRMS_PRODUCT,
+    MRMS_PRODUCT_PREFIX,
+    NoValidTime,
+    decode_grib2,
+    download_grib2,
+    frame_entry,
+    list_mrms_keys,
+    write_frame,
 )
 
 # ---------------------------------------------------------------------------
@@ -50,10 +57,8 @@ POLL_SECONDS = 60
 # it on localhost only with `docker run -p 127.0.0.1:8077:8077`.
 HOST = os.environ.get("RADAR_HOST", "0.0.0.0")
 
-MRMS_BUCKET = "https://noaa-mrms-pds.s3.amazonaws.com"
-MRMS_PRODUCT = "MergedReflectivityQCComposite_00.50"
-MRMS_PRODUCT_PREFIX = f"CONUS/{MRMS_PRODUCT}"
-KEY_TIME_RE = re.compile(r"_(\d{8}-\d{6})\.grib2\.gz$")
+REPLAY_DIR = Path(os.environ.get("RADAR_REPLAY_DIR", str(Path.cwd() / "replay")))
+LIVE_ON = os.environ.get("RADAR_LIVE", "on").strip().lower() not in ("off", "0", "false", "no")
 
 APP_ORIGINS = [
     o.strip()
@@ -86,106 +91,14 @@ def add_cors(resp):
 
 
 # ---------------------------------------------------------------------------
-# MRMS S3 listing
+# MRMS S3 listing (list, download and decode live in mrms.py, shared with
+# fetch_replay.py)
 # ---------------------------------------------------------------------------
-
-def _key_for(dt: datetime) -> str:
-    day = dt.strftime("%Y%m%d")
-    return f"{MRMS_PRODUCT_PREFIX}/{day}/MRMS_{MRMS_PRODUCT}_{dt.strftime('%Y%m%d-%H%M%S')}.grib2.gz"
-
 
 def list_recent_mrms_keys(window_min: int = MAX_AGE_MIN) -> list:
-    """List MRMS keys from the last `window_min` minutes, oldest first.
-
-    Lists the UTC day folder(s) the window touches, starting after the window's
-    start key, so only recent files come back (the bucket holds years of data).
-    """
+    """List MRMS keys from the last `window_min` minutes, oldest first."""
     now = datetime.now(timezone.utc)
-    start = now - timedelta(minutes=window_min)
-    days = sorted({start.strftime("%Y%m%d"), now.strftime("%Y%m%d")})
-    keys = []
-    for day in days:
-        params = {"list-type": "2", "prefix": f"{MRMS_PRODUCT_PREFIX}/{day}/"}
-        if day == start.strftime("%Y%m%d"):
-            params["start-after"] = _key_for(start)
-        token = None
-        for _ in range(10):
-            if token:
-                params["continuation-token"] = token
-            resp = requests.get(MRMS_BUCKET + "/", params=params, timeout=30)
-            resp.raise_for_status()
-            keys += [k for k in re.findall(r"<Key>([^<]+)</Key>", resp.text) if k.endswith(".grib2.gz")]
-            m = re.search(r"<NextContinuationToken>([^<]+)</NextContinuationToken>", resp.text)
-            if not m:
-                break
-            token = m.group(1)
-    return sorted(set(keys))
-
-
-class NoValidTime(Exception):
-    """The GRIB carries no valid time, so the frame is skipped."""
-
-
-# ---------------------------------------------------------------------------
-# Download, decode, quantize
-# ---------------------------------------------------------------------------
-
-def download_grib2(key: str) -> bytes:
-    resp = requests.get(f"{MRMS_BUCKET}/{key}", timeout=60)
-    resp.raise_for_status()
-    return gzip.decompress(resp.content)
-
-
-def decode_grib2(raw: bytes) -> dict:
-    """Decode GRIB2 bytes into a north-up dBZ grid plus metadata.
-
-    Raises NoValidTime if the GRIB has no valid time (the frame is skipped;
-    the wall clock is never used in its place).
-    """
-    import cfgrib  # imported here so radar_core stays testable without eccodes
-
-    tmp_path = FRAMES_DIR / "_tmp.grib2"
-    tmp_path.write_bytes(raw)
-    try:
-        ds = cfgrib.open_dataset(str(tmp_path), indexpath="")
-        try:
-            var = None
-            for name in ds.data_vars:
-                if "refl" in name.lower():
-                    var = ds[name]
-                    break
-            if var is None:
-                var = ds[list(ds.data_vars)[0]]
-
-            coords = {"valid_time": ds.coords["valid_time"].values} if "valid_time" in ds.coords else {}
-            valid_time = valid_time_from_coords(coords)
-            if valid_time is None:
-                raise NoValidTime("GRIB has no valid time; skipping frame")
-
-            data = var.values.astype(np.float32)
-            # MRMS uses -999 for no coverage and -99 for no echo.
-            data = np.where(data <= -99.0, np.nan, data)
-
-            data, bounds = normalise_grid(
-                data, ds.coords["latitude"].values, ds.coords["longitude"].values
-            )
-        finally:
-            ds.close()
-    finally:
-        try:
-            tmp_path.unlink()
-        except FileNotFoundError:
-            pass
-
-    height, width = data.shape
-    return {
-        "dbz": data,
-        "validTimeUtc": valid_time.isoformat().replace("+00:00", "Z"),
-        "width": int(width),
-        "height": int(height),
-        "bounds": bounds,
-        "projection": "latlon",
-    }
+    return list_mrms_keys(now - timedelta(minutes=window_min), now)
 
 
 # ---------------------------------------------------------------------------
@@ -193,15 +106,14 @@ def decode_grib2(raw: bytes) -> dict:
 # ---------------------------------------------------------------------------
 
 def _parse_utc(iso: str) -> datetime:
-    dt = datetime.fromisoformat(iso.replace("Z", "+00:00"))
-    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+    return parse_utc(iso)
 
 
 def process_frame(key: str):
     """Download, decode, quantize and store one MRMS frame. Returns its entry or None."""
     print(f"[ingester] Processing {key}", flush=True)
     try:
-        decoded = decode_grib2(download_grib2(key))
+        decoded = decode_grib2(download_grib2(key), FRAMES_DIR)
     except NoValidTime as e:
         print(f"[ingester] Skipping {key}: {e}", flush=True)
         return None
@@ -209,31 +121,8 @@ def process_frame(key: str):
         print(f"[ingester] Error processing {key}: {e}", flush=True)
         return None
 
-    frame_id = key.split("/")[-1].replace(".grib2.gz", "")
-    (FRAMES_DIR / f"{frame_id}.png").write_bytes(render_png(quantize_dbz(decoded["dbz"])))
-
-    meta = {
-        "product": MRMS_PRODUCT,
-        "validTimeUtc": decoded["validTimeUtc"],
-        "sourceKey": key,
-        "bounds": decoded["bounds"],
-        "projection": decoded["projection"],
-        "width": decoded["width"],
-        "height": decoded["height"],
-        "encoding": "png",
-    }
-    (FRAMES_DIR / f"{frame_id}.meta.json").write_text(json.dumps(meta, indent=2))
-
-    entry = {
-        "id": frame_id,
-        "validTimeUtc": decoded["validTimeUtc"],
-        "sourceKey": key,
-        "textureUrl": f"/radar/frames/{frame_id}.png",
-        "metaUrl": f"/radar/frames/{frame_id}.meta.json",
-        "width": decoded["width"],
-        "height": decoded["height"],
-        "bounds": decoded["bounds"],
-    }
+    entry = write_frame(FRAMES_DIR, key, decoded, "/radar/frames")
+    frame_id = entry["id"]
 
     with frames_lock:
         frames_index[:] = [e for e in frames_index if e["id"] != frame_id] + [entry]
@@ -317,14 +206,97 @@ def frame_file(filename):
     return make_response(send_file(str(path)))
 
 
+# ---------------------------------------------------------------------------
+# Replay mode: archived frames for the replay clock
+# ---------------------------------------------------------------------------
+# The radar overlay, in replay mode, asks for the frames at the alert sync's
+# replay time. Only the archived frames in REPLAY_DIR are ever served here;
+# the live frames are never read, and nothing is served when no archived
+# frame covers that time (404, the overlay shows its unavailable state).
+
+_replay_cache = {"sig": None, "entries": []}
+_replay_lock = threading.Lock()
+
+
+def replay_entries() -> list:
+    """Every archived frame in REPLAY_DIR (from its meta.json), oldest first.
+
+    Re-read when the directory changes, so frames fetched while the ingester
+    runs show up without a restart.
+    """
+    if not REPLAY_DIR.is_dir():
+        return []
+    metas = sorted(REPLAY_DIR.glob("*.meta.json"))
+    sig = (len(metas), metas[-1].stat().st_mtime if metas else 0, metas[0].name if metas else "")
+    with _replay_lock:
+        if _replay_cache["sig"] == sig:
+            return _replay_cache["entries"]
+        entries = []
+        for m in metas:
+            frame_id = m.name.removesuffix(".meta.json")
+            if not (REPLAY_DIR / f"{frame_id}.png").is_file():
+                continue
+            try:
+                meta = json.loads(m.read_text())
+                if parse_utc(meta.get("validTimeUtc")) is None:
+                    continue
+                entries.append(frame_entry(frame_id, meta, "/radar/replay/frames"))
+            except Exception:
+                continue
+        entries.sort(key=lambda e: parse_utc(e["validTimeUtc"]))
+        _replay_cache.update(sig=sig, entries=entries)
+        return entries
+
+
+@app.get("/radar/replay.json")
+def replay_frames():
+    at = parse_utc(request.args.get("at", ""))
+    if at is None:
+        return make_response(jsonify({"error": "replay time 'at' (ISO-8601) required"}), 400)
+    entries = replay_entries()
+    frames = select_replay_frames(entries, at, MAX_FRAMES, MAX_AGE_MIN)
+    if not frames:
+        return make_response(jsonify({
+            "mode": "replay",
+            "at": at.isoformat().replace("+00:00", "Z"),
+            "error": "no archived radar frame for this replay time",
+            "archivedFrames": len(entries),
+            "frames": [],
+            "newest": None,
+            "newestAgeSeconds": None,
+        }), 404)
+    out = [_with_age(e, at) for e in frames]
+    return jsonify({
+        "mode": "replay",
+        "at": at.isoformat().replace("+00:00", "Z"),
+        "frames": out,  # oldest first, at or before `at`, at most RADAR_MAX_FRAMES
+        "newest": out[-1],
+        "newestAgeSeconds": out[-1]["ageSeconds"],  # against the replay clock, not the wall clock
+    })
+
+
+@app.get("/radar/replay/frames/<path:filename>")
+def replay_frame_file(filename):
+    if "/" in filename or ".." in filename or "\\" in filename:
+        abort(404)
+    path = REPLAY_DIR / filename
+    if not path.is_file():
+        abort(404)
+    return make_response(send_file(str(path)))
+
+
 @app.get("/healthz")
 def health():
     with frames_lock:
         n = len(frames_index)
-    return jsonify({"ok": True, "frames": n})
+    return jsonify({"ok": True, "frames": n, "live": LIVE_ON, "replayFrames": len(replay_entries())})
 
 
 if __name__ == "__main__":
-    t = threading.Thread(target=ingest_loop, daemon=True)
-    t.start()
+    if LIVE_ON:
+        t = threading.Thread(target=ingest_loop, daemon=True)
+        t.start()
+    else:
+        print("[ingester] RADAR_LIVE=off: live MRMS polling is off (replay frames only)", flush=True)
+    print(f"[ingester] replay frames: {len(replay_entries())} in {REPLAY_DIR}", flush=True)
     app.run(host=HOST, port=PORT, threaded=True)

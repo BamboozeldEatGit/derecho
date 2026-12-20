@@ -72,6 +72,8 @@ export interface RadarSnapshotMeta {
   warningsMode?: "live" | "replay" | null; // where the polygons came from (the alert sync's mode)
   warningsStale?: boolean; // the alert sync's data is stale (polygons drawn dimmed)
   frameCount: number;
+  radarMode?: "live" | "replay"; // replay: archived frames on the alert sync's replay clock
+  replayClockUtc?: string | null; // the replay time the frames were picked for (replay only)
   capturedAt: string; // ISO-8601
 }
 

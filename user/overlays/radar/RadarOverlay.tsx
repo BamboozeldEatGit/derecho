@@ -18,6 +18,7 @@ import { RADAR_PALETTE } from "@/lib/radar/palette";
 import { formatUpdatedLabel, frameAgeSeconds, radarStaleness } from "@/lib/radar/label.mjs";
 import { loopFrames, loopStep } from "@/lib/radar/loop.mjs";
 import { radarWarnings, drawOrder, STALE_ALPHA } from "@/lib/radar/warnings.mjs";
+import { radarMode, replayClockMs, radarFramesUrl, acceptReplayFrames, REPLAY_POLL_MS } from "@/lib/radar/replay.mjs";
 import { useNow, useOverlayData } from "@/lib/overlays/useOverlayData";
 
 // ---------------------------------------------------------------------------
@@ -27,7 +28,9 @@ import { useNow, useOverlayData } from "@/lib/overlays/useOverlayData";
 // Ingester HTTP endpoint (published on 127.0.0.1 only by `npm run radar:ingest`).
 const RADAR_INGESTER_PORT = process.env.NEXT_PUBLIC_RADAR_PORT || "8077";
 const RADAR_BASE_URL = `http://localhost:${RADAR_INGESTER_PORT}`;
-const RADAR_LATEST_URL = `${RADAR_BASE_URL}/radar/latest.json`;
+// Replay mode (`npm run dev:replay`): archived frames on the alert sync's
+// replay clock, never live ones (lib/radar/replay.mjs, docs/RADAR.md).
+const RADAR_MODE = radarMode(process.env.NEXT_PUBLIC_RADAR_MODE);
 
 // Server-side snapshot route (it holds AGENT_API_KEY; the browser never does).
 const SNAPSHOT_ROUTE = "/api/radar/snapshot";
@@ -112,6 +115,13 @@ export default function RadarOverlay({
   const [frameIndex, setFrameIndex] = useState(0);
   const [loadedCount, setLoadedCount] = useState(0);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  // The clock frames are aged against: the wall clock live, the sync's replay
+  // clock in replay (null until the replay's data arrives).
+  const ageClockMs = RADAR_MODE === "replay" ? replayClockMs(alertData, receivedAt, nowMs) : nowMs;
+  const clockSrc = useRef({ alertData, receivedAt });
+  useEffect(() => {
+    clockSrc.current = { alertData, receivedAt };
+  });
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const texturesRef = useRef<Map<string, HTMLImageElement>>(new Map());
@@ -122,7 +132,7 @@ export default function RadarOverlay({
   const newest = frames.length > 0 ? frames[frames.length - 1] : null;
 
   // Age from the GRIB valid time, recomputed every few seconds.
-  const ageSeconds = frameAgeSeconds(newest?.validTimeUtc ?? null, nowMs);
+  const ageSeconds = ageClockMs == null ? null : frameAgeSeconds(newest?.validTimeUtc ?? null, ageClockMs);
   const staleness = radarStaleness(ageSeconds);
   const hidden = staleness === "hidden";
   const delayed = staleness === "delayed";
@@ -133,13 +143,39 @@ export default function RadarOverlay({
   const currentFrame = frames.length > 0 && shownIndex >= 0 ? frames[shownIndex] : null;
 
   // -------------------------------------------------------------------------
-  // Data: ingester latest.json, NWS alerts, basemap, clock
+  // Data: ingester frames (live latest.json, or the archived frames at the
+  // replay clock), NWS alerts, basemap, clock
   // -------------------------------------------------------------------------
   useEffect(() => {
     let cancelled = false;
+    const replay = RADAR_MODE === "replay";
     const fetchLatest = async () => {
+      const clock = replay ? replayClockMs(clockSrc.current.alertData, clockSrc.current.receivedAt, Date.now()) : null;
+      const framesUrl = radarFramesUrl(RADAR_BASE_URL, RADAR_MODE, clock);
+      if (!framesUrl) {
+        // Replay with no replay clock yet: ask for nothing, show nothing.
+        if (!cancelled) {
+          setLatest(null);
+          setError("waiting for the replay clock");
+        }
+        return;
+      }
       try {
-        const res = await fetch(RADAR_LATEST_URL, { cache: "no-store" });
+        const res = await fetch(framesUrl, { cache: "no-store" });
+        if (replay) {
+          const body = await res.json().catch(() => null);
+          const checked = res.ok ? acceptReplayFrames(body, clock) : { ok: false as const, error: body?.error || `ingester ${res.status}` };
+          if (cancelled) return;
+          if (checked.ok) {
+            setLatest(checked.latest as RadarLatest);
+            setError(null);
+          } else {
+            // No archived frame for this replay time: the unavailable state, never live radar.
+            setLatest(null);
+            setError(checked.error);
+          }
+          return;
+        }
         if (!res.ok) throw new Error(`ingester ${res.status}`);
         const data: RadarLatest = await res.json();
         if (!cancelled) {
@@ -147,11 +183,14 @@ export default function RadarOverlay({
           setError(null);
         }
       } catch (e) {
-        if (!cancelled) setError(e instanceof Error ? e.message : "ingester unavailable");
+        if (!cancelled) {
+          if (replay) setLatest(null);
+          setError(e instanceof Error ? e.message : "ingester unavailable");
+        }
       }
     };
     fetchLatest();
-    const id = setInterval(fetchLatest, LATEST_POLL_MS);
+    const id = setInterval(fetchLatest, replay ? REPLAY_POLL_MS : LATEST_POLL_MS);
     return () => {
       cancelled = true;
       clearInterval(id);
@@ -232,9 +271,9 @@ export default function RadarOverlay({
   // -------------------------------------------------------------------------
   const warningsMode = warningLayer.mode;
   const warningsState = warningLayer.state;
-  const snapRef = useRef({ viewId, bounds, product, warnings, warningsMode, warningsState, newest, ageSeconds, hidden, delayed, count: frames.length });
+  const snapRef = useRef({ viewId, bounds, product, warnings, warningsMode, warningsState, newest, ageSeconds, hidden, delayed, count: frames.length, ageClockMs });
   useEffect(() => {
-    snapRef.current = { viewId, bounds, product, warnings, warningsMode, warningsState, newest, ageSeconds, hidden, delayed, count: frames.length };
+    snapRef.current = { viewId, bounds, product, warnings, warningsMode, warningsState, newest, ageSeconds, hidden, delayed, count: frames.length, ageClockMs };
   });
 
   useEffect(() => {
@@ -260,6 +299,8 @@ export default function RadarOverlay({
         warningsMode: s.warningsMode,
         warningsStale: s.warningsState === "stale",
         frameCount: s.count,
+        radarMode: RADAR_MODE,
+        replayClockUtc: RADAR_MODE === "replay" && s.ageClockMs != null ? new Date(s.ageClockMs).toISOString() : null,
         capturedAt: new Date().toISOString(),
       };
       try {

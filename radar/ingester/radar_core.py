@@ -138,3 +138,42 @@ def normalise_grid(data: np.ndarray, lats: np.ndarray, lons: np.ndarray):
         round(float(lats[0] + dlat / 2), 4),
     ]
     return data, bounds
+
+
+# ---------------------------------------------------------------------------
+# Replay: which archived frames match the replay clock
+# ---------------------------------------------------------------------------
+
+def parse_utc(iso: str):
+    """ISO-8601 (Z or offset) to an aware UTC datetime, or None."""
+    if not iso or not isinstance(iso, str):
+        return None
+    try:
+        dt = datetime.fromisoformat(iso.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return (dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)).astimezone(timezone.utc)
+
+
+def select_replay_frames(entries: list, at: datetime, max_frames: int = 12, max_age_min: int = 30) -> list:
+    """The archived frames to show at replay time `at`, oldest first.
+
+    Exactly what live would have had at that moment: frames whose GRIB valid
+    time is at or before `at` and no more than `max_age_min` older, the newest
+    `max_frames` of them. Nothing after `at` (the future) is ever returned.
+    An empty list means no archived frame for that time (the overlay shows its
+    unavailable state; it never falls back to live).
+    """
+    if at is None:
+        return []
+    lo = at.timestamp() - max_age_min * 60
+    keep = []
+    for e in entries:
+        t = parse_utc(e.get("validTimeUtc")) if isinstance(e, dict) else None
+        if t is None:
+            continue
+        ts = t.timestamp()
+        if lo < ts <= at.timestamp():
+            keep.append((ts, e))
+    keep.sort(key=lambda p: p[0])
+    return [e for _, e in keep][-max_frames:] if max_frames > 0 else []

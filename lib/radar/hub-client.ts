@@ -18,6 +18,8 @@ export interface RadarSnapshotMeta {
   warningsMode?: "live" | "replay" | null;
   warningsStale?: boolean;
   frameCount: number;
+  radarMode?: "live" | "replay"; // replay: archived radar on the replay clock, never live
+  replayClockUtc?: string | null; // replay time the frames were picked for (replay only)
   capturedAt: string;
 }
 

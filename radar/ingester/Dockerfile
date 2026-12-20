@@ -6,7 +6,9 @@
 # Build from the repo root so the shared palette (lib/radar/palette.json) is
 # copied in (npm run radar:ingest does this):
 #   docker build -f radar/ingester/Dockerfile -t derecho-radar-ingester .
-#   docker run -p 127.0.0.1:8077:8077 derecho-radar-ingester
+#   docker run -p 127.0.0.1:8077:8077 -v derecho-radar-replay:/app/replay derecho-radar-ingester
+# Replay frames (archived MRMS for the bundled alert replay), once:
+#   docker run --rm -v derecho-radar-replay:/app/replay derecho-radar-ingester python fetch_replay.py
 
 FROM python:3.12-slim-bookworm
 
@@ -23,13 +25,17 @@ RUN pip install --no-cache-dir -r requirements.txt \
     && python -c "import eccodes; print('ecCodes', eccodes.codes_get_api_version())"
 
 COPY lib/radar/palette.json ./palette.json
-COPY radar/ingester/radar_core.py radar/ingester/ingest.py ./
+COPY radar/ingester/radar_core.py radar/ingester/mrms.py radar/ingester/ingest.py radar/ingester/fetch_replay.py ./
+RUN mkdir -p /app/replay
 
 ENV RADAR_PORT=8077
 ENV RADAR_FRAMES_DIR=/app/frames
 ENV RADAR_MAX_FRAMES=12
 ENV RADAR_MAX_AGE_MIN=30
 ENV RADAR_PALETTE_PATH=/app/palette.json
+# Archived frames for replay mode (npm run radar:fetch-replay fills the
+# derecho-radar-replay Docker volume mounted here; never baked into the image).
+ENV RADAR_REPLAY_DIR=/app/replay
 
 EXPOSE 8077
 

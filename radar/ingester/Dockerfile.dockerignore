@@ -4,3 +4,5 @@
 !radar/ingester/requirements.txt
 !radar/ingester/radar_core.py
 !radar/ingester/ingest.py
+!radar/ingester/mrms.py
+!radar/ingester/fetch_replay.py

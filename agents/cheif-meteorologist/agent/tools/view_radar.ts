@@ -28,7 +28,7 @@ export default defineTool({
       );
     }
     const { meta } = result;
-    const summary = `Radar snapshot — view: ${meta.view}, product: ${meta.product}, newest valid: ${meta.newestValidTimeUtc ?? "—"}, age: ${meta.ageSeconds != null ? Math.round(meta.ageSeconds / 60) : "—"} min, stale: ${meta.stale}, hidden: ${meta.hidden}, warnings: ${meta.warningsShown}, frames: ${meta.frameCount}.`;
+    const summary = `Radar snapshot — view: ${meta.view}, product: ${meta.product}, newest valid: ${meta.newestValidTimeUtc ?? "—"}, age: ${meta.ageSeconds != null ? Math.round(meta.ageSeconds / 60) : "—"} min, stale: ${meta.stale}, hidden: ${meta.hidden}, warnings: ${meta.warningsShown}, frames: ${meta.frameCount}.${meta.radarMode === "replay" ? ` REPLAY rehearsal: archived radar for replay time ${meta.replayClockUtc ?? "—"}, not live.` : ""}`;
 
     // Return the PNG bytes inline; the model can't fetch a localhost URL itself.
     let png: Uint8Array;
