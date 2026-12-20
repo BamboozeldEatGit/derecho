@@ -1,0 +1,169 @@
+# Alert sync
+
+The alert sync drives the data overlays (alert counter, ticker, new-alert box,
+bug time) from code, straight from the NWS feed. No presenter is involved:
+presenters drive editorial overlays only; the sync feeds data.
+
+```
+api.weather.gov/alerts/active  (or a recorded replay set)
+      │ poll ~45 s, If-None-Match / If-Modified-Since, honours Cache-Control
+      ▼
+scripts/alert-sync.mjs  (lib/alerts/*)
+      │ diff by alert id → new / updated / cancelled / expired
+      │ build overlay data (counter, ticker, box queue, bug time, status)
+      ▼ socket.io /data namespace
+Hub (socket-server.mjs)
+      ├─ data:update  → browsers (overlays: lib/alerts/useAlertData.ts)
+      ├─ alert.new    → browsers, /agent (agent.event), AGENT_CALLBACK_URL
+      └─ alerts.get   → Agent Mode command (read-only)
+```
+
+The sync never touches what is on air. Which overlays are visible stays with
+the scene (tab) or the operator; the sync only supplies their data, so a scene
+change never resets it.
+
+## Running it
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | Next.js + hub + live alert sync (third `concurrently` process, `alerts`) |
+| `npm run dev:replay` | Next.js + hub + the bundled replay at 10x, looping (no live polling) |
+| `npm run alerts:sync` | the live sync on its own |
+| `npm run alerts:replay` | the bundled replay at 10x on its own (stop the live sync first) |
+| `npm run alerts:record -- --out recordings/<name> [--minutes 180]` | record live snapshots into a replay folder |
+| `npm run alerts:build-replay -- --start ISO --end ISO --out DIR` | build a replay set from archived NWS alerts |
+| `npm run test:alerts` | fixtures test (no network) |
+
+Only run one sync against a hub at a time: the hub keeps whatever was
+published last.
+
+## Environment
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `NWS_USER_AGENT` | (required for live) | api.weather.gov User-Agent with contact details, shared with the weather tools. Without it the sync keeps running and publishes `status.state: "error"`. |
+| `ALERT_AREA` | `CONUS` | `CONUS` (48 states + DC), `ALL`, or a comma list of state codes (`OK,TX`). Asked of the API (`?area=`) and re-checked per alert by its UGC codes, so marine zones drop out. |
+| `ALERT_POLL_SECONDS` | `45` | poll interval (30 s minimum; a longer `Cache-Control: max-age` wins) |
+| `ALERT_TIMEZONE` | `America/Chicago` | zone for the bug time and for "until" labels when NWS gives no zone |
+| `ALERT_SYNC_HUB_URL` | `http://localhost:$SOCKET_PORT` | hub address |
+| `ALERT_SYNC_KEY` | (unset) | shared token for the hub's `/data` namespace. Unset: the hub only accepts `/data` from this machine. |
+| `ALERT_SYNC` | (on) | `off` stops `npm run dev` from starting the live sync |
+| `ALERT_REPLAY_SPEED` | `1` | replay speed when `--speed` is not given |
+
+## Polling and failure
+
+- Conditional GETs through the shared weather client (`lib/weather/http.mjs`
+  `getConditional`): same User-Agent, 10 s timeout, one retry on 5xx, timeouts
+  and network errors, none on 4xx. A 304 means "no change": only the clock
+  runs (alerts whose time passed expire).
+- Next poll: `max(ALERT_POLL_SECONDS, 30 s, Cache-Control max-age)`.
+- After a failed poll: backoff 45 s, 90 s, then every 120 s.
+- A failure never produces values. The last real data stays published with
+  `status.stale: true` and `status.state: "stale"` (overlays show a stale
+  indicator). Before the first good poll, counts are `null` (unknown), not 0.
+  An empty feed is a good poll: counts are 0 and the ticker is empty.
+- `status.stale` is also set when the last good poll is over 3 minutes old.
+
+## Diffing
+
+By alert id (`lib/alerts/diff.mjs`). Only `status: "Actual"` messages count.
+
+- **new**: an `Alert` message with no known references.
+- **updated**: an `Update` message (or one that references an alert we hold);
+  it replaces the alerts it references.
+- **cancelled**: a `Cancel` message, or one whose VTEC actions are all
+  `CAN`/`EXP` (NWS sends expirations as `Alert`/`Update` with `EXP`).
+- **expired**: its "until" time passed (`ends`, then VTEC end, then
+  `expires`), or it left the feed without a cancel.
+- The first good snapshot is the baseline: nothing in it is announced, so a
+  restart never re-announces alerts already in effect.
+
+## The data (`data:update`, `alerts.get`)
+
+Typed in `lib/alerts/types.ts` (`AlertOverlayData`). Built in
+`lib/alerts/overlay-data.mjs`.
+
+- `counter`: counts by NWS event name, one per real event (the zone segments
+  of one warning, or one watch number across offices, count once). `items` is
+  the 3 most severe types through advisories; `label` is the NWS name, plural
+  when the count is not 1 ("Tornado Warnings"). `visible: false` when nothing
+  is active. `totals` by tier.
+- `ticker.items`: one per event through watches, most severe first, with
+  `event`, `areas`, `place`, `untilLabel` ("Until 7:00 PM CST", in the zone
+  NWS used in the headline) and a ready `text`.
+- `box.queue`: new Tornado / Severe Thunderstorm / Flash Flood Warnings (and
+  Tornado / Flash Flood Emergencies, including an update that upgrades to one)
+  from the last 10 minutes that are still in effect, most severe first, with
+  the NWS chips (Observed, Radar indicated, 70 mph wind, 1.75 in hail, PDS,
+  damage threat).
+- `bug`: the sync's clock (`time`, `label`, `zone`, `rate`). In replay it is
+  the replayed time, running at the replay speed.
+- `status`: `state` (`starting` | `ok` | `stale` | `error`), `stale`,
+  `mode` (`live` | `replay`), `lastSuccessAt`, `feedUpdated`, `error`,
+  `lastChanges`, `activeCount`.
+
+Alert names are the NWS `event` strings exactly as given.
+
+## `alert.new`
+
+One event per real new event (segments merged), after the baseline:
+
+- `/agent` namespace: `agent.event` with `type: "alert.new"`
+- default namespace: `alert.new`
+- webhook: `AGENT_CALLBACK_URL` gets `{ type: "alert.new", ... }`
+
+Fields: `kind` (`new` | `upgrade`), `id`, `event`, `emergencyLabel`, `tier`,
+`box` (raises the new-alert box), `areas`, `place`, `until`, `untilLabel`,
+`chips`, `severity`, `urgency`, `certainty`, `senderName`, `headline`, `sent`,
+`url`, `mode` (`replay` events must never be read as live), `at`.
+
+This is for a future show runner to wake presenters. There is no presenter
+logic here.
+
+## tab.go rule
+
+Hussain's rule (2026-12-19): when `tab.go` switches scenes, any overlay the
+target tab does not mention stays on air exactly as it is (props included).
+Only overlays the tab explicitly sets on or off change:
+
+- **on**: enabled in the tab (as before);
+- **off**: staged with `tab.stage { enabled: false }` (the hub remembers it per
+  tab; `state.get` shows it as `explicitOff`; `tab.clear` forgets it).
+
+So data overlays survive scene changes unless a scene turns them off. A tab
+that only turns something off is a valid `tab.go`; a tab that mentions
+nothing is still a 400. `tab.go` now also returns `kept` and `off`.
+
+This applies to Agent Mode `tab.go` only. The operator UI's own TRANSITION
+button and input auto-apply are unchanged and still replace the live set.
+
+## Replay
+
+A replay set is a folder:
+
+- `manifest.json`: `format: "derecho-alert-replay/1"`, `title`, `source`,
+  `notes`, `area`, `end`, and `snapshots: [{ t, ids }]`;
+- `alerts.json.gz`: every feature once, by id.
+
+Each snapshot is the `/alerts/active` body at time `t` (the features with
+those ids). The replay clock starts at the first snapshot and runs at
+`--speed`; every poll returns the latest snapshot at or before the clock (a
+304 when it has not changed). Polls are scaled by the speed too. With
+`--loop` it restarts and re-baselines at the end; without it the last data
+stays published. Everything published in replay carries `mode: "replay"`.
+
+Bundled set: `test/fixtures/alerts/replay-2026-12-14-southeast` (about 60 KB),
+14 Dec 2026 21Z to 15 Dec 03Z: tornado warnings in Alabama, Tennessee and the
+Tampa Bay area, a Florida tornado watch, severe thunderstorm and flash flood
+warnings. Every feature is a real NWS message from api.weather.gov's alert
+archive, verbatim. The snapshots are reconstructed (a message is in the
+snapshot at T when it was sent at or before T, has not expired, and no message
+sent by T references it), every 2 minutes, so they approximate what
+`/alerts/active` returned. Only convective events were fetched (tornado,
+severe thunderstorm and flash flood warnings and watches), so winter, marine
+and advisory products are absent from that set. api.weather.gov only keeps recent
+alerts (on 2026-12-19 the oldest it returned were from 2026-12-12), so build or
+record a severe day within a few days of it.
+
+`npm run alerts:record` writes live polls in the same format, byte-for-byte.
+`recordings/` is gitignored.

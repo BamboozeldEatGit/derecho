@@ -49,6 +49,19 @@ let agentMode = false; // Settings toggle: agents can only command when true
 let agentCallbackUrl = AGENT_CALLBACK_URL || null;
 let agentFrozen = false; // kill switch
 
+// tab.go rule (Hussain, 2026-12-19): a scene changes only the overlays it
+// mentions. "On" = enabled in the tab. "Off" = an explicit tab.stage with
+// enabled:false, remembered here per tab (the browser's tab state lists every
+// overlay as enabled:false, so it cannot tell "off" from "not mentioned").
+// tab.clear forgets a tab's explicit offs. Everything else live stays as it is.
+const tabExplicitOff = new Map(); // tabId -> Set(overlayId)
+
+// Data overlays (alert counter, ticker, new-alert box, bug time) are fed by the
+// alert sync (scripts/alert-sync.mjs) over the /data namespace. The hub keeps
+// the latest data and sends it to browsers as data:update. See docs/ALERT-SYNC.md.
+const ALERT_SYNC_KEY = process.env.ALERT_SYNC_KEY || null;
+let alertData = null;
+
 // Radar snapshot store (latest snapshot per view, in memory only).
 const RADAR_SNAPSHOT_MAX_AGE_MS = 2 * 60 * 1000; // 2 minutes
 const radarSnapshots = new Map(); // view -> { meta, image, capturedAt }
@@ -491,6 +504,11 @@ async function handleAgentCommand(command, args, role) {
       return { ok: true, view, meta };
     }
 
+    case "alerts.get": {
+      // Read-only: the latest data the alert sync published (null before the first publish).
+      return { ok: true, data: alertData };
+    }
+
     case "state.get": {
       const state = relayState || defaultState || {};
       const tabs = {};
@@ -500,6 +518,7 @@ async function handleAgentCommand(command, args, role) {
           color: tab.color,
           nextSourceKey: tab.nextSourceKey,
           overlays: tab.overlays.filter((o) => o.enabled).map((o) => o.id),
+          explicitOff: [...(tabExplicitOff.get(tabId) ?? [])],
           overlayProps: tab.overlayProps,
         };
       }
@@ -581,6 +600,11 @@ async function handleAgentCommand(command, args, role) {
       relayState = next;
       io.emit("state:update", relayState);
 
+      const offs = tabExplicitOff.get(tab) ?? new Set();
+      if (enabledState) offs.delete(overlayId);
+      else offs.add(overlayId);
+      tabExplicitOff.set(tab, offs);
+
       if (enabledState) {
         agentNs.emit("agent.event", {
           type: "overlay.entered",
@@ -616,6 +640,7 @@ async function handleAgentCommand(command, args, role) {
         next.preview = state.preview.map((o) => ({ ...o, enabled: false }));
         next.previewOverlayProps = {};
       }
+      tabExplicitOff.delete(tab);
 
       relayState = next;
       io.emit("state:update", relayState);
@@ -632,16 +657,29 @@ async function handleAgentCommand(command, args, role) {
       if (!tabState) return fail(400, `Unknown tab: ${tab}`);
 
       const enabledOverlays = tabState.overlays.filter((o) => o.enabled);
+      const explicitOffIds = new Set(
+        [...(tabExplicitOff.get(tab) ?? [])].filter((id) => !enabledOverlays.some((o) => o.id === id))
+      );
 
-      if (enabledOverlays.length === 0) {
+      if (enabledOverlays.length === 0 && explicitOffIds.size === 0) {
         return fail(400, `No overlays enabled in tab: ${tab}`);
       }
 
       // Capture currently live ids BEFORE replacing relayState (fix #11)
-      const currentLiveIds = new Set(
-        (state.live || []).filter((o) => o.enabled !== false).map((o) => o.id)
-      );
-      const newLiveIds = new Set(enabledOverlays.map((o) => o.id));
+      const currentLive = (state.live || []).filter((o) => o.enabled !== false);
+      const currentLiveIds = new Set(currentLive.map((o) => o.id));
+      // Overlays the tab does not mention stay on air exactly as they are.
+      const onIds = new Set(enabledOverlays.map((o) => o.id));
+      const keptLive = currentLive.filter((o) => !onIds.has(o.id) && !explicitOffIds.has(o.id));
+      const newLiveIds = new Set([...keptLive.map((o) => o.id), ...onIds]);
+      const nextLiveProps = JSON.parse(JSON.stringify(tabState.overlayProps));
+      for (const o of keptLive) {
+        if (state.liveOverlayProps?.[o.id] !== undefined) {
+          nextLiveProps[o.id] = JSON.parse(JSON.stringify(state.liveOverlayProps[o.id]));
+        } else {
+          delete nextLiveProps[o.id];
+        }
+      }
 
       // Use cached schema for animation times (fix #9)
       const schema = getOverlaySchema();
@@ -656,8 +694,8 @@ async function handleAgentCommand(command, args, role) {
       // Transition the tab to live
       relayState = {
         ...state,
-        live: enabledOverlays.map((o) => ({ ...o })),
-        liveOverlayProps: JSON.parse(JSON.stringify(tabState.overlayProps)),
+        live: [...keptLive, ...enabledOverlays].map((o) => ({ ...o })),
+        liveOverlayProps: nextLiveProps,
         transitionSource: "manual",
         disableAnimation: !animate,
       };
@@ -704,7 +742,13 @@ async function handleAgentCommand(command, args, role) {
         setTimeout(emitDone, maxTime + 1);
       }
 
-      return { ok: true, tab, overlays: enabledOverlays.map((o) => o.id) };
+      return {
+        ok: true,
+        tab,
+        overlays: enabledOverlays.map((o) => o.id),
+        off: [...explicitOffIds].filter((id) => currentLiveIds.has(id)),
+        kept: keptLive.map((o) => o.id),
+      };
     }
 
     case "live.patch": {
@@ -1537,6 +1581,7 @@ function refreshMissingFromScans() {
 // ---------------------------------------------------------------------------
 io.on("connection", (socket) => {
   socket.emit("state:update", relayState);
+  if (alertData) socket.emit("data:update", alertData);
   socket.emit("vmix:state", vmixState);
   socket.emit("obs:state", obsState);
   socket.emit("browser:needed", missingBrowsers);
@@ -1627,6 +1672,7 @@ io.on("connection", (socket) => {
     // agent commands always have tabs to work with.
     if (!newState || typeof newState !== "object") {
       relayState = cloneDefaultState();
+      tabExplicitOff.clear();
       return;
     }
     relayState = newState;
@@ -1780,6 +1826,40 @@ agentNs.on("connection", (socket) => {
 
   socket.on("agent:get-status", () => {
     socket.emit("agent:status", agentStatusPayload());
+  });
+});
+
+// ---------------------------------------------------------------------------
+// /data namespace: the alert sync (scripts/alert-sync.mjs) publishes the data
+// overlays' data here. Thin wrapper beside the operator UI and Agent Mode: it
+// never touches relayState (visibility stays with the scene / operator).
+// ---------------------------------------------------------------------------
+const dataNs = io.of("/data");
+
+function isLoopback(address) {
+  return address === "127.0.0.1" || address === "::1" || address === "::ffff:127.0.0.1";
+}
+
+dataNs.use((socket, next) => {
+  const token = socket.handshake.auth?.token;
+  if (ALERT_SYNC_KEY) {
+    return token === ALERT_SYNC_KEY ? next() : next(new Error("Invalid data sync token"));
+  }
+  return isLoopback(socket.handshake.address) ? next() : next(new Error("Data sync is local-only (set ALERT_SYNC_KEY)"));
+});
+
+dataNs.on("connection", (socket) => {
+  socket.on("data:publish", (data) => {
+    if (!data || typeof data !== "object" || Array.isArray(data) || !data.status || !data.counter) return;
+    alertData = data;
+    io.emit("data:update", alertData);
+  });
+  socket.on("data:alert.new", (evt) => {
+    if (!evt || typeof evt !== "object" || !evt.id || !evt.event) return;
+    const payload = { ...evt, type: "alert.new" };
+    io.emit("alert.new", payload);
+    agentNs.emit("agent.event", payload);
+    postCallback("alert.new", payload);
   });
 });
 

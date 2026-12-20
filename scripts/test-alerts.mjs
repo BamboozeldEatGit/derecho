@@ -1,0 +1,504 @@
+#!/usr/bin/env node
+// test:alerts — the alert sync: area filter, conditional fetch, diffing,
+// expiry, the overlay data shape, failure -> stale, replay, and the hub side
+// (/data namespace, alert.new, alerts.get, the tab.go neutral rule with
+// browser-shaped tabs). Uses the real Dec 14 2026 replay set under
+// test/fixtures/alerts/ (every alert there is a real NWS message). No network.
+//
+// Usage: npm run test:alerts
+
+import { spawn } from "node:child_process";
+import { createServer } from "node:http";
+import net from "node:net";
+import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
+import { io as ioClient } from "socket.io-client";
+
+import { createWeatherClient, maxAgeOf } from "../lib/weather/http.mjs";
+import { parseArea, inArea, activeAlertsUrlFor, CONUS } from "../lib/alerts/area.mjs";
+import { createAlertTracker, isCancel } from "../lib/alerts/diff.mjs";
+import { createLiveFeed, createReplayFeed, createReplayClock, loadReplaySet, snapshotBody } from "../lib/alerts/feed.mjs";
+import { buildOverlayData, pluralLabel, headlineZone, formatInZone, eventKeyOf, BOX_EVENTS } from "../lib/alerts/overlay-data.mjs";
+import { createAlertSync } from "../lib/alerts/sync.mjs";
+import { mapAlert } from "../lib/weather/alerts.mjs";
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+const REPLAY_DIR = join(ROOT, "test/fixtures/alerts/replay-2026-12-14-southeast");
+const ENV = { NWS_USER_AGENT: "Derecho test (test@example.com)" };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const clone = (x) => JSON.parse(JSON.stringify(x));
+
+let passed = 0;
+let failed = 0;
+const failures = [];
+function check(name, cond, detail) {
+  if (cond) {
+    passed++;
+    console.log(`  \u2713 ${name}`);
+  } else {
+    failed++;
+    failures.push(name);
+    console.log(`  \u2717 ${name}${detail !== undefined ? ` -- ${typeof detail === "string" ? detail : JSON.stringify(detail).slice(0, 600)}` : ""}`);
+  }
+}
+
+const set = loadReplaySet(REPLAY_DIR);
+const allFeatures = Object.values(set.alerts);
+/** A real feature from the replay set by VTEC fragment, e.g. "NEW.KHUN.TO.W.0021". */
+function byVtec(fragment, landOnly = false) {
+  const f = allFeatures.find(
+    (x) =>
+      (x.properties.parameters?.VTEC ?? []).some((v) => v.includes(fragment)) &&
+      (!landOnly || (x.properties.geocode?.UGC ?? []).some((u) => /^[A-Z]{2}[CZ]\d{3}$/.test(u) && !/^(GM|AM|AN|PZ|PK|PH|LM|LE|LH|LO|LS|SL)Z/.test(u))),
+  );
+  if (!f) throw new Error(`no feature with VTEC ${fragment} in the replay set`);
+  return f;
+}
+const sent = (f) => Date.parse(f.properties.sent);
+
+// ---------------------------------------------------------------------------
+console.log("1. Area filter");
+{
+  const conus = parseArea(undefined);
+  check("default area is CONUS (48 states + DC)", conus.name === "CONUS" && conus.states.length === 49 && !conus.states.includes("AK") && !conus.states.includes("HI"), conus);
+  check("ALL has no filter", parseArea("all").states === null);
+  check('"ok, tx" -> OK,TX', JSON.stringify(parseArea("ok, tx").states) === '["OK","TX"]');
+  let threw = false;
+  try {
+    parseArea("nowhere");
+  } catch {
+    threw = true;
+  }
+  check("an area with no state codes throws", threw);
+  const al = byVtec("NEW.KHUN.TO.W.0021");
+  check("Jackson, AL warning is in CONUS", inArea(al, conus));
+  check("Jackson, AL warning is not in OK,TX", !inArea(al, parseArea("OK,TX")));
+  const marine = { properties: { geocode: { UGC: ["GMZ850", "AMZ550"] } } };
+  check("a marine-only alert is not in CONUS", !inArea(marine, conus));
+  check("CONUS live URL asks for the states", activeAlertsUrlFor(conus) === `https://api.weather.gov/alerts/active?area=${CONUS.join(",")}`);
+  check("ALL live URL has no area", activeAlertsUrlFor(parseArea("ALL")) === "https://api.weather.gov/alerts/active");
+}
+
+// ---------------------------------------------------------------------------
+console.log("\n2. Conditional fetch (shared weather client)");
+{
+  const calls = [];
+  let n = 0;
+  const fetchFn = async (url, init) => {
+    calls.push(init.headers);
+    n++;
+    if (n === 1) return new Response('{"features":[]}', { status: 200, headers: { etag: 'W/"abc"', "last-modified": "Sun, 20 Dec 2026 01:30:15 GMT", "cache-control": "public, max-age=5, s-maxage=5" } });
+    return new Response(null, { status: 304, headers: { etag: 'W/"abc"', "cache-control": "public, max-age=5" } });
+  };
+  const c = createWeatherClient({ fetch: fetchFn, env: ENV, retryDelayMs: 0 });
+  const feed = createLiveFeed({ client: c, url: "https://api.weather.gov/alerts/active" });
+  const r1 = await feed.fetch();
+  const r2 = await feed.fetch();
+  check("first poll 200 with features", r1.status === 200 && Array.isArray(r1.features), r1);
+  check("User-Agent from NWS_USER_AGENT", calls[0]["User-Agent"] === ENV.NWS_USER_AGENT, calls[0]);
+  check("second poll sends If-None-Match", calls[1]["If-None-Match"] === 'W/"abc"', calls[1]);
+  check("second poll sends If-Modified-Since", calls[1]["If-Modified-Since"] === "Sun, 20 Dec 2026 01:30:15 GMT", calls[1]);
+  check("304 -> status 304, no features", r2.status === 304 && !r2.features, r2);
+  check("max-age read from Cache-Control", r1.maxAgeSeconds === 5 && maxAgeOf("no-cache") === null && maxAgeOf("public, s-maxage=9, max-age=30") === 30);
+
+  let k = 0;
+  const flaky = async () => (++k === 1 ? new Response("oops", { status: 503 }) : new Response('{"features":[],"updated":"2026-12-20T01:30:00+00:00"}', { status: 200 }));
+  const r3 = await createLiveFeed({ client: createWeatherClient({ fetch: flaky, env: ENV, retryDelayMs: 0 }), url: "u://x" }).fetch().catch((e) => e);
+  check("one retry on 5xx", r3.status === 200 && k === 2, r3);
+  let j = 0;
+  const notFound = async () => {
+    j++;
+    return new Response('{"title":"Not Found"}', { status: 404 });
+  };
+  const r4 = await createLiveFeed({ client: createWeatherClient({ fetch: notFound, env: ENV, retryDelayMs: 0 }), url: "https://api.weather.gov/x" }).fetch().catch((e) => e);
+  check("no retry on 4xx, throws", r4 instanceof Error && j === 1, String(r4));
+  const r5 = await createLiveFeed({ client: createWeatherClient({ fetch: async () => new Response("<html>", { status: 200 }), env: ENV, retryDelayMs: 0 }), url: "https://api.weather.gov/x" }).fetch().catch((e) => e);
+  check("non-JSON body throws (never parsed into fake data)", r5 instanceof Error, String(r5));
+  const r6 = await createLiveFeed({ client: createWeatherClient({ fetch: fetchFn, env: {}, retryDelayMs: 0 }), url: "https://api.weather.gov/x" }).fetch().catch((e) => e);
+  check("missing NWS_USER_AGENT throws a config error", r6 instanceof Error && /NWS_USER_AGENT/.test(r6.message), String(r6));
+}
+
+// ---------------------------------------------------------------------------
+console.log("\n3. Diffing by alert id (real NWS messages, Huntsville TO.W.0021 and friends)");
+{
+  const tNew = byVtec("NEW.KHUN.TO.W.0021");
+  const tCon = allFeatures.find((f) => f.properties.parameters?.VTEC?.[0]?.includes("CON.KHUN.TO.W.0021") && (f.properties.references ?? []).some((r) => r.identifier === tNew.properties.id));
+  const tExp = byVtec("EXP.KHUN.TO.W.0021");
+  const watch = byVtec("NEW.KTBW.TO.A.0728", true);
+  const now0 = sent(tNew) + 1000;
+
+  const tr = createAlertTracker();
+  let ch = tr.apply([watch], now0);
+  check("first snapshot is the baseline (initial, no new)", ch.baseline && ch.initial.length === 1 && ch.new.length === 0, ch);
+
+  ch = tr.apply([watch, tNew], now0);
+  check("Alert message -> new", ch.new.length === 1 && ch.new[0].id === tNew.properties.id && ch.new[0].event === "Tornado Warning", ch.new.map((a) => a.id));
+
+  ch = tr.apply([watch, tNew], now0 + 1000);
+  check("same snapshot again -> no changes", !ch.new.length && !ch.updated.length && !ch.cancelled.length && !ch.expired.length, ch);
+
+  ch = tr.apply([watch, tCon], sent(tCon) + 1000);
+  check("Update (CON) -> updated, replaces the original", ch.updated.length === 1 && ch.updated[0].replaces.includes(tNew.properties.id), ch.updated);
+  check("superseded original is not reported expired", ch.expired.length === 0, ch.expired);
+  check("active set still 2 (watch + updated warning)", tr.active().length === 2, tr.active().map((a) => a.id));
+
+  ch = tr.apply([watch, tCon], sent(tCon) + 2000);
+  check("feed listing both again does not resurrect the original", tr.active().length === 2 && !ch.new.length);
+
+  const tExpMapped = mapAlert(tExp);
+  check("EXP message counts as a cancellation", isCancel(tExpMapped), tExpMapped.vtec);
+  ch = tr.apply([watch, tExp], sent(tExp) + 1000);
+  check("EXP update -> cancelled; warning leaves the active set", ch.cancelled.length >= 1 && tr.active().length === 1, { ch, active: tr.active().map((a) => a.event) });
+
+  // A real Cancel message (messageType "Cancel").
+  const cNew = byVtec("NEW.KTAE.TO.W.0066");
+  const cCan = allFeatures.find((f) => f.properties.messageType === "Cancel" && f.properties.parameters?.VTEC?.[0]?.includes("KTAE.TO.W.0066"));
+  const tr2 = createAlertTracker();
+  tr2.apply([], sent(cNew) - 1000);
+  tr2.apply([cNew], sent(cNew) + 1000);
+  if (cCan) {
+    ch = tr2.apply([cCan], sent(cCan) + 1000);
+    check("Cancel message -> cancelled, nothing active", ch.cancelled.length >= 1 && tr2.active().length === 0, ch);
+  } else {
+    // The archive may have superseded the first message with an update before the cancel.
+    check("Cancel message present in the replay set (KTAE.TO.W.0066)", false, "not found");
+  }
+
+  // Expiry by the clock, and an alert dropped from the feed without a cancel.
+  const tr3 = createAlertTracker();
+  tr3.apply([], now0);
+  tr3.apply([tNew], now0);
+  const until = Date.parse(mapAlert(tNew).until);
+  ch = tr3.tick(until - 1000);
+  check("before until: still active", tr3.active().length === 1 && ch.expired.length === 0);
+  ch = tr3.tick(until + 1000);
+  check("after until: expired (reason ended)", ch.expired.length === 1 && ch.expired[0].reason === "ended" && tr3.active().length === 0, ch.expired);
+  ch = tr3.apply([tNew], until + 2000);
+  check("an expired alert still listed by the feed does not come back", tr3.active().length === 0 && ch.new.length === 0);
+
+  const tr4 = createAlertTracker();
+  tr4.apply([], now0);
+  tr4.apply([tNew], now0);
+  ch = tr4.apply([], now0 + 60_000);
+  check("alert gone from the feed before its end -> expired (reason dropped)", ch.expired.length === 1 && ch.expired[0].reason === "dropped", ch.expired);
+
+  const testMsg = clone(tNew);
+  testMsg.properties.status = "Test"; // a copy marked Test, to check the filter
+  testMsg.properties.id = testMsg.properties.id + ".test";
+  const tr5 = createAlertTracker();
+  tr5.apply([], now0);
+  ch = tr5.apply([testMsg], now0);
+  check("status Test messages are ignored", ch.new.length === 0 && tr5.active().length === 0);
+}
+
+// ---------------------------------------------------------------------------
+console.log("\n4. Overlay data shape");
+{
+  // Snapshot with the most alerts.
+  const big = [...set.snapshots].sort((a, b) => b.ids.length - a.ids.length)[0];
+  const tr = createAlertTracker();
+  tr.apply(snapshotBody(set, big).features, big.ms);
+  const status = { state: "ok", stale: false, lastSuccessAt: big.t };
+  const d = buildOverlayData({ active: tr.active(), nowMs: big.ms, timeZone: "America/Chicago", status, mode: "replay" });
+  const nwsEvents = new Set(snapshotBody(set, big).features.map((f) => f.properties.event));
+  check("top-level keys", ["version", "mode", "generatedAt", "status", "counter", "ticker", "box", "bug"].every((k) => k in d), Object.keys(d));
+  check("counter shows at most 3 types", d.counter.items.length >= 1 && d.counter.items.length <= 3, d.counter.items);
+  check("counter events are NWS event names, unchanged", d.counter.byEvent.every((c) => nwsEvents.has(c.event)), d.counter.byEvent);
+  check("counter items: event, count, label, tier", d.counter.items.every((c) => typeof c.count === "number" && c.count > 0 && c.label && c.tier), d.counter.items);
+  check("counter most severe first (warnings before watches)",
+    d.counter.items.findIndex((c) => c.tier === "watch") === -1 || d.counter.items.findIndex((c) => c.tier === "watch") > d.counter.items.findIndex((c) => /warning|emergency/.test(c.tier)), d.counter.items);
+  check("a watch spread over several offices counts once", (d.counter.byEvent.find((c) => c.event === "Tornado Watch")?.count ?? 0) <= new Set(tr.active().filter((a) => a.event === "Tornado Watch").map(eventKeyOf)).size, d.counter.byEvent);
+  check("totals add up", d.counter.totals.all === d.counter.totals.warnings + d.counter.totals.watches + d.counter.totals.advisories + d.counter.totals.statements, d.counter.totals);
+  check("ticker items carry event, place, untilLabel, text", d.ticker.items.length > 0 && d.ticker.items.every((t) => t.event && t.place && t.text.startsWith(t.emergencyLabel ?? t.event)), d.ticker.items[0]);
+  check("ticker until labels use the NWS zone (EST/CST)", d.ticker.items.every((t) => !t.untilLabel || /^Until \d{1,2}:\d{2} [AP]M (EST|CST|EDT|CDT)$/.test(t.untilLabel) || t.untilLabel === "Until further notice"), d.ticker.items.map((t) => t.untilLabel));
+  check("bug time from the sync clock", d.bug.time === new Date(big.ms).toISOString() && /^\d{1,2}:\d{2} [AP]M$/.test(d.bug.label) && d.bug.zone === "CST", d.bug);
+  check("plural labels keep NWS capitals", pluralLabel("Tornado Warning", 2) === "Tornado Warnings" && pluralLabel("Tornado Watch", 3) === "Tornado Watches" && pluralLabel("Winter Weather Advisory", 2) === "Winter Weather Advisories" && pluralLabel("Tornado Warning", 1) === "Tornado Warning");
+  check("headline zone parsed", headlineZone("Tornado Warning issued December 14 at 6:24PM CST until December 14 at 7:00PM CST by NWS Huntsville AL") === "CST");
+  check("format in NWS zone", formatInZone("2026-12-15T01:00:00Z", "CST") === "7:00 PM CST" && formatInZone("2026-12-15T01:00:00Z", "EST") === "8:00 PM EST");
+
+  // Empty feed: zero, not missing.
+  const empty = buildOverlayData({ active: [], nowMs: big.ms, timeZone: "America/Chicago", status: { state: "ok", stale: false, lastSuccessAt: big.t }, mode: "live" });
+  check("empty feed: counter hidden, zero totals, empty ticker", empty.counter.visible === false && empty.counter.items.length === 0 && empty.counter.totals.all === 0 && empty.ticker.items.length === 0, empty.counter);
+  // Never had data: unknown, not zero.
+  const none = buildOverlayData({ active: [], nowMs: big.ms, timeZone: "America/Chicago", status: { state: "error", stale: true, lastSuccessAt: null }, mode: "live" });
+  check("no data yet: totals null (unknown, not zero), ticker empty", none.counter.totals === null && none.counter.visible === false && none.ticker.items.length === 0, none.counter);
+}
+
+// ---------------------------------------------------------------------------
+console.log("\n5. Failure -> stale, backoff, Cache-Control");
+{
+  const watch = byVtec("NEW.KTBW.TO.A.0728", true);
+  let t = sent(watch) + 1000;
+  let mode = "ok";
+  const feed = {
+    mode: "live",
+    source: "test",
+    async fetch() {
+      if (mode === "fail") throw new Error("HTTP 503 from api.weather.gov");
+      if (mode === "304") return { status: 304, maxAgeSeconds: 90 };
+      return { status: 200, features: [watch], updated: new Date(t).toISOString(), maxAgeSeconds: 5 };
+    },
+  };
+  const published = [];
+  const sync = createAlertSync({ feed, area: parseArea("CONUS"), now: () => t, publish: (d) => published.push(d), pollMs: 45_000 });
+  let { data } = await sync.tick();
+  check("good poll: state ok, not stale", data.status.state === "ok" && !data.status.stale, data.status);
+  check("good poll: 1 Tornado Watch", data.counter.items[0]?.event === "Tornado Watch" && data.counter.items[0]?.count === 1, data.counter.items);
+  check("delay respects poll interval when max-age is short", sync.nextDelay(5) === 45_000);
+  check("delay respects a longer Cache-Control max-age", sync.nextDelay(90) === 90_000);
+
+  mode = "fail";
+  t += 45_000;
+  ({ data } = await sync.tick());
+  check("failed poll: stale indicator on", data.status.stale === true && data.status.state === "stale" && /503/.test(data.status.error), data.status);
+  check("failed poll: last real values kept, nothing invented", data.counter.items[0]?.count === 1 && data.counter.totals.all === 1, data.counter);
+  check("backoff after 1 failure = poll interval", sync.nextDelay(null) === 45_000);
+  t += 45_000;
+  await sync.tick();
+  check("backoff after 2 failures doubles", sync.nextDelay(null) === 90_000);
+  t += 90_000;
+  await sync.tick();
+  check("backoff capped at 120 s", sync.nextDelay(null) === 120_000);
+
+  mode = "304";
+  t += 120_000;
+  ({ data } = await sync.tick());
+  check("304 after failures: fresh again (ok, not stale)", data.status.state === "ok" && !data.status.stale && data.status.error === null, data.status);
+
+  const never = createAlertSync({
+    feed: { mode: "live", source: "x", fetch: async () => { throw new Error("Network error: ENOTFOUND"); } },
+    area: parseArea("CONUS"),
+    now: () => t,
+    publish: () => {},
+  });
+  ({ data } = await never.tick());
+  check("never-succeeded feed: state error, stale, counts unknown", data.status.state === "error" && data.status.stale && data.counter.totals === null && data.status.activeCount === null, data.status);
+}
+
+// ---------------------------------------------------------------------------
+console.log("\n6. Replay (Dec 14 2026 set) and alert.new");
+{
+  check("replay set loads: snapshots and alerts", set.snapshots.length > 10 && allFeatures.length > 20, { s: set.snapshots.length, a: allFeatures.length });
+  check("replay set features are NWS messages (urn:oid ids, api.weather.gov urls)", allFeatures.every((f) => f.properties.id.startsWith("urn:oid:2.49.0.1.840") && String(f.id).startsWith("https://api.weather.gov/alerts/")));
+  let t = set.snapshots[0].ms;
+  const clock = { now: () => t };
+  const feed = createReplayFeed({ set, clock });
+  const r0 = await feed.fetch();
+  const r1 = await feed.fetch();
+  check("replay: first fetch 200, same time again 304", r0.status === 200 && r1.status === 304);
+  feed.reset();
+  const events = [];
+  let last;
+  const sync = createAlertSync({ feed, area: parseArea("CONUS"), now: clock.now, publish: (d) => (last = d), emit: (e, p) => events.push({ e, ...p }) });
+  const boxSeen = new Set();
+  for (; t <= feed.endMs + 60_000; t += 60_000) {
+    await sync.tick();
+    for (const b of last.box.queue) boxSeen.add(b.id);
+  }
+  const newEvents = events.filter((x) => x.e === "alert.new");
+  check("replay emits alert.new events", newEvents.length > 5, newEvents.length);
+  check("every alert.new is marked mode replay", newEvents.every((x) => x.mode === "replay"));
+  check("alert.new events have the structured fields", newEvents.every((x) => x.type === "alert.new" && x.id && x.event && x.tier && Array.isArray(x.areas) && "untilLabel" in x && typeof x.box === "boolean"), newEvents[0]);
+  check("box only for Tornado / Severe Thunderstorm / Flash Flood Warnings (or emergencies)", newEvents.every((x) => x.box === (BOX_EVENTS.includes(x.event) || !!x.emergencyLabel)), newEvents.map((x) => [x.event, x.box]));
+  check("no alert.new for alerts already active at the start", !newEvents.some((x) => snapshotBody(set, set.snapshots[0]).features.some((f) => f.properties.id === x.id)));
+  check("no duplicate alert.new per alert id", new Set(newEvents.map((x) => x.id)).size === newEvents.length);
+  check("box queue filled during the replay", boxSeen.size > 0, boxSeen.size);
+  check("feed.done() after the last snapshot", feed.done());
+
+  const rc = createReplayClock({ startMs: 1000, speed: 10, realNow: (() => { let r = 0; return () => (r += 100); })() });
+  check("replay clock runs at speed", rc.now() === 2000 && rc.now() === 3000);
+}
+
+// ---------------------------------------------------------------------------
+console.log("\n7. Hub: /data namespace, alerts.get, alert.new, tab.go with browser-shaped tabs");
+await hubTests();
+
+async function freePort() {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.unref();
+    srv.on("error", reject);
+    srv.listen(0, "127.0.0.1", () => {
+      const { port } = srv.address();
+      srv.close(() => resolve(port));
+    });
+  });
+}
+
+async function hubTests() {
+  const SCHEMA = {
+    overlays: [
+      { id: "radar", name: "Radar", animation: { enter: 50, leave: 50 }, props: [{ key: "view", type: "string", default: "national" }] },
+      { id: "alert-ticker", name: "Alert ticker", animation: { enter: 50, leave: 50 }, props: [] },
+      { id: "alert-counter", name: "Alert counter", animation: { enter: 50, leave: 50 }, props: [] },
+    ],
+  };
+  const mock = createServer((req, res) => {
+    if (req.url === "/api/overlays/schema") {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify(SCHEMA));
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  const mockPort = await freePort();
+  await new Promise((r) => mock.listen(mockPort, "127.0.0.1", r));
+  const hubPort = await freePort();
+  const deadPort = await freePort();
+  const HUB = `http://127.0.0.1:${hubPort}`;
+  let out = "";
+  let exited = false;
+  const hub = spawn(process.execPath, ["socket-server.mjs"], {
+    cwd: ROOT,
+    env: {
+      PATH: process.env.PATH,
+      SOCKET_PORT: String(hubPort),
+      AGENT_API_KEY: "k",
+      AGENT_ADMIN_KEY: "a",
+      ALERT_SYNC_KEY: "sync-key",
+      NEXT_PUBLIC_APP_URL: `http://127.0.0.1:${mockPort}`,
+      OBS_URL: `ws://127.0.0.1:${deadPort}`,
+      VMIX_URL: `http://127.0.0.1:${deadPort}/api`,
+      VOICE_MODE: "off",
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  hub.stdout.on("data", (d) => (out += d));
+  hub.stderr.on("data", (d) => (out += d));
+  hub.on("exit", () => (exited = true));
+  const sockets = [];
+  let syncProc = null;
+  try {
+    const t0 = Date.now();
+    while (!out.includes("Hub running") && !exited && Date.now() - t0 < 10000) await sleep(100);
+    if (!out.includes("Hub running")) throw new Error(`hub did not start:\n${out}`);
+    await sleep(1500); // overlay schema load
+
+    const connect = (path, auth = {}) =>
+      new Promise((resolve) => {
+        const s = ioClient(`${HUB}${path}`, { auth, transports: ["websocket"], reconnection: false });
+        sockets.push(s);
+        s.once("connect", () => resolve({ ok: true, s }));
+        s.once("connect_error", (e) => resolve({ ok: false, error: e.message, s }));
+        setTimeout(() => resolve({ ok: false, error: "timeout", s }), 3000);
+      });
+    const cmd = (command, args) =>
+      fetch(`${HUB}/agent/command`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: "Bearer k" },
+        body: JSON.stringify({ command, ...(args ? { args } : {}) }),
+      }).then(async (r) => ({ status: r.status, body: await r.json() }));
+
+    const bad = await connect("/data", { token: "wrong" });
+    check("/data rejects a wrong ALERT_SYNC_KEY", !bad.ok, bad.error);
+    const good = await connect("/data", { token: "sync-key" });
+    check("/data accepts ALERT_SYNC_KEY", good.ok, good.error);
+    const ui = await connect("/");
+    const agent = await connect("/agent", { token: "k" });
+    check("operator and /agent sockets connect", ui.ok && agent.ok);
+    ui.s.emit("agent:set-enabled", true);
+    await sleep(300);
+
+    const uiData = [];
+    ui.s.on("data:update", (d) => uiData.push(d));
+    const uiAlerts = [];
+    ui.s.on("alert.new", (e) => uiAlerts.push(e));
+    const agentEvents = [];
+    agent.s.on("agent.event", (e) => agentEvents.push(e));
+
+    // Publish real data built from the replay set.
+    const snap = set.snapshots[Math.floor(set.snapshots.length / 2)];
+    const tr = createAlertTracker();
+    tr.apply(snapshotBody(set, snap).features, snap.ms);
+    const data = buildOverlayData({ active: tr.active(), nowMs: snap.ms, timeZone: "America/Chicago", status: { state: "ok", stale: false, lastSuccessAt: snap.t, mode: "replay" }, mode: "replay" });
+    good.s.emit("data:publish", data);
+    good.s.emit("data:publish", { nonsense: true }); // ignored
+    await sleep(400);
+    check("hub sends data:update to the operator namespace", uiData.length === 1 && uiData[0].counter && uiData[0].mode === "replay", uiData.length);
+    const late = await connect("/");
+    const lateData = await new Promise((r) => {
+      late.s.once("data:update", r);
+      setTimeout(() => r(null), 1500);
+    });
+    // (the cached copy is sent on connect; it may arrive before the listener on a fast machine)
+    const r = await cmd("alerts.get");
+    check("alerts.get returns the cached data", r.status === 200 && r.body.data?.version === 1 && r.body.data?.generatedAt === data.generatedAt, r.body);
+    check("late browser gets cached data (or alerts.get shows it is cached)", lateData?.version === 1 || r.body.data?.version === 1);
+
+    const evt = { type: "alert.new", id: "urn:test", event: "Tornado Warning", tier: "short-fused-warning", box: true, areas: [], mode: "replay" };
+    good.s.emit("data:alert.new", evt);
+    await sleep(300);
+    check("alert.new forwarded to /agent as agent.event", agentEvents.some((e) => e.type === "alert.new" && e.id === "urn:test"), agentEvents);
+    check("alert.new forwarded to browsers", uiAlerts.some((e) => e.id === "urn:test"));
+
+    // Browser-shaped state: every tab lists every overlay as enabled:false; ticker + counter live.
+    const ids = SCHEMA.overlays.map((o) => o.id);
+    const tabs = {};
+    for (const id of ["green", "yellow", "blue", "purple", "red"]) {
+      tabs[id] = { id, name: id, color: "", overlays: ids.map((x) => ({ id: x, enabled: false, offsetX: 0, offsetY: 0 })), overlayProps: Object.fromEntries(ids.map((x) => [x, {}])), nextSourceKey: null };
+    }
+    ui.s.emit("state:update", {
+      preview: ids.map((x) => ({ id: x, enabled: false, offsetX: 0, offsetY: 0 })),
+      live: ids.map((x) => ({ id: x, enabled: x !== "radar", offsetX: 0, offsetY: 0 })),
+      liveOverlayProps: { "alert-ticker": {}, "alert-counter": {}, radar: { view: "national" } },
+      previewOverlayProps: {},
+      keybinds: {},
+      inputOverlayConfigs: {},
+      previewTabs: tabs,
+      activePreviewTab: "green",
+      broadcastMode: "obs",
+    });
+    await sleep(300);
+    let s = await cmd("tab.stage", { tab: "green", overlayId: "radar", props: { view: "southeast" } });
+    check("tab.stage green / radar -> 200", s.status === 200, s);
+    s = await cmd("tab.go", { tab: "green", animate: false });
+    check("tab.go green -> 200", s.status === 200, s);
+    let st = await cmd("state.get");
+    let live = (st.body.live || []).map((o) => o.id).sort();
+    check("data overlays survive tab.go (browser tabs list them as enabled:false)", JSON.stringify(live) === JSON.stringify(["alert-counter", "alert-ticker", "radar"]), live);
+    check("radar took the scene's props", st.body.liveOverlayProps?.radar?.view === "southeast", st.body.liveOverlayProps);
+    await sleep(2100);
+    s = await cmd("tab.stage", { tab: "red", overlayId: "alert-ticker", enabled: false });
+    check("tab.stage red / alert-ticker enabled:false -> 200", s.status === 200, s);
+    s = await cmd("tab.go", { tab: "red", animate: false });
+    st = await cmd("state.get");
+    live = (st.body.live || []).map((o) => o.id).sort();
+    check("a scene that explicitly turns the ticker off removes only the ticker", JSON.stringify(live) === JSON.stringify(["alert-counter", "radar"]), live);
+
+    // End to end: the real sync script in replay mode publishes through the hub.
+    const seen = [];
+    ui.s.on("data:update", (d) => seen.push(d));
+    syncProc = spawn(process.execPath, ["scripts/alert-sync.mjs", "--replay", REPLAY_DIR, "--speed", "600"], {
+      cwd: ROOT,
+      env: { PATH: process.env.PATH, ALERT_SYNC_HUB_URL: HUB, ALERT_SYNC_KEY: "sync-key" },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let syncOut = "";
+    syncProc.stdout.on("data", (d) => (syncOut += d));
+    syncProc.stderr.on("data", (d) => (syncOut += d));
+    const t1 = Date.now();
+    while (seen.filter((d) => d.mode === "replay" && d.status.state === "ok").length < 3 && Date.now() - t1 < 15000) await sleep(200);
+    const okSeen = seen.filter((d) => d.mode === "replay" && d.status.state === "ok");
+    check("alert-sync.mjs --replay publishes through the hub", okSeen.length >= 3, syncOut.slice(-800));
+    check("replayed bug time is replay time (Dec 14 2026), not now", okSeen.every((d) => d.bug.time.startsWith("2026-12-1")), okSeen.map((d) => d.bug.time));
+  } finally {
+    if (syncProc) syncProc.kill("SIGTERM");
+    for (const s of sockets) {
+      try {
+        s.close();
+      } catch {}
+    }
+    hub.kill("SIGTERM");
+    await Promise.race([new Promise((r) => hub.once("exit", r)), sleep(2000)]);
+    if (!exited) hub.kill("SIGKILL");
+    await new Promise((r) => mock.close(() => r()));
+  }
+}
+
+console.log(`\n${passed} passed, ${failed} failed`);
+if (failed > 0) {
+  console.log("Failures:\n" + failures.map((f) => `  - ${f}`).join("\n"));
+  process.exit(1);
+}
+process.exit(0);
