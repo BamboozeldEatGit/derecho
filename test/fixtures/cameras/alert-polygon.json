@@ -1,0 +1,37 @@
+{
+ "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.test.1",
+ "type": "Feature",
+ "geometry": {
+  "type": "Polygon",
+  "coordinates": [
+   [
+    [
+     -97.2,
+     34.9
+    ],
+    [
+     -96.8,
+     34.9
+    ],
+    [
+     -96.8,
+     35.1
+    ],
+    [
+     -97.2,
+     35.1
+    ],
+    [
+     -97.2,
+     34.9
+    ]
+   ]
+  ]
+ },
+ "properties": {
+  "id": "urn:oid:2.49.0.1.840.0.test.1",
+  "event": "Tornado Warning",
+  "areaDesc": "Test, OK (fixture)",
+  "sent": "2026-12-19T21:40:00-06:00"
+ }
+}

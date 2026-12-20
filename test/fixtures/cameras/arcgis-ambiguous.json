@@ -1,0 +1,30 @@
+{
+ "features": [
+  {
+   "attributes": {
+    "OBJECTID": 1,
+    "Name": "Ambiguous city camera",
+    "ImageURL": "https://cams.example-city.gov/1.jpg",
+    "Updated": 1797717300000,
+    "Status": "Offline"
+   },
+   "geometry": {
+    "x": -97.02,
+    "y": 35.03
+   }
+  },
+  {
+   "attributes": {
+    "OBJECTID": 2,
+    "Name": "Ambiguous city camera 2",
+    "ImageURL": "https://cams.example-city.gov/2.jpg",
+    "Updated": 1797717300000,
+    "Status": "Online"
+   },
+   "geometry": {
+    "x": -96.98,
+    "y": 34.99
+   }
+  }
+ ]
+}

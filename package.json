@@ -16,17 +16,20 @@
     "test:voice": "node scripts/test-voice.mjs",
     "test:alerts": "node scripts/test-alerts.mjs",
     "test:runner": "node scripts/test-show-runner.mjs",
+    "test:cameras": "node scripts/test-cameras.mjs",
     "voice:say": "node --env-file-if-exists=.env scripts/voice-say.mjs",
     "alerts:sync": "node --env-file-if-exists=.env scripts/alert-sync.mjs",
     "alerts:replay": "node --env-file-if-exists=.env scripts/alert-sync.mjs --replay test/fixtures/alerts/replay-2026-12-14-southeast --speed 10",
     "alerts:record": "node --env-file-if-exists=.env scripts/alerts-record.mjs",
     "alerts:build-replay": "node --env-file-if-exists=.env scripts/alerts-build-replay.mjs",
+    "cameras:review": "node --env-file-if-exists=.env scripts/camera-review.mjs",
     "runner": "node --env-file-if-exists=.env scripts/show-runner.mjs",
     "radar:ingest": "docker build -f radar/ingester/Dockerfile -t derecho-radar-ingester . && docker run --rm -p 127.0.0.1:8077:8077 -e RADAR_PORT=8077 derecho-radar-ingester",
     "dev:cheif-presenter": "eve dev --agent cheif-presenter",
     "dev:gale-presenter": "eve dev --agent gale-presenter",
     "dev:cheif-meteorologist": "eve dev --agent cheif-meteorologist",
-    "dev:gale-meteorologist": "eve dev --agent gale-meteorologist"
+    "dev:gale-meteorologist": "eve dev --agent gale-meteorologist",
+    "dev:camera-scout": "eve dev --agent camera-scout"
   },
   "dependencies": {
     "@ai-sdk/openai-compatible": "^3.0.109",

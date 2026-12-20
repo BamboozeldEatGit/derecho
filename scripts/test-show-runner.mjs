@@ -682,7 +682,9 @@ console.log("\n5. Agent folders: tools added, instructions and skills untouched"
   check("presenters do not have brief_presenter", pres.every((a) => !tools(a).includes("brief_presenter.ts")));
   let changed = "";
   try {
-    changed = execFileSync("git", ["diff", "--name-only", "16d5936", "--", "agents/*/agent/instructions.md", "agents/*/agent/skills"], { cwd: ROOT }).toString().trim();
+    // The four show agents only (camera-scout, added later, has its own folder).
+    const four = [...pres, ...met];
+    changed = execFileSync("git", ["diff", "--name-only", "16d5936", "--", ...four.flatMap((a) => [`agents/${a}/agent/instructions.md`, `agents/${a}/agent/skills`])], { cwd: ROOT }).toString().trim();
   } catch {
     changed = "(git unavailable)";
   }

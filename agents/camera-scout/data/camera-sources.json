@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "note": "Runtime cache written by the camera-scout agent (camera_record_source). Only sources whose verdict is allowed or allowed_with_attribution, with a verbatim quote from the terms URL and a check under 30 days old, are usable on air. Edit by hand only to add reviewedBy after a human read the terms.",
+  "sources": [
+    {
+      "id": "usgs-nims",
+      "name": "USGS HIVIS / NIMS river and stream cameras",
+      "operator": "U.S. Geological Survey",
+      "homepage": "https://apps.usgs.gov/hivis/",
+      "termsUrl": "https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits",
+      "termsFinalUrl": "https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits",
+      "verdict": "unclear",
+      "quote": "USGS-authored or produced data and information are considered to be in the U.S. Public Domain.",
+      "attribution": "Image: U.S. Geological Survey (USGS)",
+      "reasoning": "The NIMS cameras are managed by USGS and their images are USGS-produced data, which USGS states are public domain; USGS asks for credit.",
+      "checkedAt": "2026-12-20T03:17:20.202Z",
+      "expiresAt": "2027-01-19T03:17:20.202Z",
+      "termsSha256": "34bb7c682c71024927aa821aae7f69ee73870fd82c84d8a33dfb18cee7f63e4f",
+      "feed": {
+        "type": "usgs-nims",
+        "staleAfterMinutes": 90
+      },
+      "imageHosts": [
+        "usgs-nims-images.s3.amazonaws.com"
+      ],
+      "cameraCount": 1221,
+      "downgradedFrom": "allowed_with_attribution",
+      "downgradeReason": "The terms page has language that limits reuse; a human must review it before this source is usable.",
+      "restrictiveLanguage": [
+        "se applied, their likeness, or voice, the person may have publicity rights. For commercial use of that multimedia, permission may be required. When using information from USGS information products, publications, or websi"
+      ],
+      "checkedBy": "camera-scout"
+    },
+    {
+      "id": "odot-tripcheck",
+      "name": "ODOT TripCheck traffic cameras",
+      "operator": "Oregon Department of Transportation",
+      "homepage": "https://tripcheck.com/",
+      "termsUrl": "https://tripcheck.com/Pages/API",
+      "termsFinalUrl": "https://tripcheck.com/Pages/API",
+      "verdict": "unclear",
+      "quote": "Copyright © 2026. All Rights Reserved. Oregon Department of Transportation.",
+      "attribution": null,
+      "reasoning": "The API page grants no reuse licence for camera images and says all rights reserved; the CCTV inventory also includes partner-agency cameras. No published grant found, so unclear.",
+      "checkedAt": "2026-12-20T03:17:20.266Z",
+      "expiresAt": "2027-01-19T03:17:20.266Z",
+      "termsSha256": "46bc3cbfe2862e6d941ab20dbb51cc2e8bf0fa6ff5ab06db980a3b5e85a6dde9",
+      "feed": null,
+      "imageHosts": [],
+      "cameraCount": null,
+      "checkedBy": "camera-scout"
+    }
+  ]
+}

@@ -1,0 +1,128 @@
+[
+ {
+  "camId": "OK_Test_North",
+  "camName": "Test Creek north of the storm",
+  "camDesc": "Test Creek north of the storm, OK",
+  "lat": "35.5",
+  "lng": "-97.0",
+  "hideCam": false,
+  "newestImageDT": "2026-12-19T21:50:00.000Z",
+  "ingest": {
+   "intr": 15,
+   "period": "247",
+   "specificArr": []
+  },
+  "stateAbrv": "OK",
+  "tz": "US/Central",
+  "smallDir": "https://usgs-nims-images.s3.amazonaws.com/720/OK_Test_North/",
+  "overlayDir": "https://usgs-nims-images.s3.amazonaws.com/overlay/OK_Test_North/",
+  "thumbDir": "https://usgs-nims-images.s3.amazonaws.com/thumbnail/OK_Test_North/",
+  "tlDir": "https://usgs-nims-images.s3.amazonaws.com/timelapse/OK_Test_North/",
+  "locus": "aws"
+ },
+ {
+  "camId": "OK_Test_East",
+  "camName": "Test River east of the storm",
+  "camDesc": "Test River east of the storm, OK",
+  "lat": "35.0",
+  "lng": "-96.5",
+  "hideCam": false,
+  "newestImageDT": "2026-12-19T21:45:00.000Z",
+  "ingest": {
+   "intr": 15,
+   "period": "247",
+   "specificArr": []
+  },
+  "stateAbrv": "OK",
+  "tz": "US/Central",
+  "smallDir": "https://usgs-nims-images.s3.amazonaws.com/720/OK_Test_East/",
+  "overlayDir": "https://usgs-nims-images.s3.amazonaws.com/overlay/OK_Test_East/",
+  "thumbDir": "https://usgs-nims-images.s3.amazonaws.com/thumbnail/OK_Test_East/",
+  "tlDir": "https://usgs-nims-images.s3.amazonaws.com/timelapse/OK_Test_East/",
+  "locus": "aws"
+ },
+ {
+  "camId": "OK_Test_Inside",
+  "camName": "Test Creek inside the polygon",
+  "camDesc": "Test Creek inside the polygon, OK",
+  "lat": "35.05",
+  "lng": "-97.05",
+  "hideCam": false,
+  "newestImageDT": "2026-12-19T21:55:00.000Z",
+  "ingest": {
+   "intr": 15,
+   "period": "247",
+   "specificArr": []
+  },
+  "stateAbrv": "OK",
+  "tz": "US/Central",
+  "smallDir": "https://usgs-nims-images.s3.amazonaws.com/720/OK_Test_Inside/",
+  "overlayDir": "https://usgs-nims-images.s3.amazonaws.com/overlay/OK_Test_Inside/",
+  "thumbDir": "https://usgs-nims-images.s3.amazonaws.com/thumbnail/OK_Test_Inside/",
+  "tlDir": "https://usgs-nims-images.s3.amazonaws.com/timelapse/OK_Test_Inside/",
+  "locus": "aws"
+ },
+ {
+  "camId": "OK_Test_Stale",
+  "camName": "Test Creek with an old frame",
+  "camDesc": "Test Creek with an old frame, OK",
+  "lat": "34.8",
+  "lng": "-97.1",
+  "hideCam": false,
+  "newestImageDT": "2026-12-19T18:00:00.000Z",
+  "ingest": {
+   "intr": 15,
+   "period": "247",
+   "specificArr": []
+  },
+  "stateAbrv": "OK",
+  "tz": "US/Central",
+  "smallDir": "https://usgs-nims-images.s3.amazonaws.com/720/OK_Test_Stale/",
+  "overlayDir": "https://usgs-nims-images.s3.amazonaws.com/overlay/OK_Test_Stale/",
+  "thumbDir": "https://usgs-nims-images.s3.amazonaws.com/thumbnail/OK_Test_Stale/",
+  "tlDir": "https://usgs-nims-images.s3.amazonaws.com/timelapse/OK_Test_Stale/",
+  "locus": "aws"
+ },
+ {
+  "camId": "OK_Test_Hidden",
+  "camName": "Hidden camera",
+  "camDesc": "Hidden camera, OK",
+  "lat": "35.01",
+  "lng": "-97.01",
+  "hideCam": true,
+  "newestImageDT": "2026-12-19T21:55:00.000Z",
+  "ingest": {
+   "intr": 15,
+   "period": "247",
+   "specificArr": []
+  },
+  "stateAbrv": "OK",
+  "tz": "US/Central",
+  "smallDir": "https://usgs-nims-images.s3.amazonaws.com/720/OK_Test_Hidden/",
+  "overlayDir": "https://usgs-nims-images.s3.amazonaws.com/overlay/OK_Test_Hidden/",
+  "thumbDir": "https://usgs-nims-images.s3.amazonaws.com/thumbnail/OK_Test_Hidden/",
+  "tlDir": "https://usgs-nims-images.s3.amazonaws.com/timelapse/OK_Test_Hidden/",
+  "locus": "aws"
+ },
+ {
+  "camId": "OK_Test_Far",
+  "camName": "Test Lake far away",
+  "camDesc": "Test Lake far away, OK",
+  "lat": "37.0",
+  "lng": "-97.0",
+  "hideCam": false,
+  "newestImageDT": "2026-12-19T21:55:00.000Z",
+  "ingest": {
+   "intr": 15,
+   "period": "247",
+   "specificArr": []
+  },
+  "stateAbrv": "OK",
+  "tz": "US/Central",
+  "smallDir": "https://usgs-nims-images.s3.amazonaws.com/720/OK_Test_Far/",
+  "overlayDir": "https://usgs-nims-images.s3.amazonaws.com/overlay/OK_Test_Far/",
+  "thumbDir": "https://usgs-nims-images.s3.amazonaws.com/thumbnail/OK_Test_Far/",
+  "tlDir": "https://usgs-nims-images.s3.amazonaws.com/timelapse/OK_Test_Far/",
+  "locus": "aws"
+ }
+]
