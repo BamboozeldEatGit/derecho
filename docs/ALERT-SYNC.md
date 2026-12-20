@@ -105,6 +105,12 @@ Typed in `lib/alerts/types.ts` (`AlertOverlayData`). Built in
   states split across zones are never guessed, and the NWS headline zone is
   not used (it is the issuing office's zone). `null` when none qualifies; the
   bug then uses the coverage zone.
+- `warnings.items`: the radar's warnings layer. Every active alert that
+  carries NWS polygon `geometry` (`id`, `key`, `event`, `severity`, `tier`,
+  `until`, `polygons`: outer rings as `[lon, lat]`, exactly as NWS sent them).
+  Zone-based alerts without geometry are left out (no zone shapes are looked
+  up or guessed). Empty before the first good poll. In replay these are the
+  replay's alerts only; the browser never asks api.weather.gov itself.
 - `status`: `state` (`starting` | `ok` | `stale` | `error`), `stale`,
   `mode` (`live` | `replay`), `lastSuccessAt`, `feedUpdated`, `error`,
   `lastChanges`, `activeCount`.

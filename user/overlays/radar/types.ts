@@ -68,20 +68,20 @@ export interface RadarSnapshotMeta {
   ageSeconds: number | null;
   stale: boolean; // newest frame > 10 min old
   hidden: boolean; // newest frame > 30 min old
-  warningsShown: boolean;
+  warningsShown: boolean; // false while the alert sync has no data (unknown)
+  warningsMode?: "live" | "replay" | null; // where the polygons came from (the alert sync's mode)
+  warningsStale?: boolean; // the alert sync's data is stale (polygons drawn dimmed)
   frameCount: number;
   capturedAt: string; // ISO-8601
 }
 
-// NWS active alert (for warning polygons).
+// One warning polygon to draw (from the alert sync's data, lib/radar/warnings.mjs).
 export interface NwsAlert {
   id: string;
   event: string;
   severity: string; // Extreme, Severe, Moderate, Minor, Unknown
-  certainty: string;
-  urgency: string;
-  polygon: [number, number][]; // [lon, lat] rings
-  expires: string | null;
+  polygon: [number, number][]; // [lon, lat] outer ring
+  until: string | null;
 }
 
 // Alert severity -> colour (existing alert/* tokens pattern).

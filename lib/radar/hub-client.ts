@@ -15,6 +15,8 @@ export interface RadarSnapshotMeta {
   stale: boolean;
   hidden: boolean;
   warningsShown: boolean;
+  warningsMode?: "live" | "replay" | null;
+  warningsStale?: boolean;
   frameCount: number;
   capturedAt: string;
 }

@@ -94,6 +94,22 @@ export interface AlertOverlayData {
   box: { queue: BoxItem[] };
   /** the sync's clock (replay time in replay mode); rate = how fast it runs */
   bug: { time: string; timeZone: string; label: string; zone: string; rate: number; focus: BugFocus | null };
+  /** active alerts with NWS polygon geometry, for the radar's warnings layer (empty before the first good poll) */
+  warnings: { items: WarningPolygon[] };
+}
+
+/** One active alert's NWS polygon(s), as the sync holds it. Zone-based alerts without geometry are not listed. */
+export interface WarningPolygon {
+  id: string;
+  key: string;
+  /** NWS event name, unchanged */
+  event: string;
+  /** NWS severity: Extreme, Severe, Moderate, Minor, Unknown */
+  severity: string;
+  tier: AlertTier;
+  until: string | null;
+  /** outer rings, [lon, lat] as NWS sent them */
+  polygons: [number, number][][];
 }
 
 export interface AlertNewEvent extends Omit<BoxItem, "emergency" | "impactTags" | "addedAt"> {
