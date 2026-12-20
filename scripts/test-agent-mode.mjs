@@ -4,7 +4,7 @@
 // Starts a throwaway overlay-schema server and the hub on free ports, then
 // exercises auth, the Settings-style toggle on the default namespace, status
 // codes, the /agent socket auth, freeze, rate limiting, idempotency, seeded
-// preview tabs and tab.go event ordering. Exits non-zero on any failure and
+// preview tabs, tab.go event ordering and the tab.go neutral/explicit rule. Exits non-zero on any failure and
 // always kills the hub.
 //
 // Usage: npm run test:agent
@@ -341,27 +341,37 @@ async function main() {
     evs.indexOf("overlay.entered:Test A") !== -1 && evs.indexOf("transition.done:green") > evs.indexOf("overlay.entered:Test A"), evs);
 
   await sleep(2100); // 1 tab.go per 2 s
+  // tab.go rule: an overlay the target tab does not mention stays on air as it is.
   r = await cmd(AGENT_KEY, "tab.stage", { tab: "yellow", overlayId: "Test B", props: { visible: true } });
   check("tab.stage yellow / Test B -> 200", r.status === 200, r);
   mark = events.length;
   r = await cmd(AGENT_KEY, "tab.go", { tab: "yellow", animate: false });
   check("tab.go yellow (animate:false) -> 200", r.status === 200, r);
+  check("neutral: tab.go yellow reports Test A kept", JSON.stringify(r.body.kept) === JSON.stringify(["Test A"]), r.body);
   r = await cmd(AGENT_KEY, "tab.go", { tab: "green", animate: false });
   check("second tab.go within 2 s -> 429", r.status === 429, r);
   await sleep(300);
   evs = events.slice(mark).map((e) => `${e.type}:${e.overlayId ?? e.tab}`);
-  const iLeft = evs.indexOf("overlay.left:Test A");
   const iEnter = evs.indexOf("overlay.entered:Test B");
   const iDone = evs.indexOf("transition.done:yellow");
-  check("animate:false emits overlay.left, overlay.entered, transition.done",
-    iLeft !== -1 && iEnter !== -1 && iDone !== -1, evs);
-  check("animate:false: overlay.left before transition.done", iLeft !== -1 && iLeft < iDone, evs);
-  check("animate:false: overlay.entered before transition.done", iEnter !== -1 && iEnter < iDone, evs);
+  check("animate:false emits overlay.entered then transition.done", iEnter !== -1 && iDone !== -1 && iEnter < iDone, evs);
+  check("neutral: no overlay.left for Test A (yellow does not mention it)", !evs.includes("overlay.left:Test A"), evs);
+  r = await cmd(AGENT_KEY, "state.get");
+  let liveIds = (r.body.live || []).map((o) => o.id).sort();
+  check("neutral: live is Test A + Test B after tab.go yellow", JSON.stringify(liveIds) === JSON.stringify(["Test A", "Test B"]), liveIds);
+  check("neutral: Test A live props unchanged (title Hello, count 3)",
+    r.body.liveOverlayProps?.["Test A"]?.title === "Hello" && r.body.liveOverlayProps?.["Test A"]?.count === 3, r.body.liveOverlayProps);
 
+  // Explicit off: tab.stage with enabled:false makes the tab mention it.
   await sleep(2100);
+  r = await cmd(AGENT_KEY, "tab.stage", { tab: "green", overlayId: "Test B", enabled: false });
+  check("tab.stage green / Test B enabled:false -> 200", r.status === 200 && r.body.enabled === false, r);
+  r = await cmd(AGENT_KEY, "state.get");
+  check("state.get lists green explicitOff [Test B]", JSON.stringify(r.body.tabs?.green?.explicitOff) === JSON.stringify(["Test B"]), r.body.tabs?.green);
   mark = events.length;
   r = await cmd(AGENT_KEY, "tab.go", { tab: "green" });
   check("tab.go green (animated) -> 200", r.status === 200, r);
+  check("explicit: tab.go green reports Test B off", JSON.stringify(r.body.off) === JSON.stringify(["Test B"]), r.body);
   await sleep(500);
   evs = events.slice(mark).map((e) => `${e.type}:${e.overlayId ?? e.tab}`);
   const aLeft = evs.indexOf("overlay.left:Test B");
@@ -369,7 +379,26 @@ async function main() {
   const aDone = evs.indexOf("transition.done:green");
   check("animated: overlay.left and overlay.entered before transition.done",
     aLeft !== -1 && aEnter !== -1 && aDone > aLeft && aDone > aEnter, evs);
+  r = await cmd(AGENT_KEY, "state.get");
+  liveIds = (r.body.live || []).map((o) => o.id);
+  check("explicit: only Test A live after green turns Test B off", JSON.stringify(liveIds) === JSON.stringify(["Test A"]), liveIds);
   check("callback URL received transition.done", callbacks.some((c) => c.type === "transition.done"), callbacks.map((c) => c.type));
+
+  // A tab that only turns something off is a valid scene; a tab that mentions nothing is not.
+  await sleep(2100);
+  r = await cmd(AGENT_KEY, "tab.stage", { tab: "blue", overlayId: "Test A", enabled: false });
+  check("tab.stage blue / Test A enabled:false -> 200", r.status === 200, r);
+  r = await cmd(AGENT_KEY, "tab.go", { tab: "blue", animate: false });
+  check("explicit-off-only tab.go blue -> 200 and Test A off", r.status === 200 && JSON.stringify(r.body.off) === JSON.stringify(["Test A"]), r);
+  r = await cmd(AGENT_KEY, "state.get");
+  check("nothing live after blue turns Test A off", (r.body.live || []).length === 0, r.body.live);
+  r = await cmd(AGENT_KEY, "tab.clear", { tab: "blue" });
+  check("tab.clear blue -> 200", r.status === 200, r);
+  r = await cmd(AGENT_KEY, "state.get");
+  check("tab.clear forgets blue's explicit offs", (r.body.tabs?.blue?.explicitOff || []).length === 0, r.body.tabs?.blue);
+  await sleep(2100);
+  r = await cmd(AGENT_KEY, "tab.go", { tab: "blue" });
+  check("tab.go on a tab that mentions nothing -> 400", r.status === 400, r);
 
   // -------------------------------------------------------------------------
   console.log("\nstate:update null");

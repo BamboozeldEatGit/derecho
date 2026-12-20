@@ -16,3 +16,4 @@ radar/ingester/frames/
 *.grib2.gz
 __pycache__/
 .voice-usage.json
+recordings/
