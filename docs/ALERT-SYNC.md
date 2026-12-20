@@ -27,7 +27,7 @@ change never resets it.
 | Command | What it does |
 |---|---|
 | `npm run dev` | Next.js + hub + live alert sync (third `concurrently` process, `alerts`) |
-| `npm run dev:replay` | Next.js + hub + the bundled replay at 10x, looping (no live polling) |
+| `npm run dev:replay` | Next.js + hub + the bundled replay at 10x, looping (no live polling); the radar shows the archived MRMS radar on the replay clock, never live (docs/RADAR.md, "Replay mode") |
 | `npm run alerts:sync` | the live sync on its own |
 | `npm run alerts:replay` | the bundled replay at 10x on its own (stop the live sync first) |
 | `npm run alerts:record -- --out recordings/<name> [--minutes 180]` | record live snapshots into a replay folder |

@@ -12,6 +12,7 @@ next-env.d.ts
 logs/
 .env
 radar/ingester/frames/
+radar/ingester/replay/
 *.grib2
 *.grib2.gz
 __pycache__/

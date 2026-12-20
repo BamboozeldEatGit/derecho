@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "concurrently -n next,socket,alerts,runner -c cyan,green,yellow,magenta \"next dev -p 3001\" \"node --env-file-if-exists=.env socket-server.mjs\" \"node --env-file-if-exists=.env scripts/alert-sync.mjs\" \"node --env-file-if-exists=.env scripts/show-runner.mjs\"",
-    "dev:replay": "concurrently -n next,socket,replay,runner -c cyan,green,yellow,magenta \"next dev -p 3001\" \"node --env-file-if-exists=.env socket-server.mjs\" \"node --env-file-if-exists=.env scripts/alert-sync.mjs --replay test/fixtures/alerts/replay-2026-12-14-southeast --speed 10 --loop\" \"node --env-file-if-exists=.env scripts/show-runner.mjs\"",
+    "dev:replay": "concurrently -n next,socket,replay,runner -c cyan,green,yellow,magenta \"node scripts/next-dev.mjs --radar-replay -p 3001\" \"node --env-file-if-exists=.env socket-server.mjs\" \"node --env-file-if-exists=.env scripts/alert-sync.mjs --replay test/fixtures/alerts/replay-2026-12-14-southeast --speed 10 --loop\" \"node --env-file-if-exists=.env scripts/show-runner.mjs\"",
     "socket": "node --env-file-if-exists=.env socket-server.mjs",
     "build": "next build",
     "start": "next start",
@@ -25,7 +25,8 @@
     "alerts:build-replay": "node --env-file-if-exists=.env scripts/alerts-build-replay.mjs",
     "cameras:review": "node --env-file-if-exists=.env scripts/camera-review.mjs",
     "runner": "node --env-file-if-exists=.env scripts/show-runner.mjs",
-    "radar:ingest": "docker build -f radar/ingester/Dockerfile -t derecho-radar-ingester . && docker run --rm -p 127.0.0.1:8077:8077 -e RADAR_PORT=8077 derecho-radar-ingester",
+    "radar:ingest": "docker build -f radar/ingester/Dockerfile -t derecho-radar-ingester . && docker run --rm -p 127.0.0.1:8077:8077 -e RADAR_PORT=8077 -v derecho-radar-replay:/app/replay derecho-radar-ingester",
+    "radar:fetch-replay": "docker build -f radar/ingester/Dockerfile -t derecho-radar-ingester . && docker run --rm -v derecho-radar-replay:/app/replay derecho-radar-ingester python fetch_replay.py",
     "dev:cheif-presenter": "eve dev --agent cheif-presenter",
     "dev:gale-presenter": "eve dev --agent gale-presenter",
     "dev:cheif-meteorologist": "eve dev --agent cheif-meteorologist",

@@ -27,6 +27,6 @@ export default defineTool({
       return `Radar status for view "${view}": no snapshot yet or it is over 2 minutes old.`;
     }
     const { meta } = result;
-    return `Radar status — view: ${meta.view}, product: ${meta.product}, newest valid: ${meta.newestValidTimeUtc ?? "—"}, age: ${meta.ageSeconds != null ? Math.round(meta.ageSeconds / 60) : "—"} min, stale: ${meta.stale}, hidden: ${meta.hidden}, warnings: ${meta.warningsShown}, frames: ${meta.frameCount}, captured: ${meta.capturedAt}.`;
+    return `Radar status — view: ${meta.view}, product: ${meta.product}, newest valid: ${meta.newestValidTimeUtc ?? "—"}, age: ${meta.ageSeconds != null ? Math.round(meta.ageSeconds / 60) : "—"} min, stale: ${meta.stale}, hidden: ${meta.hidden}, warnings: ${meta.warningsShown}, frames: ${meta.frameCount}, captured: ${meta.capturedAt}.${meta.radarMode === "replay" ? ` REPLAY rehearsal: archived radar for replay time ${meta.replayClockUtc ?? "—"}, not live.` : ""}`;
   },
 });

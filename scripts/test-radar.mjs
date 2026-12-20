@@ -13,6 +13,11 @@
 //   • hub: radar.status / radar.snapshot (200 / 503 / 401)
 //   • snapshot through the Next route → radar.status 200, no key in the browser
 //   • overlays.list includes radar with props; live.patch view/loop
+//   • replay mode: frames picked by the alert sync's replay clock, no live
+//     fetch in replay, label = the frame's valid time, missing archived
+//     frame → the unavailable state, in JS and in the real ingester
+//     (radar_core.select_replay_frames, ingest.py /radar/replay.json), and
+//     the snapshot route refuses a snapshot from the other mode
 //
 // Starts the hub and Next.js on test ports. No .env, no downloaded data,
 // no frame files on disk.
@@ -108,13 +113,16 @@ assertEq(LEVELS, ["trace", "light", "moderate", "heavy", "veryHeavy", "intense",
 const paletteTs = readFileSync("lib/radar/palette.ts", "utf8");
 const coreSrc = readFileSync("radar/ingester/radar_core.py", "utf8");
 const ingestSrc = readFileSync("radar/ingester/ingest.py", "utf8");
+const mrmsSrc = readFileSync("radar/ingester/mrms.py", "utf8");
+const fetchReplaySrc = readFileSync("radar/ingester/fetch_replay.py", "utf8");
 const dockerfile = readFileSync("radar/ingester/Dockerfile", "utf8");
 assert(/from\s+["']@\/lib\/radar\/palette\.json["']/.test(paletteTs), "palette.ts imports lib/radar/palette.json");
 assert(coreSrc.includes('"lib" / "radar" / "palette.json"'), "radar_core.py reads lib/radar/palette.json");
-assert(/from radar_core import/.test(ingestSrc), "ingest.py uses radar_core's palette mapping");
+assert(/from radar_core import/.test(ingestSrc) && /from radar_core import quantize_dbz, render_png/.test(mrmsSrc), "ingest.py and mrms.py use radar_core's palette mapping");
 assert(dockerfile.includes("COPY lib/radar/palette.json"), "Dockerfile copies the shared palette into the image");
 const hexRe = /#[0-9A-Fa-f]{6}\b/;
-assert(!hexRe.test(coreSrc) && !hexRe.test(ingestSrc), "no hard-coded colours in the ingester");
+assert(!hexRe.test(coreSrc) && !hexRe.test(ingestSrc) && !hexRe.test(mrmsSrc) && !hexRe.test(fetchReplaySrc), "no hard-coded colours in the ingester");
+assert(dockerfile.includes("mrms.py") && dockerfile.includes("fetch_replay.py") && readFileSync("radar/ingester/Dockerfile.dockerignore", "utf8").includes("!radar/ingester/fetch_replay.py"), "Dockerfile ships mrms.py and fetch_replay.py");
 assert(readFileSync("package.json", "utf8").includes("-p 127.0.0.1:8077:8077"), "radar:ingest publishes on 127.0.0.1 only");
 
 // ---------------------------------------------------------------------------
@@ -190,7 +198,7 @@ print(json.dumps({"px": px, "nat": nat is None, "none": none is None,
     assertEq(out.bounds, [-130.5, 19.5, -127.5, 21.5], "0–360° longitudes normalised, bounds at cell edges");
   }
 }
-assert(/except NoValidTime/.test(ingestSrc) && !/datetime\.now\([^)]*\)\s*$/m.test(ingestSrc.split("def decode_grib2")[1].split("def ")[0]),
+assert(/except NoValidTime/.test(ingestSrc) && /except NoValidTime/.test(fetchReplaySrc) && !/datetime\.now\(/.test(mrmsSrc.split("def decode_grib2")[1].split("\ndef ")[0]),
   "decode_grib2 skips frames with no valid time and never reads the clock");
 
 // ---------------------------------------------------------------------------
@@ -260,7 +268,7 @@ console.log("\n4c. Warnings layer (alert sync data, replay-safe)");
   assert(!/api\.weather\.gov/.test(overlaySrc), "radar overlay never references api.weather.gov");
   assert(/useOverlayData\(\)/.test(overlaySrc) && /radarWarnings\(/.test(overlaySrc), "radar overlay reads warnings from the alert sync (useOverlayData → radarWarnings)");
   const fetchUrls = [...overlaySrc.matchAll(/fetch\(([^,)]+)/g)].map((m) => m[1].trim());
-  assertEq(fetchUrls.sort(), ["RADAR_LATEST_URL", "SNAPSHOT_ROUTE"].sort(), "the overlay's only fetches are the ingester and the snapshot route");
+  assertEq(fetchUrls.sort(), ["SNAPSHOT_ROUTE", "framesUrl"].sort(), "the overlay's only fetches are the ingester (radarFramesUrl) and the snapshot route");
 
   // Look unchanged: same tier colours, no new UI on the map.
   const typesSrc = readFileSync("user/overlays/radar/types.ts", "utf8");
@@ -329,6 +337,171 @@ console.log("\n4c. Warnings layer (alert sync data, replay-safe)");
   // Draw order: most severe last (on top).
   const ord = drawOrder([{ severity: "Extreme" }, { severity: "Minor" }, { severity: "Unknown" }, { severity: "Severe" }]).map((a) => a.severity);
   assertEq(ord, ["Unknown", "Minor", "Severe", "Extreme"], "most severe drawn last");
+}
+
+// ---------------------------------------------------------------------------
+// 4d. Replay mode: archived radar on the alert sync's replay clock
+// ---------------------------------------------------------------------------
+console.log("\n4d. Replay mode (archived frames on the replay clock)");
+{
+  const { radarMode, replayClockMs, radarFramesUrl, selectReplayFrames, acceptReplayFrames, REPLAY_FRAME_PREFIX } = await import("../lib/radar/replay.mjs");
+
+  // Real MRMS file times around the Coffee County AL tornado warning (2026-12-14 21:32Z).
+  const stamps = ["205839", "210039", "210241", "210437", "210639", "210841", "211040", "211238", "211439", "211639", "211836", "212042",
+    "212241", "212441", "212642", "212838", "213037", "213237", "213442", "213639"];
+  const iso = (hms) => `2026-12-14T${hms.slice(0, 2)}:${hms.slice(2, 4)}:00Z`; // cfgrib keeps whole minutes
+  const replayFrames = stamps.map((hms) => ({
+    id: `MRMS_MergedReflectivityQCComposite_00.50_20261214-${hms}`,
+    validTimeUtc: iso(hms),
+    textureUrl: `/radar/replay/frames/MRMS_MergedReflectivityQCComposite_00.50_20261214-${hms}.png`,
+    bounds: [-130, 20, -60, 55],
+  }));
+  const at = Date.parse("2026-12-14T21:32:50Z");
+
+  // Mode flag.
+  assert(radarMode("replay") === "replay" && radarMode(" REPLAY ") === "replay", "NEXT_PUBLIC_RADAR_MODE=replay → replay");
+  assert(radarMode(undefined) === "live" && radarMode("") === "live" && radarMode("live") === "live", "unset or anything else → live");
+
+  // The replay clock is the alert sync's clock, and only while the sync replays.
+  const replayData = { mode: "replay", status: { mode: "replay" }, bug: { time: "2026-12-14T21:30:00Z", rate: 10 } };
+  assert(replayClockMs(replayData, 1_000, 13_000) === Date.parse("2026-12-14T21:32:00Z"), "replay clock = sync bug time + elapsed × rate (12 s at 10x = 2 min)");
+  assert(replayClockMs({ ...replayData, mode: "live", status: { mode: "live" } }, 0, 0) === null, "live sync data → no replay clock (never the wall clock)");
+  assert(replayClockMs(null, 0, 0) === null, "no sync data → no replay clock");
+
+  // No live fetch in replay.
+  const base = "http://localhost:8077";
+  assert(radarFramesUrl(base, "live", null) === `${base}/radar/latest.json`, "live asks latest.json");
+  const ru = radarFramesUrl(base, "replay", at);
+  assert(ru === `${base}/radar/replay.json?at=${encodeURIComponent("2026-12-14T21:32:50.000Z")}`, `replay asks replay.json at the replay clock (got ${ru})`);
+  assert(radarFramesUrl(base, "replay", null) === null, "replay without a replay clock asks nothing (no live fallback)");
+  assert(!/latest\.json/.test(ru), "the replay URL is never latest.json");
+  assert(!/\/radar\/latest\.json|RADAR_LATEST_URL/.test(overlaySrc), "the overlay has no direct latest.json URL (only through radarFramesUrl)");
+  assert(/radarFramesUrl\(RADAR_BASE_URL, RADAR_MODE, clock\)/.test(overlaySrc) && /acceptReplayFrames\(body, clock\)/.test(overlaySrc), "the overlay picks its URL with radarFramesUrl and checks replay answers with acceptReplayFrames");
+  assert(/NEXT_PUBLIC_RADAR_MODE/.test(overlaySrc), "the overlay reads NEXT_PUBLIC_RADAR_MODE");
+
+  // Frame selection by replay clock.
+  const sel = selectReplayFrames(replayFrames, at);
+  assert(sel.length === 12, `12 frames at 21:32:50 (got ${sel.length})`);
+  assert(sel[sel.length - 1].validTimeUtc === "2026-12-14T21:32:00Z", "newest frame = the last one at or before the replay clock (21:32Z)");
+  assert(sel.every((f) => Date.parse(f.validTimeUtc) <= at), "no frame from after the replay clock (no future radar)");
+  assert(sel[0].validTimeUtc === "2026-12-14T21:10:00Z", "oldest first, the 12 newest");
+  assert(selectReplayFrames(replayFrames, Date.parse("2026-12-14T21:01:00Z")).map((f) => f.validTimeUtc).join() === "2026-12-14T20:58:00Z,2026-12-14T21:00:00Z", "at the replay's first minute: only what existed then");
+  assert(selectReplayFrames(replayFrames, Date.parse("2026-12-14T22:07:00Z")).length === 0, "nothing within 30 min of the replay clock → no frames");
+  assert(selectReplayFrames(replayFrames, Date.parse("2026-12-14T20:50:00Z")).length === 0, "replay clock before the archive → no frames");
+  assert(selectReplayFrames(replayFrames, null).length === 0, "no clock → no frames");
+
+  // The label is the frame's valid time, not the replay clock or the wall clock.
+  const ok = acceptReplayFrames({ mode: "replay", frames: replayFrames }, Date.parse("2026-12-14T21:33:30Z"));
+  assert(ok.ok === true, "archived replay frames are accepted");
+  const newestValid = ok.ok ? ok.latest.newest.validTimeUtc : null;
+  assertEq(formatUpdatedLabel(newestValid, "America/New_York"), "Updated 4:32 PM EST", "southeast label = newest frame's valid time (21:32Z) in Eastern");
+  assertEq(formatUpdatedLabel(newestValid, "America/Chicago"), "Updated 3:32 PM CST", "Central label = the same frame valid time");
+  assert(ok.ok && Math.round(ok.latest.newestAgeSeconds) === 90, "frame age is against the replay clock (90 s), not the wall clock");
+  assert(ok.ok && radarStaleness(ok.latest.newestAgeSeconds) === "normal", "a current archived frame is not 'Delayed' just because it is old on the wall clock");
+  assert(/frameAgeSeconds\(newest\?\.validTimeUtc \?\? null, ageClockMs\)/.test(overlaySrc) && /formatUpdatedLabel\(newest\?\.validTimeUtc/.test(overlaySrc), "overlay ages frames on the replay clock and labels the newest frame's valid time");
+
+  // Never live tiles in replay: a live answer or live frame URLs are refused.
+  const liveAnswer = { frames: [{ ...replayFrames[17], textureUrl: "/radar/frames/x.png" }], newest: null, newestAgeSeconds: 0 };
+  assert(!acceptReplayFrames(liveAnswer, at).ok, "a live latest.json answer is refused in replay");
+  assert(!acceptReplayFrames({ mode: "replay", frames: [{ ...replayFrames[17], textureUrl: "/radar/frames/x.png" }] }, at).ok, "a live frame URL is refused in replay");
+  assert(replayFrames.every((f) => f.textureUrl.startsWith(REPLAY_FRAME_PREFIX)), "replay frames live under /radar/replay/frames/");
+
+  // Missing archived frame → the unavailable state.
+  const miss = acceptReplayFrames({ mode: "replay", frames: [] }, at);
+  assert(miss.ok === false && /no archived radar/.test(miss.error), `no archived frame → refused with a reason (${miss.error})`);
+  const noClock = acceptReplayFrames({ mode: "replay", frames: replayFrames }, null);
+  assert(noClock.ok === false, "no replay clock → nothing shown");
+  assert(/setLatest\(null\);\s*\n\s*setError\(checked\.error\)/.test(overlaySrc), "overlay clears the radar and shows its error chip when replay frames are missing (never keeps or swaps in live frames)");
+
+  // dev:replay puts the radar in replay mode.
+  const pkg = JSON.parse(readFileSync("package.json", "utf8"));
+  assert(/node scripts\/next-dev\.mjs --radar-replay/.test(pkg.scripts["dev:replay"]), "npm run dev:replay starts Next with --radar-replay");
+  assert(!/radar-replay/.test(pkg.scripts.dev), "npm run dev stays live");
+  const nextDev = readFileSync("scripts/next-dev.mjs", "utf8");
+  assert(/NEXT_PUBLIC_RADAR_MODE = "replay"/.test(nextDev) && /RADAR_MODE = "replay"/.test(nextDev), "--radar-replay sets NEXT_PUBLIC_RADAR_MODE and RADAR_MODE");
+  assert(/-v derecho-radar-replay:\/app\/replay/.test(pkg.scripts["radar:ingest"]) && /fetch_replay\.py/.test(pkg.scripts["radar:fetch-replay"]), "radar:ingest mounts the replay volume; radar:fetch-replay fills it");
+
+  // The real ingester: same selection, and /radar/replay.json never serves live frames.
+  if (!py) {
+    console.warn("  ⚠ Python replay checks skipped: no Python with numpy and Pillow");
+  } else {
+    const pyScript = `
+import json, sys
+sys.path.insert(0, "radar/ingester")
+from radar_core import select_replay_frames, parse_utc
+frames = json.loads(sys.stdin.read())
+out = {}
+for at in ["2026-12-14T21:32:50Z", "2026-12-14T21:01:00Z", "2026-12-14T22:07:00Z", "2026-12-14T20:50:00Z"]:
+    out[at] = [f["validTimeUtc"] for f in select_replay_frames(frames, parse_utc(at), 12, 30)]
+print(json.dumps(out))
+`;
+    const r = spawnSync(py, ["-c", pyScript], { input: JSON.stringify(replayFrames), encoding: "utf8" });
+    if (r.status !== 0) assert(false, `radar_core.select_replay_frames ran (${(r.stderr || "").trim().split("\n").pop()})`);
+    else {
+      const out = JSON.parse(r.stdout.trim().split("\n").pop());
+      for (const [a, got] of Object.entries(out)) {
+        assertEq(got, selectReplayFrames(replayFrames, Date.parse(a)).map((f) => f.validTimeUtc), `ingester picks the same frames as the overlay at ${a}`);
+      }
+    }
+
+    const hasFlask = spawnSync(py, ["-c", "import flask, requests"], { encoding: "utf8" }).status === 0;
+    if (!hasFlask) {
+      console.warn("  ⚠ ingester HTTP replay checks skipped: this Python lacks flask/requests (pip install -r radar/ingester/requirements.txt, or set RADAR_PYTHON)");
+    } else {
+      const { mkdtempSync, writeFileSync: wf, mkdirSync, rmSync } = await import("fs");
+      const { tmpdir } = await import("os");
+      const root = mkdtempSync(join(tmpdir(), "derecho-radar-"));
+      const rdir = join(root, "replay");
+      const ldir = join(root, "frames");
+      mkdirSync(rdir);
+      mkdirSync(ldir);
+      const png1 = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+      for (const f of replayFrames) {
+        wf(join(rdir, `${f.id}.png`), png1);
+        wf(join(rdir, `${f.id}.meta.json`), JSON.stringify({ product: "MergedReflectivityQCComposite_00.50", validTimeUtc: f.validTimeUtc, sourceKey: `CONUS/x/${f.id}.grib2.gz`, bounds: f.bounds, projection: "latlon", width: 1, height: 1, encoding: "png", archived: true }));
+      }
+      // A "live" frame in the live directory, valid at the replay time: it must never come back on the replay route.
+      wf(join(ldir, "LIVE.png"), png1);
+      wf(join(ldir, "LIVE.meta.json"), JSON.stringify({ validTimeUtc: "2026-12-14T21:32:30Z", sourceKey: "live", bounds: [-130, 20, -60, 55], width: 1, height: 1 }));
+      const httpScript = `
+import json, sys, os
+sys.path.insert(0, "radar/ingester")
+import ingest
+ingest.frames_index.append({"id": "LIVE", "validTimeUtc": "2026-12-14T21:32:30Z", "sourceKey": "live", "textureUrl": "/radar/frames/LIVE.png", "metaUrl": "/radar/frames/LIVE.meta.json", "width": 1, "height": 1, "bounds": [-130, 20, -60, 55]})
+c = ingest.app.test_client()
+def get(u):
+    r = c.get(u)
+    return {"status": r.status_code, "json": r.get_json(silent=True)}
+out = {
+  "ok": get("/radar/replay.json?at=2026-12-14T21:32:50Z"),
+  "missing": get("/radar/replay.json?at=2026-12-14T22:07:00Z"),
+  "noat": get("/radar/replay.json"),
+  "png": c.get("/radar/replay/frames/${replayFrames[17].id}.png").status_code,
+  "livepng": c.get("/radar/replay/frames/LIVE.png").status_code,
+  "trav": c.get("/radar/replay/frames/..%2Fframes%2FLIVE.png").status_code,
+  "health": get("/healthz")["json"],
+}
+print(json.dumps(out))
+`;
+      const h = spawnSync(py, ["-c", httpScript], { encoding: "utf8", env: { ...process.env, RADAR_REPLAY_DIR: rdir, RADAR_FRAMES_DIR: ldir, RADAR_LIVE: "off", RADAR_PALETTE_PATH: PALETTE_PATH } });
+      if (h.status !== 0) assert(false, `ingester replay route ran (${(h.stderr || "").trim().split("\n").pop()})`);
+      else {
+        const o = JSON.parse(h.stdout.trim().split("\n").pop());
+        const frames = o.ok.json?.frames ?? [];
+        assert(o.ok.status === 200 && o.ok.json.mode === "replay", "GET /radar/replay.json?at=… → 200, mode replay");
+        assert(frames.length === 12 && frames.every((f) => f.textureUrl.startsWith("/radar/replay/frames/")), "12 archived frames, all under /radar/replay/frames/");
+        assert(!frames.some((f) => f.id === "LIVE"), "the live frame at the same time is never served in replay");
+        assert(o.ok.json.newest.validTimeUtc === "2026-12-14T21:32:00Z" && Math.round(o.ok.json.newestAgeSeconds) === 50, "newest = 21:32Z, aged against the replay clock (50 s)");
+        assert(acceptReplayFrames(o.ok.json, at).ok, "the overlay accepts the ingester's replay answer");
+        assert(o.missing.status === 404 && (o.missing.json?.frames ?? []).length === 0, "no archived frame for the time → 404 with no frames");
+        assert(!acceptReplayFrames(o.missing.json, Date.parse("2026-12-14T22:07:00Z")).ok, "… and the overlay shows its unavailable state");
+        assert(o.noat.status === 400, "no replay time → 400");
+        assert(o.png === 200 && o.livepng === 404 && o.trav === 404, "replay frame files come from the replay directory only");
+        assert(o.health?.live === false && o.health?.replayFrames === replayFrames.length, "RADAR_LIVE=off: no live polling; healthz counts the archived frames");
+      }
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -599,6 +772,46 @@ console.log("  5i. snapshot via /api/radar/snapshot → radar.status 200");
     body: JSON.stringify({ view: "atlantis", meta }),
   });
   assert(bad.status === 400, `route refuses an unknown view → 400 (got ${bad.status})`);
+
+  // Live server: a replay snapshot is never passed to the agents as live.
+  const replayMeta = { ...meta, radarMode: "replay", replayClockUtc: "2026-12-14T21:32:50.000Z", newestValidTimeUtc: "2026-12-14T21:32:00Z", ageSeconds: 50 };
+  const liveRefuse = await fetch(`http://localhost:${NEXT_PORT}/api/radar/snapshot`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ view: "dfw", meta: replayMeta, image: png1x1 }),
+  });
+  assert(liveRefuse.status === 409, `live route refuses a replay snapshot → 409 (got ${liveRefuse.status})`);
+}
+
+// 5j. Replay-mode server (RADAR_MODE=replay, as npm run dev:replay sets): only replay snapshots reach the agents.
+console.log("  5j. snapshot route in replay mode");
+{
+  const REPLAY_NEXT_PORT = 3097;
+  const nextReplay = spawn("node", ["node_modules/next/dist/bin/next", "start", "-p", String(REPLAY_NEXT_PORT)], {
+    env: { ...process.env, PORT: String(REPLAY_NEXT_PORT), AGENT_API_KEY, RADAR_HUB_URL: `http://localhost:${HUB_PORT}`, RADAR_MODE: "replay" },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  nextReplay.on("error", () => {});
+  children.push(nextReplay);
+  await new Promise((resolve) => {
+    nextReplay.stdout.on("data", (d) => /Ready in|started on port|Server listening/i.test(d.toString()) && resolve());
+    setTimeout(resolve, 30000);
+  });
+  const png1x1 =
+    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+  const base = { view: "southeast", bounds: [-90, 28, -78, 37], product: "reflectivity", stale: false, hidden: false, warningsShown: true, warningsMode: "replay", frameCount: 12, capturedAt: new Date().toISOString() };
+  const post = (meta) => fetch(`http://localhost:${REPLAY_NEXT_PORT}/api/radar/snapshot`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ view: "southeast", meta, image: png1x1 }),
+  });
+  const liveSnap = await post({ ...base, newestValidTimeUtc: new Date().toISOString(), ageSeconds: 30 });
+  assert(liveSnap.status === 409, `replay route refuses a live snapshot → 409 (got ${liveSnap.status})`);
+  const rs = await post({ ...base, radarMode: "replay", replayClockUtc: "2026-12-14T21:32:50.000Z", newestValidTimeUtc: "2026-12-14T21:32:00Z", ageSeconds: 50 });
+  assert(rs.status === 200, `replay route passes a replay snapshot → 200 (got ${rs.status})`);
+  const st = await hubReq("/agent/command", { method: "POST", body: { command: "radar.status", args: { view: "southeast" } }, key: AGENT_API_KEY });
+  assert(st.status === 200 && st.body.meta?.radarMode === "replay" && st.body.meta?.replayClockUtc === "2026-12-14T21:32:50.000Z" && st.body.meta?.newestValidTimeUtc === "2026-12-14T21:32:00Z",
+    "radar.status tells the agents it is replay radar, the replay time and the frame's valid time");
 }
 
 // ---------------------------------------------------------------------------

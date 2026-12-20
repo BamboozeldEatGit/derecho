@@ -42,6 +42,17 @@ export async function POST(request: NextRequest) {
   if (!meta || typeof meta !== "object") {
     return NextResponse.json({ ok: false, error: "Missing meta" }, { status: 400 });
   }
+  // Replay mode (`npm run dev:replay` sets RADAR_MODE=replay): only a snapshot of
+  // the archived replay radar is passed to the agents, and a replay snapshot is
+  // never passed on as live. The browser says which it drew in meta.radarMode.
+  const serverMode = (process.env.RADAR_MODE || "").trim().toLowerCase() === "replay" ? "replay" : "live";
+  const metaMode = (meta as Record<string, unknown>).radarMode === "replay" ? "replay" : "live";
+  if (metaMode !== serverMode) {
+    return NextResponse.json(
+      { ok: false, error: `Radar is in ${serverMode} mode; refused a ${metaMode} snapshot` },
+      { status: 409 },
+    );
+  }
   if (image != null && (typeof image !== "string" || !image.startsWith("data:image/png;base64,"))) {
     return NextResponse.json({ ok: false, error: "image must be a PNG data URL" }, { status: 400 });
   }

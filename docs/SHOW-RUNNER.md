@@ -229,6 +229,14 @@ message says REPLAY.
    `VOICE_ON_AIR=gale` starts the hub with Gale on air, so the first warning
    exercises the handoff.
 
+   **Radar** (optional, for the radar overlay): start Docker Desktop, run
+   `npm run radar:fetch-replay` once (archived NOAA MRMS frames for the
+   replay window, about 160 MB), then keep `npm run radar:ingest` running in
+   its own terminal. `npm run dev:replay` puts the radar in replay mode, so it
+   shows the archived radar on the replay clock and never live radar
+   (docs/RADAR.md, "Replay mode"). Without the ingester the radar shows its
+   unavailable chip.
+
 2. **Start the four agents first**, one terminal each:
 
    ```
