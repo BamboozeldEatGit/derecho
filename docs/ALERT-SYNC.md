@@ -117,8 +117,22 @@ Fields: `kind` (`new` | `upgrade`), `id`, `event`, `emergencyLabel`, `tier`,
 `chips`, `severity`, `urgency`, `certainty`, `senderName`, `headline`, `sent`,
 `url`, `mode` (`replay` events must never be read as live), `at`.
 
-This is for a future show runner to wake presenters. There is no presenter
-logic here.
+Each event also carries `key`: one key per real event (VTEC
+`office.phenomenon.significance.etn`; watches share one number across
+offices), stable across updates.
+
+## `alert.update`
+
+One event for every update (NWS `Update` message, or one that references an
+alert in effect) after the baseline, with the same fields as `alert.new`
+plus `kind: "update"`, `replaces` (the ids it replaced) and
+`upgradedToEmergency`. It goes to the `/agent` namespace only (`agent.event`
+with `type: "alert.update"`); browsers and the webhook are unchanged. The show
+runner uses it to re-announce an update only when severity rises or the NWS
+tags change.
+
+The show runner (docs/SHOW-RUNNER.md) wakes the presenters from these events.
+There is no presenter logic in the sync.
 
 ## tab.go rule
 
