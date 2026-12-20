@@ -84,7 +84,9 @@ Typed in `lib/alerts/types.ts` (`AlertOverlayData`). Built in
 `lib/alerts/overlay-data.mjs`.
 
 - `counter`: counts by NWS event name, one per real event (the zone segments
-  of one warning, or one watch number across offices, count once). `items` is
+  of one warning, or one watch number across offices, count once). A Tornado /
+  Flash Flood Emergency counts under its own name (`emergencyLabel`), so it
+  never hides inside the warnings count. `items` is
   the 3 most severe types through advisories; `label` is the NWS name, plural
   when the count is not 1 ("Tornado Warnings"). `visible: false` when nothing
   is active. `totals` by tier.
@@ -97,7 +99,12 @@ Typed in `lib/alerts/types.ts` (`AlertOverlayData`). Built in
   the NWS chips (Observed, Radar indicated, 70 mph wind, 1.75 in hail, PDS,
   damage threat).
 - `bug`: the sync's clock (`time`, `label`, `zone`, `rate`). In replay it is
-  the replayed time, running at the replay speed.
+  the replayed time, running at the replay speed. `bug.focus` is where the
+  most severe weather is: the most severe active event whose areas all sit in
+  one time zone by state (`timeZone`, `label`, `zone`, `event`, `place`);
+  states split across zones are never guessed, and the NWS headline zone is
+  not used (it is the issuing office's zone). `null` when none qualifies; the
+  bug then uses the coverage zone.
 - `status`: `state` (`starting` | `ok` | `stale` | `error`), `stale`,
   `mode` (`live` | `replay`), `lastSuccessAt`, `feedUpdated`, `error`,
   `lastChanges`, `activeCount`.

@@ -39,11 +39,13 @@ const serverSnapshot: AppState = {
 };
 const getServerSnapshot = () => serverSnapshot;
 
-function OverlayAnim({ phase, offsetX, offsetY, zIndex, children }: {
+function OverlayAnim({ phase, offsetX, offsetY, zIndex, selfAnimated, children }: {
   phase: AnimationPhase;
   offsetX: number;
   offsetY: number;
   zIndex: number;
+  /** the overlay runs its own enter/leave motion: no wrapper fade or blur */
+  selfAnimated?: boolean;
   children: React.ReactNode;
 }) {
   const [revealed, setRevealed] = useState(phase !== "entering");
@@ -57,6 +59,14 @@ function OverlayAnim({ phase, offsetX, offsetY, zIndex, children }: {
 
   const isLeaving = phase === "leaving";
   const show = !isLeaving && revealed;
+
+  if (selfAnimated) {
+    return (
+      <div className="absolute inset-0" style={{ zIndex, transform: `translate(${offsetX}px, ${offsetY}px)` }}>
+        {children}
+      </div>
+    );
+  }
 
   return (
     <div
@@ -284,6 +294,7 @@ export default function StreamOut() {
           offsetX={s.offsetX}
           offsetY={s.offsetY}
           zIndex={config.priority}
+          selfAnimated={config.selfAnimated}
         >
           <OverlayComponent id={s.id} phase={s.phase} transitionKey={transitionKeys[s.id] ?? 0} props={liveOverlayProps[s.id] ?? {}} />
         </OverlayAnim>

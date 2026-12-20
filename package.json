@@ -17,6 +17,7 @@
     "test:alerts": "node scripts/test-alerts.mjs",
     "test:runner": "node scripts/test-show-runner.mjs",
     "test:cameras": "node scripts/test-cameras.mjs",
+    "test:overlays": "node scripts/test-overlays.mjs",
     "voice:say": "node --env-file-if-exists=.env scripts/voice-say.mjs",
     "alerts:sync": "node --env-file-if-exists=.env scripts/alert-sync.mjs",
     "alerts:replay": "node --env-file-if-exists=.env scripts/alert-sync.mjs --replay test/fixtures/alerts/replay-2026-12-14-southeast --speed 10",

@@ -1,7 +1,9 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  // The dev indicator ("N" badge, bottom left) would be captured by the OBS
+  // browser source on /streamout and sit on top of the bug.
+  devIndicators: false,
 };
 
 export default nextConfig;

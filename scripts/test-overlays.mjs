@@ -1,0 +1,273 @@
+#!/usr/bin/env node
+// test:overlays — the Derecho broadcast overlays (bug, alert-counter,
+// alert-box, lower-third): registry and prop schema, the data states
+// (unknown -> nothing, stale -> dimmed, never a made-up value), the Figma
+// tokens and sizes, and a server render of each overlay's view with data built
+// from the real Dec 14 2026 replay set (test/fixtures/alerts). No network.
+//
+// Usage: npm run test:overlays
+
+import { build } from "esbuild";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, dirname } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { createElement as h } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+
+import * as F from "../lib/overlays/format.mjs";
+import { buildOverlayData, boxItem, areasTimeZone } from "../lib/alerts/overlay-data.mjs";
+import { loadReplaySet, snapshotBody } from "../lib/alerts/feed.mjs";
+import { createAlertTracker } from "../lib/alerts/diff.mjs";
+import { isDataOverlay, extraDataIds, overlayList, overlayStage } from "../lib/show-runner/overlays.mjs";
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+const REPLAY_DIR = join(ROOT, "test/fixtures/alerts/replay-2026-12-14-southeast");
+
+let passed = 0;
+let failed = 0;
+const failures = [];
+function check(name, cond, detail) {
+  if (cond) {
+    passed++;
+    console.log(`  \u2713 ${name}`);
+  } else {
+    failed++;
+    failures.push(name);
+    console.log(`  \u2717 ${name}${detail !== undefined ? ` -- ${typeof detail === "string" ? detail : JSON.stringify(detail).slice(0, 600)}` : ""}`);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Bundle the registry and the overlay views for Node (react stays external).
+const tmp = mkdtempSync(join(tmpdir(), "derecho-overlays-"));
+const entry = join(tmp, "entry.tsx");
+writeFileSync(
+  entry,
+  `export { overlays } from "@/user/overlays/registry";
+export { BugView } from "@/user/overlays/bug/BugOverlay";
+export { AlertCounterView } from "@/user/overlays/alert-counter/AlertCounterOverlay";
+export { AlertBoxView, AlertBoxCard, BOX_TOP, BOX_TOP_BELOW_COUNTER } from "@/user/overlays/alert-box/AlertBoxOverlay";
+export { LowerThirdView } from "@/user/overlays/lower-third/LowerThirdOverlay";
+`,
+);
+const outfile = join(tmp, "bundle.mjs");
+await build({
+  entryPoints: [entry],
+  bundle: true,
+  format: "esm",
+  platform: "node",
+  outfile,
+  jsx: "automatic",
+  logLevel: "error",
+  alias: { "@": ROOT },
+  loader: { ".css": "empty", ".json": "json" },
+  external: ["react", "react-dom", "react/jsx-runtime", "framer-motion", "socket.io-client"],
+  nodePaths: [join(ROOT, "node_modules")],
+});
+// Resolve the externals from the repo's node_modules.
+writeFileSync(join(tmp, "package.json"), JSON.stringify({ type: "module" }));
+const { symlinkSync } = await import("node:fs");
+symlinkSync(join(ROOT, "node_modules"), join(tmp, "node_modules"), "dir");
+const M = await import(pathToFileURL(outfile).href);
+const render = (el) => renderToStaticMarkup(el);
+
+// ---------------------------------------------------------------------------
+console.log("1. Registry and props");
+{
+  const ids = M.overlays.map((o) => o.id);
+  check("bug, alert-counter, alert-box and lower-third are registered next to radar", ["radar", "bug", "alert-counter", "alert-box", "lower-third"].every((id) => ids.includes(id)), ids);
+  check("no ticker is registered (no Figma design yet)", !ids.some((id) => /ticker/.test(id)), ids);
+  const by = Object.fromEntries(M.overlays.map((o) => [o.id, o]));
+  check("bug, counter and box are kind data; lower third is editorial", ["bug", "alert-counter", "alert-box", "radar"].every((id) => by[id].kind === "data") && by["lower-third"].kind === "editorial");
+  check("the overlay tools treat bug, counter and box as data and the lower third as editorial", ["bug", "alert-counter", "alert-box"].every((id) => isDataOverlay(id, [])) && !isDataOverlay("lower-third", []));
+  check("DERECHO_DATA_OVERLAYS still adds ids", isDataOverlay("my-feed", extraDataIds({ DERECHO_DATA_OVERLAYS: "my-feed" })) && !isDataOverlay("my-feed", extraDataIds({})));
+  const lt = by["lower-third"];
+  const keys = (lt.props ?? []).map((p) => p.key);
+  check("lower third props: headline, details, alertType (+ icon, timeZone, showTime)", ["headline", "details", "alertType", "icon", "timeZone", "showTime"].every((k) => keys.includes(k)), keys);
+  const alertType = lt.props.find((p) => p.key === "alertType");
+  check("alert types are NWS names, capitalised, with a none option", alertType.options[0].value === "none" && alertType.options.slice(1).every((o) => /^([A-Z][a-z]+ )+(Warning|Watch|Emergency)$/.test(o.value)), alertType.options.map((o) => o.value));
+  check("every prop has a valid type and default", M.overlays.every((o) => (o.props ?? []).every((p) => ["string", "number", "boolean", "color", "select", "button"].includes(p.type) && "default" in p && (p.type !== "select" || p.options.some((x) => x.value === p.default)))));
+  check("data overlays have no presenter-facing text props", ["bug", "alert-counter", "alert-box"].every((id) => (by[id].props ?? []).every((p) => p.type !== "string")));
+  check("the new overlays run their own motion (selfAnimated)", ["bug", "alert-counter", "alert-box", "lower-third"].every((id) => by[id].selfAnimated === true));
+  check("lower third enter 1350 ms / leave 1000 ms (Figma 72:527)", lt.animation.enter === 1350 && lt.animation.leave === 1000);
+  check("stacking: radar < lower third < bug < counter < box", by.radar.priority < lt.priority && lt.priority < by.bug.priority && by.bug.priority < by["alert-counter"].priority && by["alert-counter"].priority < by["alert-box"].priority);
+}
+
+// ---------------------------------------------------------------------------
+console.log("\n2. Tokens and helpers (Figma values)");
+{
+  check("alert colours match Figma (emergency, severe warning, warning, watch, advisory)", F.ALERT_COLOR.emergency === "#E724AB" && F.ALERT_COLOR["severe-warning"] === "#F54842" && F.ALERT_COLOR.warning === "#FA8927" && F.ALERT_COLOR.watch === "#FAD03E" && F.ALERT_COLOR.advisory === "#5CD0EA");
+  check("tag chip tints match Figma (#3D1F1C red, #3E2C17 orange, #3E3A1C yellow, #3A1831 pink)", F.tint20("#F54842") === "#3D1F1C" && F.tint20("#FA8927") === "#3E2C17" && F.tint20("#FAD03E") === "#3E3A1C" && F.tint20("#E724AB") === "#3A1831", [F.tint20("#F54842"), F.tint20("#FA8927"), F.tint20("#FAD03E"), F.tint20("#E724AB")]);
+  check("mint is the only UI accent; Forest is #011B16", F.COLOR.mint === "#4ADB94" && F.COLOR.forest === "#011B16");
+  check("design tiers: Tornado Warning severe, Severe Thunderstorm Warning warning, emergency label emergency",
+    F.designTier({ event: "Tornado Warning", tier: "short-fused-warning" }) === "severe-warning" &&
+    F.designTier({ event: "Severe Thunderstorm Warning", tier: "short-fused-warning" }) === "warning" &&
+    F.designTier({ event: "Tornado Warning", tier: "emergency", emergencyLabel: "Tornado Emergency" }) === "emergency" &&
+    F.designTier({ event: "Tornado Watch", tier: "watch" }) === "watch" &&
+    F.designTier({ event: "Special Weather Statement", tier: "statement" }) === null);
+  check("zones read as CT/ET/MT/PT", F.genericZone("CST") === "CT" && F.genericZone("EDT") === "ET" && F.untilText("Until 4:45 PM CST") === "Until 4:45 PM CT" && F.untilText(null) === null);
+  check("places keep NWS names, grouped by state, then '+N more'", JSON.stringify(F.placeCandidates(["Coffee, AL", "Dale, AL", "Pinellas, FL"])) === JSON.stringify(["Coffee and Dale, AL; Pinellas, FL", "Coffee and Dale, AL +1 more", "Coffee, AL +2 more"]));
+  check("time zone by state; split states are never guessed", areasTimeZone(["Coffee, AL"]) === "America/Chicago" && areasTimeZone(["Pinellas, FL"]) === null && areasTimeZone(["Coffee, AL", "Fulton, GA"]) === null);
+  check("box until in the area's own zone (NWS wrote EST for Coffee County, AL)", F.boxUntil({ until: "2026-12-14T22:15:00Z", untilLabel: "Until 5:15 PM EST", areas: ["Coffee, AL"] }) === "Until 4:15 PM CT");
+  check("box until falls back to the NWS label for a split state", F.boxUntil({ until: "2026-12-14T22:15:00Z", untilLabel: "Until 5:15 PM EST", areas: ["Pinellas, FL"] }) === "Until 5:15 PM ET");
+  check("no end time: no until chip (never invented)", F.boxUntil({ until: null, untilLabel: null, areas: ["Coffee, AL"] }) === null);
+  const bug = { time: "2026-12-14T21:32:00.000Z", rate: 10 };
+  check("sync clock runs forward at the replay rate", F.syncClockMs(bug, 1000, 7000) === Date.parse(bug.time) + 60_000);
+  check("sync clock: no time, no clock", F.syncClockMs(null, 0, 0) === null && F.syncClockMs({ time: "nope" }, 0, 0) === null);
+  check("icons: every lower-third topic icon and the alert icons exist", F.TOPIC_ICONS.every((k) => F.ICON_SET[k]) && F.iconForEvent("Tornado Warning") === "basics/tornado" && F.iconForEvent("Severe Thunderstorm Warning") === "severe/severe-thunderstorm");
+}
+
+// ---------------------------------------------------------------------------
+console.log("\n3. Data states (unknown, stale, ok)");
+const set = loadReplaySet(REPLAY_DIR);
+const snapAt = (pred) => set.snapshots.find(pred);
+const coffeeSnap = snapAt((s) => snapshotBody(set, s).features.some((f) => f.properties.event === "Tornado Warning" && /Coffee/.test(f.properties.areaDesc)));
+const firstSnap = set.snapshots[0];
+function dataAt(snap, { stale = false, box = true } = {}) {
+  const tr = createAlertTracker();
+  tr.apply(snapshotBody(set, snap).features, snap.ms);
+  const active = tr.active();
+  const tw = active.find((a) => a.event === "Tornado Warning" && /Coffee/.test(a.areaDesc ?? ""));
+  const status = { state: stale ? "stale" : "ok", stale, mode: "replay", lastSuccessAt: snap.t, activeCount: active.length };
+  const d = buildOverlayData({ active, nowMs: snap.ms, timeZone: "America/Chicago", status, mode: "replay", boxQueue: box && tw ? [{ ...boxItem(tw, { timeZone: "America/Chicago" }), addedAt: snap.t }] : [] });
+  d.bug.rate = 10;
+  return d;
+}
+const none = buildOverlayData({ active: [], nowMs: firstSnap.ms, timeZone: "America/Chicago", status: { state: "error", stale: true, mode: "replay", lastSuccessAt: null, activeCount: null }, mode: "replay" });
+const before = dataAt(firstSnap);
+const during = dataAt(coffeeSnap);
+const stale = dataAt(coffeeSnap, { stale: true });
+{
+  check("the replay has the Coffee County, AL Tornado Warning", !!coffeeSnap && during.box.queue.length === 1, coffeeSnap?.t);
+  check("unknown: no data and a feed that never answered are both unknown", F.dataState(null) === "unknown" && F.dataState(none) === "unknown");
+  check("stale and ok", F.dataState(stale) === "stale" && F.dataState(during) === "ok");
+  check("unknown: no chips, no box, no bug time", F.counterChips(none).length === 0 && F.boxContent(none) === null && F.bugTimeText(none, 0, 0) === null && F.bugTimeText(null, 0, 0) === null);
+  check("unknown: the lower third keeps the default tile (no alert colour without data)", F.lowerThirdTile(none, { alertType: "Tornado Warning" }).alertActive === false && F.lowerThirdTile(null, { alertType: "Tornado Warning" }).background === F.COLOR.surfaceRaised);
+  const empty = buildOverlayData({ active: [], nowMs: firstSnap.ms, timeZone: "America/Chicago", status: { state: "ok", stale: false, lastSuccessAt: firstSnap.t }, mode: "replay" });
+  check("nothing active: counter hidden (never '0 alerts')", F.counterChips(empty).length === 0);
+}
+
+// ---------------------------------------------------------------------------
+console.log("\n4. Counter");
+{
+  const chips = F.counterChips(during);
+  check("3 chips at most, most severe first", chips.length >= 1 && chips.length <= 3 && chips[0].tier === "severe-warning", chips);
+  check("singular for a count of 1 ('1 Tornado Warning')", chips[0].count === 1 && chips[0].label === "Tornado Warning", chips[0]);
+  check("plural from the NWS name otherwise ('4 Flash Flood Warnings')", chips.some((c) => c.count > 1 && /Warnings$|Watches$/.test(c.label)), chips);
+  check("nationwide counts straight from the sync (nothing added)", chips.every((c) => during.counter.items.some((i) => i.count === c.count)));
+  const html = render(h(M.AlertCounterView, { chips, stale: false }));
+  check("render: chips at x 96, y 54, 32 px high, 6 px radius, black text", /left:96px;top:54px;height:32px/.test(html) && /border-radius:6px/.test(html) && /color:#000000/.test(html), html.slice(0, 400));
+  check("render: count SemiBold 18, name Medium 18", /font-weight:600/.test(html) && /font-weight:500/.test(html) && /font-size:18px/.test(html));
+  check("render: alert colour chips", html.includes("background:#F54842") && html.includes("background:#FA8927"));
+  const st = render(h(M.AlertCounterView, { chips: F.counterChips(stale), stale: true }));
+  check("stale: same real counts, dimmed", st.includes('data-stale="true"') && /opacity:0.55/.test(st) && st.includes("Tornado Warning"));
+  const unk = render(h(M.AlertCounterView, { chips: F.counterChips(none), stale: false }));
+  check("unknown: no chips rendered", !/data-chip/.test(unk));
+}
+
+// ---------------------------------------------------------------------------
+console.log("\n5. New alert box");
+{
+  const b = F.boxContent(during);
+  check("box: the NWS name exactly, alert colour, icon", b.name === "Tornado Warning" && b.color === "#F54842" && b.icon === "basics/tornado", b);
+  check("box: place from the NWS areas", b.places[0] === "Coffee, AL", b.places);
+  check("box: until in the county's own zone (Central)", b.until === "Until 4:15 PM CT", b.until);
+  check("box: one NWS tag only", b.tag === "Radar indicated", b.tag);
+  const html = render(h(M.AlertBoxView, { box: b, place: b.places[0], stale: false }));
+  check("render: card min 560, padding 24, radius 12, surface + border", /min-width:560px/.test(html) && /padding:24px/.test(html) && /border-radius:12px/.test(html) && html.includes("#0F1513") && html.includes("1px solid #1D2522"));
+  check("render: 36 px icon tile in the alert colour with a black icon", /width:36px;height:36px;border-radius:8px;background:#F54842/.test(html) && /stroke="#000000"/.test(html));
+  check("render: name Medium 26 in alert colour; place Regular 48 white, one line", /color:#F54842;font-weight:500;font-size:26px/.test(html) && /color:#F6F9F8;font-weight:400;font-size:48px;line-height:56px;white-space:nowrap/.test(html));
+  check("render: until chip surface-raised + muted; tag chip 20% tint + alert colour", html.includes("background:#151C1A;color:#9EA7A4") && html.includes("background:#3D1F1C;color:#F54842"));
+  check("render: top centre at y 54", /top:54px;display:flex;justify-content:center/.test(html));
+  const below = render(h(M.AlertBoxView, { box: b, place: b.places[0], top: M.BOX_TOP_BELOW_COUNTER, stale: false }));
+  check("clear of the counter: drops to y 102 when needed", M.BOX_TOP_BELOW_COUNTER === 102 && /top:102px/.test(below));
+  check("unknown / empty queue: nothing drawn", render(h(M.AlertBoxView, { box: null, place: null, stale: false })) === '<div data-overlay="alert-box" data-empty="true"></div>' && F.boxContent(before) === null);
+  const st = F.boxContent(stale);
+  check("stale: the real box stays, dimmed", st?.name === "Tornado Warning" && /opacity:0.55/.test(render(h(M.AlertBoxView, { box: st, place: st.places[0], stale: true }))));
+  const emergency = F.boxContent({ ...during, box: { queue: [{ ...during.box.queue[0], emergency: true, emergencyLabel: "Tornado Emergency", tier: "emergency" }] } });
+  check("emergency label and colour (Figma Tornado Emergency)", emergency.name === "Tornado Emergency" && emergency.color === "#E724AB" && emergency.tagBg === "#3A1831");
+}
+
+// ---------------------------------------------------------------------------
+console.log("\n6. Stream bug");
+{
+  const t = F.bugTimeText(during, 0, 0);
+  check("bug time: the sync clock where the most severe weather is (Coffee County, AL: Central)", t === "3:32 PM CT" && during.bug.focus?.timeZone === "America/Chicago", { t, focus: during.bug.focus });
+  check("bug time runs at the replay rate (10x: 6 s later is 1 min later)", F.bugTimeText(during, 0, 6000) === "3:33 PM CT");
+  check("bug time is the replay time (Dec 14 2026), not the machine clock", during.bug.time.startsWith("2026-12-14T21:32"), during.bug.time);
+  const html = render(h(M.BugView, { variant: "default", markOnly: false, timeText: t, stale: false }));
+  check("render: bottom left at x 96, y 964, 40 px high, 8 px gap", /left:96px;top:964px;height:40px/.test(html) && /gap:8px/.test(html));
+  check("render: mint mark with the ink swirl", html.includes('fill="#4ADB94"') && html.includes('fill="#080E0C"'));
+  check("render: text slot clipped, min 163 px, Geist Light 32/40", /height:40px;min-width:163px;overflow:hidden/.test(html) && /font-weight:300;font-size:32px;line-height:40px/.test(html));
+  check("render: wordmark, time, then the duplicate wordmark (loop buffer); cycling", (html.match(/>Derecho</g) ?? []).length === 2 && html.includes(">3:32 PM CT<") && html.includes("derecho-bug-strip--cycle"));
+  const noData = render(h(M.BugView, { variant: "default", markOnly: false, timeText: null, stale: false }));
+  check("no data: wordmark only, no cycle, no time", !noData.includes("derecho-bug-strip--cycle") && (noData.match(/>Derecho</g) ?? []).length === 1 && !/PM|AM/.test(noData));
+  const markOnly = render(h(M.BugView, { variant: "default", markOnly: true, timeText: t, stale: false }));
+  check("mark only: text slot hidden (lower third up)", /data-mark-only="true"/.test(markOnly) && /overflow:hidden;opacity:0/.test(markOnly));
+  const white = render(h(M.BugView, { variant: "white", markOnly: false, timeText: null, stale: false }));
+  const ink = render(h(M.BugView, { variant: "ink", markOnly: false, timeText: null, stale: false }));
+  check("White: no circle, white swirl", !white.includes("<circle") && white.includes('fill="#F6F9F8"') && /drop-shadow/.test(white));
+  check("Ink: ink circle, mint swirl, ink text, no shadow", ink.includes('<circle cx="20" cy="20" r="20" fill="#080E0C"') && ink.includes('fill="#4ADB94"') && ink.includes("color:#080E0C") && !/drop-shadow/.test(ink));
+  const st = render(h(M.BugView, { variant: "default", markOnly: false, timeText: t, stale: true }));
+  check("stale: the time is dimmed", /data-stale="true"/.test(st) && /data-part="time"[^>]*opacity:0.55/.test(st));
+}
+
+// ---------------------------------------------------------------------------
+console.log("\n7. Lower third");
+{
+  const tile = F.lowerThirdTile(during, { alertType: "Tornado Warning", icon: "auto" });
+  check("active alert type: alert-colour tile with a black icon", tile.alertActive && tile.background === "#F54842" && tile.iconColor === "#000000" && tile.icon === "basics/tornado", tile);
+  const inactive = F.lowerThirdTile(during, { alertType: "Hurricane Warning", icon: "auto" });
+  check("alert type not active: default tile (no colour for drama)", !inactive.alertActive && inactive.background === "#151C1A" && inactive.iconColor === "#F6F9F8");
+  const general = F.lowerThirdTile(during, { alertType: "none", icon: "auto" });
+  check("general story: default tile, default icon", general.background === "#151C1A" && general.icon === "basics/cloud-lightning");
+  check("chosen topic icon is used", F.lowerThirdTile(during, { alertType: "none", icon: "severe/supercell" }).icon === "severe/supercell");
+  const html = render(h(M.LowerThirdView, { headline: "Storms firing along the dryline", place: "Western Oklahoma", timeText: "4:12 PM CT", tile: general, mode: "visible" }));
+  check("render: bar x 152-1824 at y 952, 64 high (mask at x 136, bar at +16)", /left:136px;top:952px;width:1688px;height:64px/.test(html) && /left:16px;top:0;width:1672px;height:64px/.test(html));
+  check("render: surface, border, radius 12, padding 12/24, gap 16", html.includes("background:#0F1513;border:1px solid #1D2522;border-radius:12px") && /gap:16px;padding-left:12px;padding-right:24px/.test(html));
+  check("render: 40 px tile, 24 px icon; headline Medium 30 one line", /width:40px;height:40px;border-radius:8px/.test(html) && /<svg width="24" height="24"/.test(html) && /font-weight:500;font-size:30px;line-height:39px;color:#F6F9F8;white-space:nowrap/.test(html));
+  check("render: place and time Regular 22 muted with 20 px icons and a divider", /font-weight:400;font-size:22px;line-height:28.6px;color:#9EA7A4/.test(html) && /<svg width="20" height="20"[^>]*data-icon="map\/location"/.test(html) && /data-icon="broadcast\/hourly"/.test(html) && /width:2px;height:20px;background:#1D2522/.test(html));
+  check("render: shimmer layer behind the content, 7.5% white, 22 px blur", html.includes("derecho-lt-shimmer") && /rgba\(255,255,255,0.075\);filter:blur\(22px\)/.test(html) && html.indexOf("derecho-lt-shimmer") < html.indexOf('data-part="tile"'));
+  check("render: no 'Live' tag", !/\bLive\b|\bLIVE\b/.test(html));
+  const noTime = render(h(M.LowerThirdView, { headline: "x", place: "Western Oklahoma", timeText: null, tile: general, mode: "visible" }));
+  check("no data: the time is left out, never made up", !/data-part="time"/.test(noTime) && /data-part="place"/.test(noTime));
+  const entering = render(h(M.LowerThirdView, { headline: "x", place: null, timeText: null, tile: general, mode: "entering" }));
+  const exiting = render(h(M.LowerThirdView, { headline: "x", place: null, timeText: null, tile: general, mode: "exiting" }));
+  check("motion classes: mask opens then text fades in; exit reverses", entering.includes("derecho-lt-mask--entering") && entering.includes("derecho-lt-text--entering") && exiting.includes("derecho-lt-mask--exiting") && exiting.includes("derecho-lt-text--exiting"));
+  const drop = render(h(M.LowerThirdView, { headline: "x", place: "P", timeText: "T", tile: general, mode: "visible", drop: 1 }));
+  check("a long headline drops the time first", !/data-part="time"/.test(drop) && /data-part="place"/.test(drop));
+  check("lower third time follows the sync clock (focus zone)", F.bugTimeText(during, 0, 0) === "3:32 PM CT");
+}
+
+// ---------------------------------------------------------------------------
+console.log("\n8. Presenter overlay tools");
+{
+  const schema = M.overlays.map((o) => ({ id: o.id, name: o.name, kind: o.kind, animation: o.animation, props: o.props }));
+  const state = { live: [{ id: "bug" }, { id: "alert-counter" }], tabs: { blue: { name: "Blue", overlays: [], explicitOff: [] } }, liveOverlayProps: {} };
+  const sent = [];
+  const command = async (c, args) => {
+    sent.push(c);
+    if (c === "voice.status") return { ok: true, status: 200, body: { onAir: "cheif" } };
+    if (c === "overlays.list") return { ok: true, status: 200, body: { overlays: schema } };
+    if (c === "state.get") return { ok: true, status: 200, body: state };
+    if (c === "tab.stage") return { ok: true, status: 200, body: { tab: args.tab, overlayId: args.overlayId, enabled: true } };
+    return { ok: false, status: 400, body: { error: "?" } };
+  };
+  const ctx = { speaker: "cheif", command, extra: [] };
+  const list = await overlayList(ctx);
+  check("overlay_list: lower third editorial; bug, counter, box, radar data", list.ok && list.editorial.map((o) => o.id).join() === "lower-third" && ["bug", "alert-counter", "alert-box", "radar"].every((id) => list.dataOverlays.includes(id)), list);
+  const ok = await overlayStage(ctx, { tab: "blue", overlayId: "lower-third", props: { headline: "Test" } });
+  check("overlay_stage stages the lower third", ok.ok === true, ok);
+  for (const id of ["bug", "alert-counter", "alert-box"]) {
+    const r = await overlayStage(ctx, { tab: "blue", overlayId: id });
+    check(`overlay_stage refuses the data overlay ${id}`, r.ok === false && r.refused === true && r.status === 403, r);
+  }
+}
+
+rmSync(tmp, { recursive: true, force: true });
+console.log(`\n${passed} passed, ${failed} failed`);
+if (failed) {
+  console.log("Failures:\n" + failures.map((f) => `  - ${f}`).join("\n"));
+  process.exit(1);
+}

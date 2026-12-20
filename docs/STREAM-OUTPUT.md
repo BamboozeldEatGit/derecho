@@ -1,0 +1,146 @@
+# Stream output (OBS)
+
+Everything Derecho puts on air is drawn by one page: `/streamout`. It renders
+whatever is live in the overlay controller (radar, stream bug, alert counter,
+new alert box, lower third) on a transparent 1920×1080 frame. OBS shows it as
+a browser source on top of the camera, footage or radar scene.
+
+## The overlays
+
+All of them are built from the Figma file "Derecho" (page **Overlays**) and
+registered in `user/overlays/registry.ts`. Positions are Figma pixels on the
+1920×1080 frame.
+
+| id | Kind | What it is | Where |
+|---|---|---|---|
+| `radar` | data | Derecho radar (docs/RADAR.md) | full frame, lowest |
+| `bug` | data | Stream bug: the Derecho mark, then a text slot that rolls between the wordmark and the local time where the most severe weather is (4 s each, 0.5 s roll). Mark only while the lower third is up. Prop `variant`: Default, White (busy footage), Ink (bright skies, snow, daylight), Mark only. | x 96, bottom y 1004 |
+| `alert-counter` | data | The 3 most severe active alert types nationwide, in alert-colour chips with black text ("1 Tornado Warning", "4 Flash Flood Warnings"). Hidden when nothing is active. | x 96, y 54 |
+| `alert-box` | data | New alert box: drops in from the top when a new Tornado / Severe Thunderstorm / Flash Flood Warning (or an emergency) is issued. Alert name, place, until time and one NWS tag. One at a time, most severe first. Drops below the counter if the counter reaches under it. | top centre, y 54 |
+| `lower-third` | editorial | One-line story bar: topic tile, headline, place and local time. Props `headline`, `details` (place), `alertType` (NWS name; the tile takes the alert colour only while that alert type is active), `icon`, `timeZone`, `showTime`. | x 152–1824, y 952 |
+
+There is no ticker yet: it has no Figma design.
+
+**Data overlays** read the alert sync (`useAlertData()`, docs/ALERT-SYNC.md).
+They never show a made-up value: with no data (the sync has never had a good
+poll) the counter and box draw nothing and the bug shows only the wordmark;
+when the feed is stale they keep the last real values, dimmed. The bug and the
+lower third run the sync's clock, so in replay mode they show the replay time.
+The local time "where the weather is" comes from the most severe alert whose
+areas sit in one time zone (by state); states split across zones are never
+guessed, and then the coverage zone (`ALERT_TIMEZONE`) is used, always shown
+with its zone.
+
+**Editorial overlays** belong to the presenter on air (overlay tools,
+docs/SHOW-RUNNER.md). Presenters cannot stage data overlays: the tools refuse
+any overlay with `kind: "data"` in the registry, the ids in
+`lib/show-runner/overlays.mjs`, or `DERECHO_DATA_OVERLAYS`.
+
+Scene changes follow the tab.go neutral rule (docs/ALERT-SYNC.md): a tab that
+does not mention the data overlays leaves them on air. Put the data overlays
+and radar on air once in a base tab (green), and stage lower thirds on other
+tabs.
+
+## Running it
+
+On the show PC (Node 24+, Docker for the radar ingester):
+
+```bash
+npm install
+cp .env.example .env        # fill in AGENT_API_KEY, AGENT_ADMIN_KEY, NWS_USER_AGENT, ...
+npm run radar:ingest        # terminal 1: radar data (Docker)
+npm run dev                 # terminal 2: app :3001, hub :3002, live alert sync, show runner
+```
+
+For a rehearsal with the recorded 14 Dec 2026 severe day instead of the live
+feed: `npm run dev:replay` (replay at 10x, looping; everything it publishes is
+marked `mode: "replay"`).
+
+Then put the base look on air once (Agent Mode must be on: `/settings` →
+Agent Mode, or the admin key):
+
+```bash
+for id in radar bug alert-counter alert-box; do
+  curl -s -X POST http://localhost:3002/agent/command -H "Authorization: Bearer $AGENT_ADMIN_KEY" \
+    -H "Content-Type: application/json" -d "{\"command\":\"tab.stage\",\"args\":{\"tab\":\"green\",\"overlayId\":\"$id\",\"enabled\":true}}"
+done
+curl -s -X POST http://localhost:3002/agent/command -H "Authorization: Bearer $AGENT_ADMIN_KEY" \
+  -H "Content-Type: application/json" -d '{"command":"tab.go","args":{"tab":"green"}}'
+```
+
+(Or open `http://localhost:3001`, tick those overlays in Preview Green and
+press TRANSITION.)
+
+A lower third by hand, on the blue tab:
+
+```bash
+curl -s -X POST http://localhost:3002/agent/command -H "Authorization: Bearer $AGENT_ADMIN_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"command":"tab.stage","args":{"tab":"blue","overlayId":"lower-third","enabled":true,"props":{"headline":"Storms firing along the dryline","details":"Western Oklahoma"}}}'
+curl -s -X POST http://localhost:3002/agent/command -H "Authorization: Bearer $AGENT_ADMIN_KEY" \
+  -H "Content-Type: application/json" -d '{"command":"tab.go","args":{"tab":"blue"}}'
+```
+
+To take it down, stage it off on another tab and take that tab:
+`tab.stage {"tab":"yellow","overlayId":"lower-third","enabled":false}`, then
+`tab.go {"tab":"yellow"}`.
+
+In dev mode the Next.js dev badge is switched off (`next.config.ts`), so
+nothing extra lands on the output. For a long show, `npm run build` then
+`npm run start` (with the hub, sync and runner started as in `npm run dev`)
+is lighter on the PC.
+
+## OBS: the browser source
+
+1. In OBS, add a **Browser** source to every scene that carries graphics
+   (usually one scene, with the camera or footage below it). Name it
+   "Derecho overlays".
+2. Settings:
+   - **URL**: `http://localhost:3001/streamout`
+   - **Width**: `1920`, **Height**: `1080`
+   - **Use custom frame rate**: on, **FPS**: `30`
+   - **Custom CSS**: `body { background-color: rgba(0, 0, 0, 0); margin: 0px auto; overflow: hidden; }`
+     (the OBS default; the page is transparent itself)
+   - **Shutdown source when not visible**: off (the overlays keep their state
+     and the bug its cycle)
+   - **Refresh browser when scene becomes active**: off
+   - **Control audio via OBS**: on (voices play from the separate `/voice`
+     source, docs/VOICE.md)
+3. Put the source at the top of the scene's source list, at 0,0, unscaled
+   (right click → Transform → Reset Transform). The output canvas should be
+   1920×1080 too (Settings → Video: Base and Output 1920×1080, 30 FPS).
+4. If the page ever looks stale, right click the source → **Refresh**.
+
+`/previewout` is the same page for what is staged in the selected preview tab
+(useful as a second source in Studio Mode). `/voice` is the audio source.
+
+## Going live privately on YouTube (a test stream)
+
+1. YouTube Studio → **Create** → **Go live** (the first time, YouTube can take
+   up to 24 hours to enable live streaming on the channel).
+2. Choose **Stream** (streaming software), then in the stream settings:
+   - Title, for example "Derecho test stream"
+   - **Visibility: Private** (only the signed-in channel can watch) or
+     Unlisted (anyone with the link)
+   - Audience: not made for kids
+   - Latency: Normal or Low latency
+3. Copy the **stream key** (Stream settings → Stream key). Treat it like a
+   password: never commit it or paste it in chat.
+4. OBS → Settings → **Stream**: Service **YouTube - RTMPS**, then either
+   "Connect Account" or "Use Stream Key" and paste the key.
+5. OBS → Settings → **Output** (Advanced): encoder NVENC or x264, rate
+   control CBR, bitrate 6000–9000 Kbps for 1080p30, keyframe interval 2 s.
+   Settings → **Video**: 1920×1080, 30 FPS.
+6. **Start Streaming** in OBS. In YouTube Studio the preview turns on after a
+   few seconds; press **Go live** if auto-start is off. Watch it from the
+   channel (signed in) to check the overlays, the radar and the voices.
+7. **Stop Streaming** in OBS, then **End stream** in YouTube Studio.
+
+YouTube shows its own LIVE badge, so the overlays carry no Live tag.
+
+## Checking the output without OBS
+
+Open `http://localhost:3001/streamout` in a browser window sized 1920×1080
+(the page scales the 1920×1080 frame to the window). The test stream capture
+used Playwright with headless Chromium on `/streamout`, screenshots with a
+transparent background, plus a composite over a still for review.
