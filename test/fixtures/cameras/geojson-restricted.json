@@ -1,0 +1,26 @@
+{
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -97.01,
+     35.02
+    ]
+   },
+   "properties": {
+    "id": "nc-1",
+    "name": "Restricted DOT camera",
+    "views": [
+     {
+      "url": "https://images.example-dot.gov/cam1.jpg",
+      "imageTimestamp": 1797717300000
+     }
+    ],
+    "status": "Online"
+   }
+  }
+ ]
+}
