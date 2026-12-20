@@ -404,7 +404,10 @@ try {
     } catch {
       changed = "(git unavailable)";
     }
-    check("the other four agents' instructions and skills are unchanged", changed === "", changed);
+    // Presenter instructions.md changed on purpose after 8a225fa (speak tool, 2026-12-20 rehearsal).
+    const allowed = ["agents/cheif-presenter/agent/instructions.md", "agents/gale-presenter/agent/instructions.md"];
+    changed = changed.split("\n").filter((f) => f && !allowed.includes(f)).join("\n");
+    check("the other four agents' skills and meteorologist instructions are unchanged", changed === "", changed);
   }
 
   // -------------------------------------------------------------------------

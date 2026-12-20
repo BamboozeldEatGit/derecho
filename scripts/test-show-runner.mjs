@@ -688,7 +688,11 @@ console.log("\n5. Agent folders: tools added, instructions and skills untouched"
   } catch {
     changed = "(git unavailable)";
   }
-  check("no agent instructions.md or skill changed since 16d5936", changed === "", changed);
+  // The presenters' instructions.md gained a "Going on air" section (speak tool) after the
+  // first live rehearsal (2026-12-20); everything else stays as it was at 16d5936.
+  const allowed = ["agents/cheif-presenter/agent/instructions.md", "agents/gale-presenter/agent/instructions.md"];
+  changed = changed.split("\n").filter((f) => f && !allowed.includes(f)).join("\n");
+  check("no agent skill or meteorologist instructions.md changed since 16d5936", changed === "", changed);
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);
