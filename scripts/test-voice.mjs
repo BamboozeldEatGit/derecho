@@ -79,7 +79,7 @@ assert(DEFAULT_MODEL_ID === "eleven_flash_v2_5", "default model is ElevenLabs' l
 assert(voiceMode({}) === "dry-run" && voiceMode({ VOICE_MODE: "live" }) === "live" && voiceMode({ VOICE_MODE: "off" }) === "off", "VOICE_MODE defaults to dry-run");
 const envEx = readFileSync(".env.example", "utf8");
 assert(/^ELEVENLABS_API_KEY=$/m.test(envEx), ".env.example lists ELEVENLABS_API_KEY empty");
-assert(readFileSync(".gitignore", "utf8").split("\n").includes(".env"), ".env is git-ignored");
+assert(readFileSync(".gitignore", "utf8").split(/\r?\n/).map((l) => l.trim()).includes(".env"), ".env is git-ignored");
 
 // ---------------------------------------------------------------------------
 console.log("\n2. Normalising (units-and-times)");
