@@ -61,7 +61,8 @@ vmixoverlaycontroller/
 │   ├── lib/gameState.ts
 │   └── replay-projects/
 ├── docs/
-│   └── PREVIEW-TABS.md           # Detailed 5-preview-tabs feature guide
+│   ├── PREVIEW-TABS.md           # Detailed 5-preview-tabs feature guide
+│   └── STREAM-OUTPUT.md          # Derecho overlays on /streamout, OBS setup, going live on YouTube
 ├── socket-server.mjs             # Socket.io hub: OBS/vMix relay + state sync
 ├── next.config.ts
 ├── package.json

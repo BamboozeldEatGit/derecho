@@ -10,6 +10,7 @@ export async function GET() {
     position: o.position,
     priority: o.priority,
     animation: o.animation,
+    kind: o.kind ?? "editorial",
     props: (o.props ?? []).map((p) => ({
       key: p.key,
       label: p.label,

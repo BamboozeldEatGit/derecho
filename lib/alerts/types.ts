@@ -33,8 +33,10 @@ export interface AlertSyncStatus {
 export interface AlertCount {
   /** NWS event name, unchanged */
   event: string;
+  /** "Tornado Emergency" / "Flash Flood Emergency" when these are emergencies (own chip) */
+  emergencyLabel: string | null;
   count: number;
-  /** NWS name, plural when count is not 1 ("Tornado Warnings") */
+  /** NWS name (or the emergency label), plural when count is not 1 ("Tornado Warnings") */
   label: string;
   tier: AlertTier;
 }
@@ -91,7 +93,7 @@ export interface AlertOverlayData {
   /** new warnings from the last 10 minutes still in effect, most severe first */
   box: { queue: BoxItem[] };
   /** the sync's clock (replay time in replay mode); rate = how fast it runs */
-  bug: { time: string; timeZone: string; label: string; zone: string; rate: number };
+  bug: { time: string; timeZone: string; label: string; zone: string; rate: number; focus: BugFocus | null };
 }
 
 export interface AlertNewEvent extends Omit<BoxItem, "emergency" | "impactTags" | "addedAt"> {
@@ -102,4 +104,16 @@ export interface AlertNewEvent extends Omit<BoxItem, "emergency" | "impactTags" 
   certainty: string | null;
   mode: "live" | "replay";
   at: string;
+}
+
+/** Where the most severe weather is, for the bug's local time (null: use the coverage zone). */
+export interface BugFocus {
+  event: string;
+  tier: AlertTier;
+  place: string | null;
+  /** IANA zone the event's areas sit in (by state; split states are never guessed) */
+  timeZone: string;
+  /** the sync clock there when published ("3:41 PM") and its zone ("CST") */
+  label: string;
+  zone: string;
 }

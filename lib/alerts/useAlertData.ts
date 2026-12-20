@@ -13,9 +13,24 @@ const SOCKET_URL = "http://localhost:3002";
 
 let shared: Socket | null = null;
 let users = 0;
+// The latest data on this page, so an overlay that mounts later (a lower third
+// taken live mid-show) starts with it instead of waiting for the next poll.
+let last: AlertOverlayData | null = null;
+let lastAt = 0;
+
+/** When this page received the latest data (ms), 0 if none yet. */
+export function lastAlertDataAt(): number {
+  return lastAt;
+}
 
 function getSocket(): Socket {
-  if (!shared) shared = io(SOCKET_URL, { transports: ["websocket"] });
+  if (!shared) {
+    shared = io(SOCKET_URL, { transports: ["websocket"] });
+    shared.on("data:update", (d: AlertOverlayData) => {
+      last = d;
+      lastAt = Date.now();
+    });
+  }
   users++;
   return shared;
 }
@@ -30,7 +45,7 @@ function releaseSocket() {
 }
 
 export function useAlertData(onAlert?: (e: AlertNewEvent) => void): AlertOverlayData | null {
-  const [data, setData] = useState<AlertOverlayData | null>(null);
+  const [data, setData] = useState<AlertOverlayData | null>(() => last);
   useEffect(() => {
     const socket = getSocket();
     const onData = (d: AlertOverlayData) => setData(d);

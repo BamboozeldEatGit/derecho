@@ -1,7 +1,8 @@
-// Stub overlay registry for the overlay-controller core repo.
-// This repo intentionally ships no real user overlays / project content.
-// Real overlays live in the sibling "main overlay controller" repo (private)
-// under user/overlays/. Drop your own registry here to extend this core.
+// Derecho overlay registry. Each overlay is a React component drawn on the
+// 1920x1080 broadcast frame; the hub validates props against this schema
+// (GET /api/overlays/schema). Data overlays (radar, bug, alert-counter,
+// alert-box) are fed by code; the lower third is editorial (presenters).
+import { LOWER_THIRD_ALERT_TYPES, TOPIC_ICONS } from "@/lib/overlays/format.mjs";
 export type OverlayPosition =
   | "top-left" | "top-center" | "top-right"
   | "center-left" | "center" | "center-right"
@@ -45,8 +46,14 @@ export interface OverlayConfig {
   animation?: OverlayAnimation;
   props?: PropDefinition[];
   retainPropsDuringTransition?: boolean;
+  /** The overlay runs its own enter/leave motion (from its Figma motion spec); the page wrapper adds none. */
+  selfAnimated?: boolean;
+  /** Data overlays are fed by code (the alert sync); presenters never stage them. Editorial ones are theirs. */
+  kind?: "data" | "editorial";
   import: () => Promise<any>;
 }
+
+const titleCase = (s: string) => s.replace(/(^|[-/])([a-z])/g, (_m, a, b) => `${a === "/" ? " / " : a === "-" ? " " : ""}${b.toUpperCase()}`);
 
 export const overlays: OverlayConfig[] = [
   {
@@ -55,6 +62,7 @@ export const overlays: OverlayConfig[] = [
     description: "Derecho radar v1 — MRMS CONUS reflectivity overlay with loop, warnings and view presets.",
     position: "center",
     priority: 0, // lowest: bug, lower thirds and alerts sit on top
+    kind: "data",
     animation: { enter: 600, leave: 400 },
     retainPropsDuringTransition: true,
     props: [
@@ -97,6 +105,104 @@ export const overlays: OverlayConfig[] = [
       },
     ],
     import: () => import("@/user/overlays/radar/RadarOverlay").then((m) => ({ default: m.default })),
+  },
+  // --- Derecho broadcast overlays (Figma file g8XfnnEMf3jwJkGEzMCWJm, page "Overlays") ---
+  {
+    id: "bug",
+    name: "Stream bug",
+    description:
+      "Data. Derecho mark bottom left; the text slot cycles the wordmark and the local time where the most severe weather is (alert sync clock). Mark only while the lower third is up.",
+    position: "bottom-left",
+    priority: 40,
+    animation: { enter: 400, leave: 400 },
+    selfAnimated: true,
+    kind: "data",
+    props: [
+      {
+        key: "variant",
+        label: "Style",
+        type: "select",
+        default: "default",
+        options: [
+          { label: "Default (mint mark)", value: "default" },
+          { label: "White (busy footage)", value: "white" },
+          { label: "Ink (bright skies, snow, daylight)", value: "ink" },
+          { label: "Mark only", value: "mark" },
+        ],
+      },
+    ],
+    import: () => import("@/user/overlays/bug/BugOverlay").then((m) => ({ default: m.default })),
+  },
+  {
+    id: "alert-counter",
+    name: "Alert counter",
+    description: "Data. Top left: the 3 most severe active alert types nationwide with their counts, in alert-colour chips. Hidden when nothing is active.",
+    position: "top-left",
+    priority: 50,
+    animation: { enter: 400, leave: 400 },
+    selfAnimated: true,
+    kind: "data",
+    props: [],
+    import: () => import("@/user/overlays/alert-counter/AlertCounterOverlay").then((m) => ({ default: m.default })),
+  },
+  {
+    id: "alert-box",
+    name: "New alert box",
+    description: "Data. Top centre: drops in when a new major warning is issued (alert sync box queue), most severe first, one at a time.",
+    position: "top-center",
+    priority: 60,
+    animation: { enter: 600, leave: 400 },
+    selfAnimated: true,
+    kind: "data",
+    props: [],
+    import: () => import("@/user/overlays/alert-box/AlertBoxOverlay").then((m) => ({ default: m.default })),
+  },
+  {
+    id: "lower-third",
+    name: "Lower third",
+    description:
+      "Editorial. One-line story bar along the bottom, right of the bug's mark: topic tile, headline, place and local time. The tile takes the alert colour only while an alert of the chosen type is active.",
+    position: "bottom-left",
+    priority: 30,
+    animation: { enter: 1350, leave: 1000 },
+    selfAnimated: true,
+    kind: "editorial",
+    props: [
+      { key: "headline", label: "Headline", type: "string", default: "" },
+      { key: "details", label: "Details (place)", type: "string", default: "" },
+      {
+        key: "alertType",
+        label: "Alert type",
+        type: "select",
+        default: "none",
+        options: [{ label: "None (general story)", value: "none" }, ...LOWER_THIRD_ALERT_TYPES.map((t: string) => ({ label: t, value: t }))],
+      },
+      {
+        key: "icon",
+        label: "Topic icon",
+        type: "select",
+        default: "auto",
+        options: [{ label: "Auto (from the alert type)", value: "auto" }, ...TOPIC_ICONS.map((k: string) => ({ label: titleCase(k), value: k }))],
+      },
+      {
+        key: "timeZone",
+        label: "Time zone",
+        type: "select",
+        default: "auto",
+        options: [
+          { label: "Auto (where the most severe weather is)", value: "auto" },
+          { label: "Eastern", value: "America/New_York" },
+          { label: "Central", value: "America/Chicago" },
+          { label: "Mountain", value: "America/Denver" },
+          { label: "Arizona", value: "America/Phoenix" },
+          { label: "Pacific", value: "America/Los_Angeles" },
+          { label: "Alaska", value: "America/Anchorage" },
+          { label: "Hawaii", value: "Pacific/Honolulu" },
+        ],
+      },
+      { key: "showTime", label: "Show time", type: "boolean", default: true },
+    ],
+    import: () => import("@/user/overlays/lower-third/LowerThirdOverlay").then((m) => ({ default: m.default })),
   },
 ];
 

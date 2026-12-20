@@ -1,0 +1,43 @@
+/* Derecho broadcast overlays: motion (Figma Overlays page, Motion tokens:
+   instant 100, fast 200, base 400, slow 600 ms; ease standard (0.4,0,0.2,1),
+   enter (0,0,0.2,1), exit (0.4,0,1,1)). No flashing, no bounce. */
+
+/* Stream bug cycle (Figma 61:2736): Derecho 4 s, 0.5 s ease-in-out roll up,
+   time 4 s, roll up into the duplicate wordmark (loop buffer), repeat. 9 s. */
+@keyframes derecho-bug-roll {
+  0%, 44.4444% { transform: translateY(0); }
+  50%, 94.4444% { transform: translateY(-40px); }
+  100% { transform: translateY(-80px); }
+}
+.derecho-bug-strip--cycle {
+  animation: derecho-bug-roll 9s ease-in-out infinite;
+}
+
+/* Lower third (Figma 72:527). Enter: mask 0 -> 1688 px over 0.25-1.00 s
+   (ease-out), text 0 -> 100% over 1.00-1.35 s. Exit: text out 0-0.25 s, mask
+   1688 -> 0 over 0.25-1.00 s (ease-in). */
+/* The mask is inset by -24 px on the other sides so the bar's shadow is not cut. */
+@keyframes derecho-lt-mask-open { from { clip-path: inset(-24px 100% -24px -24px); } to { clip-path: inset(-24px -24px -24px -24px); } }
+@keyframes derecho-lt-mask-close { from { clip-path: inset(-24px -24px -24px -24px); } to { clip-path: inset(-24px 100% -24px -24px); } }
+@keyframes derecho-lt-text-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes derecho-lt-text-out { from { opacity: 1; } to { opacity: 0; } }
+.derecho-lt-mask--entering { animation: derecho-lt-mask-open 0.75s cubic-bezier(0, 0, 0.2, 1) 0.25s both; }
+.derecho-lt-mask--exiting { animation: derecho-lt-mask-close 0.75s cubic-bezier(0.4, 0, 1, 1) 0.25s both; }
+.derecho-lt-text--entering { animation: derecho-lt-text-in 0.35s cubic-bezier(0, 0, 0.2, 1) 1s both; }
+.derecho-lt-text--exiting { animation: derecho-lt-text-out 0.25s cubic-bezier(0.4, 0, 1, 1) 0s both; }
+
+/* Idle shimmer: a 300 px white band at 7.5%, 22 px blur, inside the bar and
+   behind the content, left to right over 2.4 s (ease-in-out), once every 8 s.
+   Starts off the left edge and holds past the right edge until the loop. */
+@keyframes derecho-lt-shimmer {
+  0% { transform: translateX(-360px); }
+  30% { transform: translateX(1732px); }
+  100% { transform: translateX(1732px); }
+}
+.derecho-lt-shimmer { animation: derecho-lt-shimmer 8s ease-in-out infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .derecho-bug-strip--cycle { animation-duration: 9s; animation-timing-function: steps(1, end); }
+  .derecho-lt-shimmer { animation: none; opacity: 0; }
+  .derecho-lt-mask--entering, .derecho-lt-mask--exiting, .derecho-lt-text--entering, .derecho-lt-text--exiting { animation-duration: 0.2s; animation-delay: 0s; }
+}
