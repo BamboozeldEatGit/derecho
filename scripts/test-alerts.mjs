@@ -21,6 +21,7 @@ import { createLiveFeed, createReplayFeed, createReplayClock, loadReplaySet, sna
 import { buildOverlayData, pluralLabel, headlineZone, formatInZone, eventKeyOf, BOX_EVENTS } from "../lib/alerts/overlay-data.mjs";
 import { createAlertSync } from "../lib/alerts/sync.mjs";
 import { mapAlert } from "../lib/weather/alerts.mjs";
+import { outerRings } from "../lib/alerts/polygons.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const REPLAY_DIR = join(ROOT, "test/fixtures/alerts/replay-2026-12-14-southeast");
@@ -222,6 +223,33 @@ console.log("\n4. Overlay data shape");
   // Never had data: unknown, not zero.
   const none = buildOverlayData({ active: [], nowMs: big.ms, timeZone: "America/Chicago", status: { state: "error", stale: true, lastSuccessAt: null }, mode: "live" });
   check("no data yet: totals null (unknown, not zero), ticker empty", none.counter.totals === null && none.counter.visible === false && none.ticker.items.length === 0, none.counter);
+}
+
+// ---------------------------------------------------------------------------
+console.log("\n4b. Radar warning polygons (NWS geometry, carried by the sync)");
+{
+  const sq = [[-86, 31], [-85.9, 31], [-85.9, 31.1], [-86, 31]];
+  check("Polygon -> its outer ring", JSON.stringify(outerRings({ type: "Polygon", coordinates: [sq, [[0, 0], [1, 0], [1, 1]]] })) === JSON.stringify([sq]));
+  check("MultiPolygon -> each outer ring", outerRings({ type: "MultiPolygon", coordinates: [[sq], [sq]] }).length === 2);
+  check("no geometry (zone-based alert) -> none", outerRings(null).length === 0 && outerRings(undefined).length === 0);
+  check("points, lines and broken rings -> none", outerRings({ type: "Point", coordinates: [1, 2] }).length === 0 && outerRings({ type: "Polygon", coordinates: [[[0, 0], [1, 1]]] }).length === 0 && outerRings({ type: "Polygon", coordinates: [[[0, "x"], [1, null], [2, 2]]] }).length === 0);
+
+  const big = [...set.snapshots].sort((a, b) => b.ids.length - a.ids.length)[0];
+  const feats = snapshotBody(set, big).features;
+  const tr = createAlertTracker();
+  tr.apply(feats, big.ms);
+  const status = { state: "ok", stale: false, lastSuccessAt: big.t };
+  const d = buildOverlayData({ active: tr.active(), nowMs: big.ms, timeZone: "America/Chicago", status, mode: "replay" });
+  const withGeom = tr.active().filter((a) => feats.find((f) => f.properties.id === a.id)?.geometry);
+  const noGeom = tr.active().filter((a) => !feats.find((f) => f.properties.id === a.id)?.geometry);
+  check("overlay data has warnings.items", Array.isArray(d.warnings?.items), Object.keys(d));
+  check("one item per active alert with NWS geometry", d.warnings.items.length === withGeom.length && withGeom.length > 0, { items: d.warnings.items.length, withGeom: withGeom.length });
+  check("zone-based alerts (no geometry) are left out", noGeom.length > 0 && noGeom.every((a) => !d.warnings.items.some((w) => w.id === a.id)), noGeom.length);
+  check("polygons are the NWS geometry, unchanged", d.warnings.items.every((w) => JSON.stringify(w.polygons) === JSON.stringify(outerRings(feats.find((f) => f.properties.id === w.id).geometry))));
+  check("items carry id, key, event, severity, tier, until", d.warnings.items.every((w) => w.id && w.key && w.event && w.severity && w.tier && "until" in w), d.warnings.items[0]);
+  const none = buildOverlayData({ active: tr.active(), nowMs: big.ms, timeZone: "America/Chicago", status: { state: "error", stale: true, lastSuccessAt: null }, mode: "replay" });
+  check("no good poll yet: no polygons", none.warnings.items.length === 0);
+  check("weather tools' mapAlert stays geometry-free (agents get no polygons)", !("polygons" in mapAlert(feats[0])));
 }
 
 // ---------------------------------------------------------------------------

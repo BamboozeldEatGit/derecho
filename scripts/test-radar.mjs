@@ -246,6 +246,92 @@ assert(t === 11 * 400 + 1500 && i === 0, "one cycle is 11 × 0.4 s + 1.5 s hold,
 assert(/useState\(0\)/.test(overlaySrc) && /setFrameIndex\(next\)/.test(overlaySrc), "frame index kept in React state");
 
 // ---------------------------------------------------------------------------
+// 4c. Warnings layer: the alert sync's data only, never a browser NWS fetch
+// ---------------------------------------------------------------------------
+console.log("\n4c. Warnings layer (alert sync data, replay-safe)");
+{
+  const { radarWarnings, drawOrder, STALE_ALPHA } = await import("../lib/radar/warnings.mjs");
+  const { STALE_STYLE } = await import("../lib/overlays/format.mjs");
+  const { loadReplaySet, createReplayFeed } = await import("../lib/alerts/feed.mjs");
+  const { createAlertSync } = await import("../lib/alerts/sync.mjs");
+  const { parseArea } = await import("../lib/alerts/area.mjs");
+
+  // No browser fetch of api.weather.gov; the layer reads the sync like the other data overlays.
+  assert(!/api\.weather\.gov/.test(overlaySrc), "radar overlay never references api.weather.gov");
+  assert(/useOverlayData\(\)/.test(overlaySrc) && /radarWarnings\(/.test(overlaySrc), "radar overlay reads warnings from the alert sync (useOverlayData → radarWarnings)");
+  const fetchUrls = [...overlaySrc.matchAll(/fetch\(([^,)]+)/g)].map((m) => m[1].trim());
+  assertEq(fetchUrls.sort(), ["RADAR_LATEST_URL", "SNAPSHOT_ROUTE"].sort(), "the overlay's only fetches are the ingester and the snapshot route");
+
+  // Look unchanged: same tier colours, no new UI on the map.
+  const typesSrc = readFileSync("user/overlays/radar/types.ts", "utf8");
+  for (const [sev, hex] of [["Extreme", "#C48CFF"], ["Severe", "#E8179B"], ["Moderate", "#F84C41"], ["Minor", "#FF9D36"]]) {
+    assert(new RegExp(`case "${sev}":\\s*return "${hex}"`).test(typesSrc), `warning colour ${sev} → ${hex} unchanged`);
+  }
+  assert(/default:\s*return "#FADE4E"/.test(typesSrc), "warning colour default → #FADE4E unchanged");
+  assert(/ctx\.lineWidth = 2\.5/.test(overlaySrc) && /alertTierColour\(alert\.severity\)/.test(overlaySrc), "polygons still 2.5 px outlines in the tier colour");
+  assert(STALE_ALPHA === STALE_STYLE.opacity, "stale polygons dim to the other overlays' stale opacity");
+
+  // Real replay: run the sync over the Dec 14 2026 set and read what it publishes.
+  const set = loadReplaySet("test/fixtures/alerts/replay-2026-12-14-southeast");
+  const coffeeId = Object.keys(set.alerts).find((id) => {
+    const p = set.alerts[id].properties;
+    return p.event === "Tornado Warning" && p.messageType === "Alert" && /Coffee, AL/.test(p.areaDesc ?? "");
+  });
+  assert(!!coffeeId, "replay set has the Coffee County AL tornado warning");
+  const coffee = set.alerts[coffeeId];
+  const issued = Date.parse(coffee.properties.sent);
+  let tNow = set.snapshots[0].ms;
+  const clock = { now: () => tNow };
+  const feed = createReplayFeed({ set, clock });
+  let last = null;
+  const sync = createAlertSync({ feed, area: parseArea("CONUS"), now: clock.now, publish: (d) => (last = d) });
+  const seen = [];
+  let coffeeData = null;
+  for (; tNow <= feed.endMs + 60_000; tNow += 60_000) {
+    await sync.tick();
+    seen.push(last);
+    if (!coffeeData && tNow >= issued + 60_000) coffeeData = last;
+  }
+  const allIds = new Set(Object.keys(set.alerts));
+  assert(seen.every((d) => d.mode === "replay"), "every publish in the replay is mode replay");
+  assert(seen.every((d) => d.warnings.items.every((w) => allIds.has(w.id))), "replay polygons only ever come from the replay set");
+  const geomOf = (id) => set.alerts[id].geometry;
+  assert(seen.every((d) => d.warnings.items.every((w) => geomOf(w.id) && JSON.stringify(w.polygons[0]) === JSON.stringify(geomOf(w.id).coordinates[0]))), "each polygon is the NWS geometry, unchanged");
+  const zoneOnly = seen.find((d) => d.ticker.items.some((t) => set.alerts[t.id] && !set.alerts[t.id].geometry));
+  assert(!!zoneOnly && zoneOnly.ticker.items.filter((t) => set.alerts[t.id] && !set.alerts[t.id].geometry).every((t) => !zoneOnly.warnings.items.some((w) => w.id === t.id)), "zone-based alerts without NWS geometry are active but get no polygon (never guessed)");
+
+  const live = coffeeData && radarWarnings(coffeeData, 1_000, 1_000);
+  const cw = live?.alerts.find((a) => /Coffee/.test(set.alerts[a.id]?.properties.areaDesc ?? ""));
+  assert(live?.state === "ok" && live.mode === "replay", "replay data → state ok, mode replay", live && { state: live.state, mode: live.mode });
+  assert(!!cw && cw.event === "Tornado Warning" && cw.severity === "Extreme", "Coffee County AL tornado warning polygon is on the radar during the replay", cw);
+  const cancelledAt = Date.parse(Object.values(set.alerts).find((f) => f.properties.messageType === "Cancel" && /Coffee, AL/.test(f.properties.areaDesc ?? "") && f.properties.event === "Tornado Warning").properties.sent);
+  const after = seen.find((d) => Date.parse(d.bug.time) >= cancelledAt + 120_000);
+  assert(!!after && !radarWarnings(after, 0, 0).alerts.some((a) => /Coffee, AL/.test(set.alerts[a.id]?.properties.areaDesc ?? "") && a.event === "Tornado Warning"), "Coffee polygon gone once NWS cancelled it");
+
+  // Data states, as the other data overlays.
+  assertEq(radarWarnings(null, 0, 0), { state: "unknown", mode: null, alerts: [] }, "no data → no polygons (unknown)");
+  const never = { ...coffeeData, status: { ...coffeeData.status, lastSuccessAt: null, state: "error", stale: true } };
+  assert(radarWarnings(never, 0, 0).alerts.length === 0 && radarWarnings(never, 0, 0).state === "unknown", "sync never had a good poll → no polygons");
+  const stale = { ...coffeeData, status: { ...coffeeData.status, stale: true, state: "stale" } };
+  const st = radarWarnings(stale, 1_000, 1_000);
+  assert(st.state === "stale" && st.alerts.length === live.alerts.length, "stale sync data → the last real polygons, marked stale (drawn dimmed)");
+  const noMode = { ...coffeeData, mode: undefined };
+  assert(radarWarnings(noMode, 0, 0).alerts.length === 0, "data without a live/replay mode → no polygons");
+
+  // Expiry on the sync clock (replay time runs at its rate), not the browser clock.
+  const until = Date.parse(cw.until);
+  const bugMs = Date.parse(coffeeData.bug.time);
+  const rate = coffeeData.bug.rate;
+  const before = radarWarnings(coffeeData, 0, Math.max(0, (until - bugMs) / rate - 1_000));
+  const past = radarWarnings(coffeeData, 0, (until - bugMs) / rate + 1_000);
+  assert(before.alerts.some((a) => a.id === cw.id) && !past.alerts.some((a) => a.id === cw.id), "an alert past its until on the sync clock is dropped before the next poll");
+
+  // Draw order: most severe last (on top).
+  const ord = drawOrder([{ severity: "Extreme" }, { severity: "Minor" }, { severity: "Unknown" }, { severity: "Severe" }]).map((a) => a.severity);
+  assertEq(ord, ["Unknown", "Minor", "Severe", "Extreme"], "most severe drawn last");
+}
+
+// ---------------------------------------------------------------------------
 // 5. Start hub + Next.js, then test HTTP endpoints
 // ---------------------------------------------------------------------------
 console.log("\n5. Hub + Next.js HTTP endpoints");

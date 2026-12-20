@@ -17,6 +17,8 @@ import { getRadarView } from "@/lib/radar/presets";
 import { RADAR_PALETTE } from "@/lib/radar/palette";
 import { formatUpdatedLabel, frameAgeSeconds, radarStaleness } from "@/lib/radar/label.mjs";
 import { loopFrames, loopStep } from "@/lib/radar/loop.mjs";
+import { radarWarnings, drawOrder, STALE_ALPHA } from "@/lib/radar/warnings.mjs";
+import { useNow, useOverlayData } from "@/lib/overlays/useOverlayData";
 
 // ---------------------------------------------------------------------------
 // Configuration
@@ -31,15 +33,12 @@ const RADAR_LATEST_URL = `${RADAR_BASE_URL}/radar/latest.json`;
 const SNAPSHOT_ROUTE = "/api/radar/snapshot";
 const SNAPSHOT_INTERVAL_MS = 30_000;
 const LATEST_POLL_MS = 15_000;
-const ALERTS_POLL_MS = 60_000;
 
 const CANVAS_W = 1920;
 const CANVAS_H = 1080;
 const CONUS_BOUNDS: [number, number, number, number] = [-125.0, 24.0, -66.0, 50.0];
 
 type Bounds = [number, number, number, number];
-
-const SEVERITY_RANK: Record<string, number> = { Extreme: 4, Severe: 3, Moderate: 2, Minor: 1 };
 
 // ---------------------------------------------------------------------------
 // Basemap: US Census cartographic boundaries (public domain) via us-atlas,
@@ -97,7 +96,17 @@ export default function RadarOverlay({
 
   const [latest, setLatest] = useState<RadarLatest | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [alerts, setAlerts] = useState<NwsAlert[]>([]);
+  // Warning polygons come from the alert sync (hub data:update), like every
+  // other data overlay: replay alerts in a replay, the sync's live alerts live.
+  // The browser never asks the NWS API itself.
+  const { data: alertData, receivedAt } = useOverlayData();
+  const alertNow = useNow(5_000);
+  const warningLayer = useMemo(
+    () => radarWarnings(alertData, receivedAt, alertNow) as { state: "unknown" | "stale" | "ok"; mode: "live" | "replay" | null; alerts: NwsAlert[] },
+    [alertData, receivedAt, alertNow],
+  );
+  const alerts = warningLayer.alerts;
+  const warningsStale = warningLayer.state === "stale";
   const [basemap, setBasemap] = useState<Basemap | null>(null);
   // Frame index lives in React state so each step re-renders the canvas.
   const [frameIndex, setFrameIndex] = useState(0);
@@ -148,51 +157,6 @@ export default function RadarOverlay({
       clearInterval(id);
     };
   }, []);
-
-  useEffect(() => {
-    if (!warnings) return;
-    let cancelled = false;
-    const fetchAlerts = async () => {
-      try {
-        const res = await fetch("https://api.weather.gov/alerts/active?status=actual", {
-          headers: { Accept: "application/geo+json" },
-          cache: "no-store",
-        });
-        if (!res.ok) return;
-        const data = await res.json();
-        const parsed: NwsAlert[] = [];
-        for (const f of data.features ?? []) {
-          const props = f.properties ?? {};
-          const geom = f.geometry;
-          if (!geom) continue;
-          const polys: number[][][][] =
-            geom.type === "Polygon" ? [geom.coordinates] : geom.type === "MultiPolygon" ? geom.coordinates : [];
-          for (const poly of polys) {
-            const outer = poly[0] ?? [];
-            if (outer.length < 3) continue;
-            parsed.push({
-              id: props.id ?? f.id ?? "",
-              event: props.event ?? "",
-              severity: props.severity ?? "Unknown",
-              certainty: props.certainty ?? "",
-              urgency: props.urgency ?? "",
-              polygon: outer.map((c) => [c[0], c[1]] as [number, number]),
-              expires: props.ends ?? props.expires ?? null,
-            });
-          }
-        }
-        if (!cancelled) setAlerts(parsed);
-      } catch {
-        // Keep the last good alerts; never invent any.
-      }
-    };
-    fetchAlerts();
-    const id = setInterval(fetchAlerts, ALERTS_POLL_MS);
-    return () => {
-      cancelled = true;
-      clearInterval(id);
-    };
-  }, [warnings]);
 
   useEffect(() => {
     let cancelled = false;
@@ -259,16 +223,18 @@ export default function RadarOverlay({
       }
     }
     if (basemap) drawBasemap(ctx, basemap, bounds, cw, ch);
-    if (!hidden && warnings) drawWarnings(ctx, alerts, bounds, cw, ch);
-  }, [currentFrame, bounds, basemap, alerts, warnings, hidden, loadedCount]);
+    if (!hidden && warnings) drawWarnings(ctx, alerts, bounds, cw, ch, warningsStale);
+  }, [currentFrame, bounds, basemap, alerts, warnings, warningsStale, hidden, loadedCount]);
 
   // -------------------------------------------------------------------------
   // Snapshot every 30 s (and on view change) through the server-side route.
   // A ref holds the latest values so the interval never goes stale.
   // -------------------------------------------------------------------------
-  const snapRef = useRef({ viewId, bounds, product, warnings, newest, ageSeconds, hidden, delayed, count: frames.length });
+  const warningsMode = warningLayer.mode;
+  const warningsState = warningLayer.state;
+  const snapRef = useRef({ viewId, bounds, product, warnings, warningsMode, warningsState, newest, ageSeconds, hidden, delayed, count: frames.length });
   useEffect(() => {
-    snapRef.current = { viewId, bounds, product, warnings, newest, ageSeconds, hidden, delayed, count: frames.length };
+    snapRef.current = { viewId, bounds, product, warnings, warningsMode, warningsState, newest, ageSeconds, hidden, delayed, count: frames.length };
   });
 
   useEffect(() => {
@@ -290,7 +256,9 @@ export default function RadarOverlay({
         ageSeconds: s.ageSeconds,
         stale: s.delayed || s.hidden,
         hidden: s.hidden,
-        warningsShown: s.warnings && !s.hidden,
+        warningsShown: s.warnings && !s.hidden && s.warningsState !== "unknown",
+        warningsMode: s.warningsMode,
+        warningsStale: s.warningsState === "stale",
         frameCount: s.count,
         capturedAt: new Date().toISOString(),
       };
@@ -428,14 +396,16 @@ function drawBasemap(ctx: CanvasRenderingContext2D, map: Basemap, view: Bounds, 
   strokeLines(ctx, map.nation, view, cw, ch);
 }
 
-/** Warning polygons outlined in their alert-tier colour, most severe drawn last (on top). */
-function drawWarnings(ctx: CanvasRenderingContext2D, alerts: NwsAlert[], view: Bounds, cw: number, ch: number) {
+/**
+ * Warning polygons outlined in their alert-tier colour, most severe drawn last
+ * (on top). Stale sync data: the last real polygons, dimmed like the other
+ * data overlays' stale state.
+ */
+function drawWarnings(ctx: CanvasRenderingContext2D, alerts: NwsAlert[], view: Bounds, cw: number, ch: number, stale: boolean) {
   const [w, s, e, n] = view;
-  const visible = alerts
-    .filter((a) => a.polygon.some(([lon, lat]) => lon >= w && lon <= e && lat >= s && lat <= n))
-    .sort((a, b) => (SEVERITY_RANK[a.severity] ?? 0) - (SEVERITY_RANK[b.severity] ?? 0));
+  const visible = drawOrder(alerts.filter((a) => a.polygon.some(([lon, lat]) => lon >= w && lon <= e && lat >= s && lat <= n))) as NwsAlert[];
   ctx.lineWidth = 2.5;
-  ctx.globalAlpha = 1;
+  ctx.globalAlpha = stale ? STALE_ALPHA : 1;
   for (const alert of visible) {
     ctx.strokeStyle = alertTierColour(alert.severity);
     ctx.beginPath();
@@ -447,4 +417,5 @@ function drawWarnings(ctx: CanvasRenderingContext2D, alerts: NwsAlert[], view: B
     ctx.closePath();
     ctx.stroke();
   }
+  ctx.globalAlpha = 1;
 }

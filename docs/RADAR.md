@@ -74,7 +74,7 @@ Below 5 dBZ is transparent. Colours and breakpoints live in one file, `lib/radar
 - **Component:** `user/overlays/radar/RadarOverlay.tsx`.
 - **Map:** dark style built from radar tokens — background `#080E0C`, state lines `#1D2522`, county lines fainter, labels `#9EA7A4`. Public-domain boundaries only: US Census cartographic boundary state and county lines via the `us-atlas` package (counties drawn on regional and metro views). No third-party tile service, no API keys.
 - **Radar layer:** WebGL/canvas layer sampling the dBZ texture through the palette lookup (no colour blending between steps).
-- **Warning polygons:** from `api.weather.gov/alerts/active` (with `User-Agent` header), outlined in alert-tier colour, most severe on top. Toggle with the `warnings` prop.
+- **Warning polygons:** from the alert sync (`useAlertData()` / hub `data:update`, `warnings.items`, docs/ALERT-SYNC.md), the same source as the other data overlays. The browser never fetches api.weather.gov, so `npm run dev:replay` shows only the replay's warnings and `npm run dev` the sync's live ones. Outlined in alert-tier colour, most severe on top. Zone-based alerts without NWS geometry are not drawn. Data states as the other data overlays: no sync data yet, no polygons; stale sync data, the last real polygons dimmed; an alert past its "until" on the sync clock is dropped. Toggle with the `warnings` prop. Logic in `lib/radar/warnings.mjs`.
 - **Loop:** 12 frames × 0.4 s each, hold the last frame 1.5 s, linear, no easing, no flashing.
 - **Updated label:** always shows `Updated <local time> <zone>` using the newest frame's valid time and the time zone of the view's centre.
   - Exactly `Updated <h:mm AM/PM> <zone>` (e.g. `Updated 4:18 PM CST`), from `lib/radar/label.mjs`.
@@ -94,7 +94,7 @@ Fixed bounds only — no free-form coordinates. Metro presets: `okc`, `dfw`, `au
 
 ## The AI can see the radar
 
-**Snapshot flow:** every 30 s, and right after each view change or new frame, the radar overlay captures its canvas and posts a PNG plus metadata to the server-side route `POST /api/radar/snapshot`, which adds `AGENT_API_KEY` and `args.view` and forwards `radar.snapshot` to the hub (the browser never holds the key). Metadata: `{ view, bounds, product, newestValidTimeUtc, ageSeconds, stale, warningsShown, frameCount, capturedAt }`. The hub keeps only the latest snapshot in memory.
+**Snapshot flow:** every 30 s, and right after each view change or new frame, the radar overlay captures its canvas and posts a PNG plus metadata to the server-side route `POST /api/radar/snapshot`, which adds `AGENT_API_KEY` and `args.view` and forwards `radar.snapshot` to the hub (the browser never holds the key). Metadata: `{ view, bounds, product, newestValidTimeUtc, ageSeconds, stale, warningsShown, warningsMode, warningsStale, frameCount, capturedAt }` (`warningsShown` is false while the alert sync has no data; `warningsMode` is the sync's `live` / `replay`). The hub keeps only the latest snapshot in memory.
 
 **Agent Mode commands** (agent key, read-only, not admin):
 
