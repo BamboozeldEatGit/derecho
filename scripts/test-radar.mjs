@@ -18,6 +18,11 @@
 //     frame → the unavailable state, in JS and in the real ingester
 //     (radar_core.select_replay_frames, ingest.py /radar/replay.json), and
 //     the snapshot route refuses a snapshot from the other mode
+//   • basemap (lib/radar/basemap.mjs): the OpenFreeMap / PMTiles / off style
+//     is valid style-spec, credit line present and placed clear of the other
+//     overlays, layer order basemap < radar < lines < warnings < labels, no
+//     mint / radar / alert colour in the map, self-hosted Geist glyphs, the
+//     plain-border fallback when tiles fail, Mercator rows for the radar
 //
 // Starts the hub and Next.js on test ports. No .env, no downloaded data,
 // no frame files on disk.
@@ -502,6 +507,177 @@ print(json.dumps(out))
       rmSync(root, { recursive: true, force: true });
     }
   }
+}
+
+// ---------------------------------------------------------------------------
+// 4e. Basemap: OpenFreeMap vector tiles under the radar (lib/radar/basemap.mjs)
+// ---------------------------------------------------------------------------
+console.log("\n4e. Basemap (OpenFreeMap / PMTiles / plain borders)");
+{
+  const bm = await import("../lib/radar/basemap.mjs");
+  const { validateStyleMin } = await import("@maplibre/maplibre-gl-style-spec");
+  const ORIGIN = "http://localhost:3001";
+  const cfgOfm = bm.basemapConfig(undefined, undefined);
+  const cfgPm = bm.basemapConfig("pmtiles", "");
+  const cfgOff = bm.basemapConfig("off", "");
+  const styleOfm = bm.buildRadarStyle({ config: cfgOfm, origin: ORIGIN });
+  const stylePm = bm.buildRadarStyle({ config: cfgPm, origin: ORIGIN });
+  const styleOff = bm.buildRadarStyle({ config: cfgOff, origin: ORIGIN });
+  const styleFallback = bm.applyFallback(styleOfm);
+
+  // Config
+  assertEq(cfgOfm, { mode: "openfreemap", url: "https://tiles.openfreemap.org/planet" }, "default basemap: OpenFreeMap public instance TileJSON");
+  assertEq(cfgPm, { mode: "pmtiles", url: "/radar/basemap/us.pmtiles" }, "pmtiles mode defaults to /radar/basemap/us.pmtiles");
+  assertEq(bm.basemapConfig("PMTiles", "http://localhost:8078/us.pmtiles"), { mode: "pmtiles", url: "http://localhost:8078/us.pmtiles" }, "pmtiles mode takes any URL");
+  assertEq(bm.basemapConfig("off", "x"), { mode: "off", url: null }, "off: no basemap tiles (plain borders)");
+  assertEq(bm.basemapConfig("something-else", ""), cfgOfm, "unknown mode falls back to the public instance");
+  assert(styleOfm.sources[bm.BASEMAP_SOURCE].url === "https://tiles.openfreemap.org/planet", "OpenFreeMap style reads the public TileJSON");
+  assert(stylePm.sources[bm.BASEMAP_SOURCE].url === `pmtiles://${ORIGIN}/radar/basemap/us.pmtiles`, "PMTiles style reads pmtiles://<absolute url>");
+  assert(!styleOff.sources[bm.BASEMAP_SOURCE] && !styleOff.glyphs, "off: no OpenFreeMap source and no glyphs requested");
+
+  // The style is valid MapLibre style spec
+  for (const [name, s] of [["openfreemap", styleOfm], ["pmtiles", stylePm], ["off", styleOff], ["fallback", styleFallback]]) {
+    const errs = validateStyleMin(s);
+    assert(errs.length === 0, `style (${name}) passes MapLibre style-spec validation${errs.length ? ": " + errs.map((e) => e.message).join("; ") : ""}`);
+  }
+  assert(styleOfm.glyphs === `${ORIGIN}/radar/glyphs/{fontstack}/{range}.pbf`, "glyphs are self-hosted (same origin)");
+
+  // Glyphs: Geist as MapLibre SDF ranges, every range present, licence alongside
+  for (const font of Object.values(bm.LABEL_FONTS)) {
+    const dir = join("public", "radar", "glyphs", font);
+    const files = existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(".pbf")) : [];
+    assert(files.length === 256, `${font}: all 256 glyph ranges present (got ${files.length})`);
+    const latin = existsSync(join(dir, "0-255.pbf")) ? readFileSync(join(dir, "0-255.pbf")) : Buffer.alloc(0);
+    assert(latin.length > 20000 && latin.includes(Buffer.from(font)), `${font}: 0-255 range holds Latin glyphs under its own fontstack name`);
+  }
+  assert(existsSync("public/radar/glyphs/OFL.txt"), "Geist OFL licence ships with the glyphs");
+  const usedFonts = new Set(styleOfm.layers.flatMap((l) => l.layout?.["text-font"] ?? []));
+  assert([...usedFonts].every((f) => Object.values(bm.LABEL_FONTS).includes(f)), `labels only use the self-hosted Geist stacks (${[...usedFonts].join(", ")})`);
+
+  // Attribution
+  assert(bm.OPENFREEMAP_ATTRIBUTION === "OpenFreeMap © OpenMapTiles Data from OpenStreetMap", "attribution text is exactly OpenFreeMap's required line");
+  assert(styleOfm.sources[bm.BASEMAP_SOURCE].attribution === bm.OPENFREEMAP_ATTRIBUTION && stylePm.sources[bm.BASEMAP_SOURCE].attribution === bm.OPENFREEMAP_ATTRIBUTION, "both tile sources carry the attribution");
+  for (const st of ["loading", "ok"]) {
+    const t = bm.attributionText(st);
+    assert(t.includes("© OpenMapTiles") && t.includes("OpenStreetMap") && t.includes("NOAA MRMS"), `on-screen credit (${st}) names OpenMapTiles, OpenStreetMap and NOAA MRMS`);
+  }
+  for (const st of ["fallback", "off", "2d"]) {
+    const t = bm.attributionText(st);
+    assert(t.includes("US Census") && t.includes("NOAA MRMS") && !t.includes("OpenStreetMap"), `on-screen credit (${st}) names the Census borders and NOAA MRMS`);
+  }
+  const overlaySrc = readFileSync("user/overlays/radar/RadarOverlay.tsx", "utf8");
+  assert(/data-radar-attribution/.test(overlaySrc) && /attributionText\(/.test(overlaySrc), "the radar overlay always renders the credit line");
+  assert(/attributionControl:\s*false/.test(overlaySrc), "MapLibre's interactive attribution button is off (the overlay draws the credit itself)");
+  const attrClass = overlaySrc.match(/data-radar-attribution\s+className="([^"]+)"/)?.[1] ?? "";
+  assert(/\bbottom-4\b/.test(attrClass) && /\bright-4\b/.test(attrClass), "credit sits bottom right (16 px in)");
+  // 1920x1080 frame: the credit is ≤ 26 px tall at bottom 16 → y 1038–1064.
+  const ltSrc = readFileSync("user/overlays/lower-third/LowerThirdOverlay.tsx", "utf8");
+  const ltTop = Number(ltSrc.match(/data-overlay="lower-third"[^>]*top:\s*(\d+)/)?.[1]);
+  const ltH = Number(ltSrc.match(/data-overlay="lower-third"[^>]*height:\s*(\d+)/)?.[1]);
+  assert(Number.isFinite(ltTop) && ltTop + ltH <= 1080 - 16 - 26, `credit clears the lower third (lower third ends at y ${ltTop + ltH}, credit starts at y ${1080 - 16 - 26})`);
+  const bugSrc = readFileSync("user/overlays/bug/BugOverlay.tsx", "utf8");
+  assert(/left:\s*96/.test(bugSrc) && /top:\s*964/.test(bugSrc), "bug stays bottom left (x 96, y 964–1004), away from the bottom-right credit");
+  assert(/className="absolute bottom-4 left-4/.test(overlaySrc), "Updated label stays bottom left");
+
+  // Layer order: basemap < radar < lines < warnings < labels
+  const order = bm.BASEMAP_GROUPS;
+  for (const [name, s] of [["openfreemap", styleOfm], ["off", styleOff], ["fallback", styleFallback]]) {
+    const groups = s.layers.map((l) => bm.layerGroup(l.id));
+    assert(groups.every((g) => g !== "unknown"), `every layer (${name}) has a group`);
+    const idx = groups.map((g) => order.indexOf(g));
+    assert(idx.every((v, i) => i === 0 || v >= idx[i - 1]), `layer order (${name}) is ${order.join(" < ")} (${groups.join(",")})`);
+  }
+  const ids = styleOfm.layers.map((l) => l.id);
+  const at = (id) => ids.indexOf(id);
+  assert(at("road-major") < at(bm.RADAR_LAYER) && at("water") < at(bm.RADAR_LAYER), "land, water and roads are under the radar");
+  assert(at(bm.RADAR_LAYER) < at("state-osm") && at("state-osm") < at(bm.WARNINGS_LAYER), "borders over the radar, warnings over the borders");
+  assert(ids.filter((id) => id.startsWith("label-")).every((id) => at(id) > at(bm.WARNINGS_LAYER)), "place labels are above the radar and the warnings");
+  const radarLayer = styleOfm.layers.find((l) => l.id === bm.RADAR_LAYER);
+  assert(radarLayer.paint["raster-resampling"] === "nearest" && radarLayer.paint["raster-fade-duration"] === 0, "radar raster: nearest sampling (palette steps exact), no fade");
+  const labelLayers = styleOfm.layers.filter((l) => l.type === "symbol");
+  assert(labelLayers.length >= 4 && labelLayers.every((l) => l.paint["text-halo-width"] >= 1.5 && l.paint["text-halo-color"] === bm.BASEMAP_COLOURS.halo), "every label has a dark halo (≥ 1.5 px) to read over radar colours");
+  const lw = (id) => styleOfm.layers.find((l) => l.id === id).paint["line-width"];
+  const widthAt = (expr, z) => { if (typeof expr === "number") return expr; const stops = expr.slice(3); let v = stops[1]; for (let i = 0; i < stops.length; i += 2) if (z >= stops[i]) v = stops[i + 1]; return v; };
+  const lum = (hex) => { const n = parseInt(hex.slice(1), 16); return 0.2126 * ((n >> 16) & 255) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255); };
+  assert(lum(bm.BASEMAP_COLOURS.state) > lum(bm.BASEMAP_COLOURS.county) && widthAt(lw("state-osm"), 6) > widthAt(lw("county-census"), 6), "state borders brighter and wider than county lines");
+  const towns = styleOfm.layers.find((l) => l.id === "label-town");
+  const villages = styleOfm.layers.find((l) => l.id === "label-village");
+  assert(towns.minzoom >= 6 && villages.minzoom > towns.minzoom, `towns from z${towns.minzoom}, villages from z${villages.minzoom}`);
+
+  // Colour rules: no mint, no radar colour, no alert colour; neutral/forest only
+  const colours = [];
+  const walk = (v) => { if (typeof v === "string") { if (/^#[0-9a-f]{3,8}$/i.test(v) || /^(rgb|hsl)a?\(/i.test(v)) colours.push(v.toUpperCase()); } else if (Array.isArray(v)) v.forEach(walk); else if (v && typeof v === "object") Object.values(v).forEach(walk); };
+  for (const s of [styleOfm, styleOff, styleFallback]) for (const l of s.layers) { walk(l.paint ?? {}); walk(l.layout ?? {}); }
+  const MINT = ["#EAFCF0", "#D8FAE5", "#B5F6CF", "#86ECB3", "#4ADB94", "#34C17C", "#229E66", "#177C52", "#115B3E", "#09402C", "#07281D"];
+  const ALERT = ["#5CD0EA", "#FAD03E", "#FA8927", "#F54842", "#E724AB"];
+  const RADAR = Object.values(palette.colours).map((c) => c.toUpperCase());
+  const typesSrc = readFileSync("user/overlays/radar/types.ts", "utf8");
+  const TIER = [...typesSrc.matchAll(/return "(#[0-9A-Fa-f]{6})"/g)].map((m) => m[1].toUpperCase());
+  assert(colours.length >= 10 && colours.every((c) => c.startsWith("#")), `style colours are plain hex (${colours.length} found)`);
+  assert(!colours.some((c) => MINT.includes(c)), "no mint anywhere in the map style");
+  assert(!colours.some((c) => RADAR.includes(c) || TIER.includes(c) || ALERT.includes(c)), "no radar or alert colour in the map style (weather colours only for weather)");
+  const okl = (hex) => {
+    const n = parseInt(hex.slice(1), 16);
+    const lin = (c) => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+    const [r, g, b] = [lin((n >> 16) & 255), lin((n >> 8) & 255), lin(n & 255)];
+    const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b), m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b), s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+    const A = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, B = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
+    return Math.hypot(A, B);
+  };
+  const vivid = colours.filter((c) => okl(c) > 0.06);
+  assert(vivid.length === 0, `every map colour is a muted neutral/forest (OKLCH chroma ≤ 0.06)${vivid.length ? ": " + vivid.join(",") : ""}`);
+  const warn = styleOfm.layers.find((l) => l.id === bm.WARNINGS_LAYER);
+  assertEq(warn.paint["line-color"], ["get", "colour"], "warning outlines take their tier colour from the data");
+  const gj = bm.warningsGeoJSON([{ id: "a", event: "Tornado Warning", severity: "Severe", polygon: [[-86, 31], [-85.8, 31], [-85.8, 31.3]] }], (s) => (s === "Severe" ? "#E8179B" : "#000000"), true, 0.4);
+  const f0 = gj.features[0];
+  assert(f0.properties.colour === "#E8179B" && f0.properties.opacity === 0.4 && f0.geometry.coordinates.length === 4 && JSON.stringify(f0.geometry.coordinates[0]) === JSON.stringify(f0.geometry.coordinates[3]), "warnings GeoJSON: tier colour, stale dimming, closed ring");
+
+  // Fallback: tiles fail → plain borders, radar keeps drawing
+  let h = bm.initialBasemapHealth(cfgOfm);
+  assert(h.status === "loading", "basemap starts loading");
+  assert(bm.basemapHealth(h, { type: "error", tile: false }).status === "fallback", "TileJSON / PMTiles header failure → fallback");
+  let e = h;
+  for (let i = 0; i < bm.BASEMAP_MAX_TILE_ERRORS - 1; i++) e = bm.basemapHealth(e, { type: "error", tile: true });
+  assert(e.status === "loading", `${bm.BASEMAP_MAX_TILE_ERRORS - 1} failed tiles with none loaded: keep trying`);
+  e = bm.basemapHealth(e, { type: "error", tile: true });
+  assert(e.status === "fallback", `${bm.BASEMAP_MAX_TILE_ERRORS} failed tiles with none loaded → fallback`);
+  let ok = bm.basemapHealth(h, { type: "tile" });
+  for (let i = 0; i < 10; i++) ok = bm.basemapHealth(ok, { type: "error", tile: true });
+  assert(ok.status === "ok", "a few failed tiles after others loaded keep the basemap");
+  assert(bm.basemapHealth(h, { type: "timeout" }).status === "fallback", `no tile by ${bm.BASEMAP_TIMEOUT_MS / 1000} s → fallback`);
+  assert(bm.basemapHealth(bm.basemapHealth(h, { type: "tile" }), { type: "timeout" }).status === "ok", "timeout after tiles loaded: no change");
+  assert(bm.basemapHealth(bm.basemapHealth(h, { type: "timeout" }), { type: "tile" }).status === "fallback", "once fallen back, stays on plain borders (no flapping on air)");
+  assert(bm.initialBasemapHealth(cfgOff).status === "off", "off mode never waits on tiles");
+  const vis = (s, id) => s.layers.find((l) => l.id === id)?.layout?.visibility ?? "visible";
+  const osmIds = bm.osmLayerIds(styleOfm);
+  assert(osmIds.length >= 8 && osmIds.every((id) => vis(styleFallback, id) === "none"), `fallback hides every OpenFreeMap layer (${osmIds.length})`);
+  assert(vis(styleFallback, "state-census") === "visible" && vis(styleFallback, "nation-census") === "visible" && styleFallback.layers.find((l) => l.id === "county-census").maxzoom === 24, "fallback shows the Census state, national and county lines");
+  assert(vis(styleOfm, "state-census") === "none" && vis(styleOfm, "nation-census") === "none", "with tiles, the Census state lines stay hidden (no double borders)");
+  for (const [name, s] of [["fallback", styleFallback], ["off", styleOff]]) {
+    assert(vis(s, bm.RADAR_LAYER) === "visible" && vis(s, bm.WARNINGS_LAYER) === "visible" && s.layers[0].id === "land", `${name}: keeps the land, the radar layer and the warnings`);
+  }
+  assert(/hasWebGL\(\)/.test(overlaySrc) && /setRenderer\("2d"\)/.test(overlaySrc) && /drawBasemap\(ctx/.test(overlaySrc), "no WebGL / MapLibre: the overlay draws the plain 2D radar with Census borders");
+  assert(/fallbackChanges\(/.test(overlaySrc) && /dispatchHealth\(\{ type: "error"/.test(overlaySrc) && /type: "timeout"/.test(overlaySrc), "the overlay feeds tile errors and the timeout into the fallback");
+  assert(existsSync("app/api/radar/maplibre-worker/route.ts"), "MapLibre's worker is served same-origin (no CDN)");
+
+  // Radar in Web Mercator: rows land on their true latitude
+  const fb = [-130, 20, -60, 55];
+  const view = [-90, 28, -78, 37];
+  const plan = bm.mercatorRowPlan(fb, view, 1920, 1080, 7000, 3500);
+  assert(Math.abs(plan.dx) < 1e-9 && Math.abs(plan.dw - 1920) < 1e-9 && Math.abs(plan.sx - 4000) < 1e-6 && Math.abs(plan.sw - 1200) < 1e-6, "columns: the view's longitudes, 0.01° per texture pixel");
+  const yTop = bm.mercatorY(37), yBot = bm.mercatorY(28);
+  const rowOfLat = (lat) => Math.floor(((yTop - bm.mercatorY(lat)) / (yTop - yBot)) * 1080);
+  const j = rowOfLat(31.4);
+  assert(Math.abs(plan.rows[j] - Math.floor(((55 - 31.4) / 35) * 3500)) <= 1, `31.4°N draws at its Mercator row (row ${j} → texture row ${plan.rows[j]})`);
+  const mid = plan.rows[540];
+  const linearMid = Math.floor(((55 - 32.5) / 35) * 3500);
+  assert(mid !== linearMid && mid < linearMid, "rows are not linear in latitude (Mercator, not plate carrée)");
+  assert(plan.rows.every((r, i) => i === 0 || r >= plan.rows[i - 1]), "rows run north to south without jumps back");
+  const outside = bm.mercatorRowPlan(fb, [-60, 50, -50, 60], 100, 100, 7000, 3500);
+  assert(outside.dw === 0, "a view outside the frame draws nothing");
+  const north = bm.mercatorRowPlan(fb, [-80, 50, -70, 60], 100, 100, 7000, 3500);
+  assert(north.rows[0] === -1 && north.rows[99] >= 0, "rows north of the frame stay empty (-1)");
+  assertEq(bm.boundsToCoords([-90, 28, -78, 37]), [[-90, 37], [-78, 37], [-78, 28], [-90, 28]], "image corners: NW, NE, SE, SW");
 }
 
 // ---------------------------------------------------------------------------
