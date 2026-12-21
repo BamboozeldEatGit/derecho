@@ -13,7 +13,10 @@
 // SHOW_RUNNER_HOST (127.0.0.1), SHOW_RUNNER_CHEIF_URL (http://127.0.0.1:2101),
 // SHOW_RUNNER_GALE_URL (http://127.0.0.1:2102), SHOW_RUNNER_MERGE_MS (1500),
 // SHOW_RUNNER_QUEUE_CAP (20), SHOW_RUNNER_QUEUE_TTL_SECONDS (600),
-// SHOW_RUNNER_DEDUPE_HOURS (12), SHOW_RUNNER_POLL_MS (1000).
+// SHOW_RUNNER_DEDUPE_HOURS (12), SHOW_RUNNER_POLL_MS (1000),
+// SHOW_RUNNER_HANDBACK (on), SHOW_RUNNER_HANDBACK_SECONDS (20),
+// SHOW_RUNNER_GALE_SEGMENTS (on), SHOW_RUNNER_GALE_SEGMENT_SECONDS (60),
+// SHOW_RUNNER_ASK_METEOROLOGIST (on), SHOW_RUNNER_GALE_MET_URL (http://127.0.0.1:2104).
 
 import { createServer } from "node:http";
 import { createShowRunner } from "../lib/show-runner/runner.mjs";
@@ -39,14 +42,26 @@ if ((env.SHOW_RUNNER || "").toLowerCase() === "off") {
     gale: createEveLink({ name: "gale-presenter", url: env.SHOW_RUNNER_GALE_URL || "http://127.0.0.1:2102", log }),
   };
 
+  const metUrl = env.SHOW_RUNNER_GALE_MET_URL || "http://127.0.0.1:2104";
+  const meteorologists = (env.SHOW_RUNNER_ASK_METEOROLOGIST || "on").toLowerCase() === "off" ? {} : { gale: createEveLink({ name: "gale-meteorologist", url: metUrl, log }) };
   const runner = createShowRunner({
     eve,
     log,
+    meteorologists,
+    handback: (env.SHOW_RUNNER_HANDBACK || "on").toLowerCase() !== "off",
+    segments: (env.SHOW_RUNNER_GALE_SEGMENTS || "on").toLowerCase() !== "off",
+    handbackMs: num(env.SHOW_RUNNER_HANDBACK_SECONDS, 20) * 1000,
+    galeSegmentMs: num(env.SHOW_RUNNER_GALE_SEGMENT_SECONDS, 60) * 1000,
+    async hub(command, args, o = {}) {
+      const k = o.admin ? env.AGENT_ADMIN_KEY : env.AGENT_API_KEY;
+      return hubCommand({ url: hubUrl, key: k, command, args });
+    },
     mergeMs: num(env.SHOW_RUNNER_MERGE_MS, 1500),
     queueCap: num(env.SHOW_RUNNER_QUEUE_CAP, 20),
     queueTtlMs: num(env.SHOW_RUNNER_QUEUE_TTL_SECONDS, 600) * 1000,
     dedupeTtlMs: num(env.SHOW_RUNNER_DEDUPE_HOURS, 12) * 3600_000,
     async switchOnAir(speaker) {
+      // Cheif for a warning; Gale when Cheif's queue is empty (handback).
       if (!env.AGENT_ADMIN_KEY) return { ok: false, error: "AGENT_ADMIN_KEY is not set (voice.onAir is admin-only)" };
       const r = await hubCommand({ url: hubUrl, key: env.AGENT_ADMIN_KEY, command: "voice.onAir", args: { speaker } });
       return r.ok ? { ok: true, onAir: r.body.onAir } : { ok: false, error: `${r.status} ${r.body?.error ?? ""}`.trim() };
@@ -74,6 +89,11 @@ if ((env.SHOW_RUNNER || "").toLowerCase() === "off") {
     if (tok !== env.AGENT_API_KEY && !(env.AGENT_ADMIN_KEY && tok === env.AGENT_ADMIN_KEY)) return send(401, { ok: false, error: "Missing or invalid key" });
     const url = new URL(req.url, `http://${host}`);
     if (req.method === "GET" && url.pathname === "/status") return send(200, { ok: true, ...runner.status() });
+    if (req.method === "GET" && url.pathname === "/briefings/latest") {
+      const p = url.searchParams.get("presenter");
+      if (p !== "cheif" && p !== "gale") return send(400, { ok: false, error: "presenter must be cheif or gale" });
+      return send(200, { ok: true, presenter: p, briefing: runner.latestBriefing(p) });
+    }
     if (req.method === "POST" && url.pathname === "/brief") {
       let body;
       try {

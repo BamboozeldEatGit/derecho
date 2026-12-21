@@ -27,6 +27,9 @@ import {
   nhcActiveStorms,
   envelope,
 } from "../lib/weather/index.mjs";
+import { nwsAlertOnSyncClock, nwsActiveAlertsOnSyncClock } from "../lib/alerts/sync-clock.mjs";
+import { day1IssuanceAt, parseOutlookText, spcOutlookSummary } from "../lib/presenters/tools.mjs";
+import { gunzipSync } from "zlib";
 
 const FX = "test/fixtures/weather/";
 const fx = (f) => readFileSync(FX + f, "utf8");
@@ -392,6 +395,53 @@ console.log("\n10. Staleness flag");
   assert(e.ageSeconds === 5460 && e.stale === true, "91 min > 90 min limit → stale");
   const e2 = envelope({ source: "x", fetchedAt: "t", dataTime: null, staleAfterSeconds: 60, nowMs: 0 });
   assert(e2.ageSeconds === null && e2.stale === false && e2.dataTime === null, "no data time → ageSeconds null, never guessed");
+}
+
+
+// ---------------------------------------------------------------------------
+console.log("\n11. nws_alert on the alert sync's clock (replay) and SPC products for the replay time");
+{
+  const replay = JSON.parse(gunzipSync(readFileSync("test/fixtures/alerts/replay-2026-12-14-southeast/alerts.json.gz")));
+  const coffee = Object.values(replay).find((f) => JSON.stringify(f.properties.parameters.VTEC).includes("KTAE.TO.W.0066") && f.properties.messageType === "Alert");
+  const url = `https://api.weather.gov/alerts/${encodeURIComponent(coffee.properties.id)}`;
+  const realNow = "2026-12-20T23:40:00Z"; // the rehearsal's real clock, six days later
+  const c = () => client({ [url]: JSON.stringify(coffee) }, realNow);
+  const onReal = await nwsAlert({ id: coffee.properties.id }, { client: c() });
+  assert(onReal.ok && onReal.stale === true && onReal.ageSeconds > 500_000, "on the real clock the replayed warning looks ended (the first rehearsal's bug)");
+  const onSync = await nwsAlert({ id: coffee.properties.id }, { client: c(), nowMs: Date.parse("2026-12-14T21:40:00Z") });
+  assert(onSync.ok && onSync.stale === false && onSync.ageSeconds === 480, "with the sync clock (replay 3:40 PM CST) it is 8 minutes old and in effect");
+  const cmd = (state, mode = "replay", clock = "2026-12-14T21:40:00Z") => async (command) => {
+    if (command === "alerts.clock") return { ok: true, status: 200, body: { mode, syncClock: clock, rate: 10 } };
+    if (command === "alerts.fact") return state ? { ok: true, status: 200, body: { state, latestId: coffee.properties.id, superseded: false, factSheet: { id: coffee.properties.id, sent: coffee.properties.sent, event: "Tornado Warning" } } } : { ok: false, status: 404, body: { error: "no" } };
+    if (command === "alerts.recap") return { ok: true, status: 200, body: { mode, active: [{ id: "a", event: "Tornado Warning", counties: ["Coffee County, Alabama"] }, { id: "b", event: "Tornado Watch", counties: ["Brevard County, Florida"] }] } };
+    return { ok: false, status: 400, body: {} };
+  };
+  const t1 = await nwsAlertOnSyncClock({ id: coffee.properties.id }, { command: cmd("active"), client: c() });
+  assert(t1.ok && t1.mode === "replay" && t1.stale === false && t1.ageSeconds === 480 && t1.syncState === "active" && /REPLAY/.test(t1.replay), "nws_alert tool in a replay: sync clock, replay marking, syncState active");
+  const t2 = await nwsAlertOnSyncClock({ id: coffee.properties.id }, { command: cmd("cancelled", "replay", "2026-12-14T21:58:00Z"), client: c() });
+  assert(t2.stale === true && t2.syncState === "cancelled", "after the NWS cancel in the replay: stale, syncState cancelled");
+  const gone = client({ [url]: [404, fx("alert_404.json")] }, realNow);
+  const t3 = await nwsAlertOnSyncClock({ id: coffee.properties.id }, { command: cmd("active"), client: gone });
+  assert(t3.ok && t3.factSheet && t3.stale === false && /did not return/.test(t3.note), "api.weather.gov no longer has the alert: the sync's fact sheet, on the replay clock");
+  const t4 = await nwsAlertOnSyncClock({ id: coffee.properties.id }, { command: cmd("active", "live", realNow), client: c() });
+  assert(t4.ok && !t4.mode && t4.stale === true, "live: unchanged (real clock)");
+  const t5 = await nwsAlertOnSyncClock({ id: coffee.properties.id }, { command: async () => ({ ok: false, status: 403, body: {} }), client: c() });
+  assert(t5.ok && /not available/.test(t5.clockNote), "no hub clock: says the real clock was used");
+  const aa = await nwsActiveAlertsOnSyncClock({ event: ["Tornado Watch"] }, { command: cmd("active") });
+  assert(aa.ok && aa.mode === "replay" && aa.count === 1 && aa.alerts[0].event === "Tornado Watch", "nws_active_alerts in a replay: the replay's alerts from the sync, never today's");
+
+  assertEq(day1IssuanceAt(Date.parse("2026-12-14T21:40:00Z")).stamp, "20261214_2000", "SPC Day 1 outlook current at replay 3:40 PM CST: the 2000Z issuance");
+  assertEq(day1IssuanceAt(Date.parse("2026-12-15T00:30:00Z")).stamp, "20261214_2000", "at 6:30 PM CST: still the 2000Z issuance");
+  assertEq(day1IssuanceAt(Date.parse("2026-12-15T01:30:00Z")).stamp, "20261215_0100", "at 7:30 PM CST: the 0100Z issuance");
+  const page = "<pre>\n   SPC AC 141950\n\n   Day 1 Convective Outlook\n   NWS Storm Prediction Center Norman OK\n   0150 PM CST Mon Dec 14 2026\n\n   Valid 142000Z - 151200Z\n\n   ...THERE IS A SLIGHT RISK OF SEVERE THUNDERSTORMS ACROSS PARTS OF\n   THE CENTRAL FLORIDA PENINSULA...\n\n   ...SUMMARY...\n   Strong to severe thunderstorm development may impact portions of the\n   central Florida Peninsula today through tonight.\n\n   ...20z Update...\n</pre>";
+  const po = parseOutlookText(page);
+  assert(po.headlines[0] === "THERE IS A SLIGHT RISK OF SEVERE THUNDERSTORMS ACROSS PARTS OF THE CENTRAL FLORIDA PENINSULA." && /central Florida Peninsula today/.test(po.summary) && po.valid === "142000Z - 151200Z", "outlook text: headline and summary exactly as SPC wrote them");
+  const asked = [];
+  const ctxSaved = [];
+  const spcClient = { getText: async (u) => (asked.push(u), { body: page, fetchedAt: "x" }), getJson: async (u) => (asked.push(u), { data: { features: [] } }) };
+  const so = await spcOutlookSummary({}, { command: async (command, args) => (command === "guard.context" ? (ctxSaved.push(args), { ok: true, body: {} }) : cmd("active")(command)), client: spcClient });
+  assert(so.ok && so.mode === "replay" && asked.includes("https://www.spc.noaa.gov/products/outlook/archive/2026/day1otlk_20261214_2000.html"), "spc_outlook_summary in a replay reads SPC's archive for the replay time, never today's outlook");
+  assert(ctxSaved.length === 1 && /CENTRAL FLORIDA/.test(ctxSaved[0].text), "and tells the speak guard what it gave the presenter (guard.context)");
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

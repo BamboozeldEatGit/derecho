@@ -404,10 +404,14 @@ try {
     } catch {
       changed = "(git unavailable)";
     }
-    // Presenter instructions.md changed on purpose after 8a225fa (speak tool, 2026-12-20 rehearsal).
-    const allowed = ["agents/cheif-presenter/agent/instructions.md", "agents/gale-presenter/agent/instructions.md"];
-    changed = changed.split("\n").filter((f) => f && !allowed.includes(f)).join("\n");
-    check("the other four agents' skills and meteorologist instructions are unchanged", changed === "", changed);
+    // The presenters' instructions and skills changed on purpose after 8a225fa (speak tool,
+    // fact sheets, speak guard, handoffs; 2026-12-20 rehearsals, approved by Hussain).
+    const presenterPath = (f) => /^agents\/(cheif|gale)-presenter\/agent\/(instructions\.md|skills\/)/.test(f);
+    changed = changed.split("\n").filter((f) => f && !presenterPath(f)).join("\n");
+    check("the meteorologists' skills and instructions are unchanged", changed === "", changed);
+    const scoutTools = readdirSync(join(ROOT, "agents/camera-scout/agent/tools"));
+    const nwsSrc = readFileSync(join(ROOT, "agents/camera-scout/agent/tools/nws_alert.ts"), "utf8");
+    check("camera-scout's nws_alert reads on the alert sync's clock (replay-safe)", scoutTools.includes("nws_alert.ts") && /nwsAlertOnSyncClock/.test(nwsSrc));
   }
 
   // -------------------------------------------------------------------------

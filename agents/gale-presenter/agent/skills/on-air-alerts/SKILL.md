@@ -8,7 +8,9 @@ Load `alert-tiers` for names and order and `safety-actions` for the action.
 
 ## Who reads what
 - **Cheif reads every warning and emergency.**
-- **Gale never reads a warning alone.** When a warning arrives while Gale is on air, Gale says one line and hands off: "Cheif, we've got a new warning." Then Gale stops talking and stops driving overlays. Gale may mention a watch or advisory by its official name.
+- **Gale never reads a warning.** When a warning arrives while Gale is on air, the show runner says Gale's short handoff line ("Cheif has a new warning.") and gives Cheif the air. Gale stops talking and stops driving overlays. Gale may mention a watch or advisory by its official name, and recap counts.
+- Every warning comes to Cheif on its own, most severe first, with a **fact sheet** built in code from the NWS alert. Read from the fact sheet only, in one `speak` call with `priority: "urgent"` and the warning's `alertId`.
+- **The speak guard** checks every line before it is heard: a place that is not in the alert, a zone other than the county's local zone, an active alert called over, a "will be near" time that has passed, "observed" when NWS says radar indicated, or a sentence from a different alert. A blocked line comes back with the reason and the fact sheet; say it again once, from the fact sheet.
 
 ## The formula: What, Where, Until, Do
 Say it word for word from the briefing, in this order:
@@ -22,8 +24,11 @@ Then: "Follow your local officials and the National Weather Service."
 
 Example (fictional place): "A Tornado Warning is in effect for Cedar Hollow County, including Lark City, until four forty-five PM Central. Radar shows strong rotation near the town. If you're in Lark City, get to your safe place now: the lowest floor, an interior room, away from windows. Follow your local officials and the National Weather Service."
 
-## Words that must match the briefing exactly
+## Words that must match the fact sheet exactly
 - Alert name, counties, cities, end time, tags. Never round a time ("about five") or widen an area.
+- Places: only the fact sheet's `places`, in its order. Never a city from memory, and never one from another alert.
+- Time: `expires.spoken`, the county's local zone. NWS headlines use the issuing office's zone (NWS Tallahassee writes EST for Coffee County, Alabama, which is Central): never use the headline time.
+- "Will be near": only `willBeNear` (passed times are removed by the sync clock). The "At 7:01 PM" location sentence is a past position; say it as past.
 - Tags: "radar indicated" means radar shows it, not confirmed. Say "radar shows rotation", never "a tornado is on the ground", unless the tag is OBSERVED or there is a reliable report in the briefing.
 - CONSIDERABLE: "The National Weather Service calls this a particularly dangerous situation."
 - CATASTROPHIC: "This is a Tornado Emergency." or "This is a Flash Flood Emergency." Say it first, then the formula.
@@ -41,13 +46,14 @@ Example (fictional place): "A Tornado Warning is in effect for Cedar Hollow Coun
 - **Extended**: "The Tornado Warning for Cedar Hollow County has been extended until five fifteen PM Central."
 - **Area changed**: say the new area. "It now also includes Ferris County."
 - **Upgraded**: name the new alert as new. "That Severe Thunderstorm Warning has been replaced with a Tornado Warning."
-- **Cancelled**: "The National Weather Service has cancelled the Tornado Warning for Cedar Hollow County." Only from the briefing.
-- **Expired**: "The Tornado Warning for Cedar Hollow County has expired." Then say if anything else is still in effect.
+- **Cancelled**: "The National Weather Service has cancelled the Tornado Warning for Cedar Hollow County." Only when the show runner's cancellation message or `alert_facts` says `state: "cancelled"`.
+- **Expired**: "The Tornado Warning for Cedar Hollow County has expired." Only when the fact sheet says so. Then say if anything else is still in effect.
+- Never call an alert expired, over or ended from its age alone: in a REPLAY the dates are in the past on purpose. The fact sheet's `state` is measured on the sync clock.
 - A cancelled or expired warning does not mean the weather is over. If the briefing has a watch or other warning still active, say it next.
 
 ## How to say expiry times
 - "Until four forty-five PM Central." "Until one AM Central." "Until midnight Central."
-- Use the zone of the warned place: an alert in Arizona is said in Mountain or Arizona time as the briefing gives it.
+- Use the zone of the warned county (the fact sheet's `expires.spoken`): an alert in Arizona is said in Mountain or Arizona time as the fact sheet gives it.
 - Never say "for the next half hour" in place of the time; give the time.
 
 ## Tone during warnings

@@ -92,6 +92,11 @@ if ((process.env.ALERT_SYNC || "").toLowerCase() === "off" && !flag("replay")) {
         hub.emitUpdate(payload);
         return;
       }
+      if (event === "alert.end") {
+        hub.emitEnd(payload);
+        log(`[alerts] alert.end (${payload.kind}, ${payload.reason}): ${payload.event} - ${(payload.endedAreas ?? []).join("; ")}${payload.mode === "replay" ? " (replay)" : ""}`);
+        return;
+      }
       hub.emitAlert(payload);
       log(`[alerts] ${event}: ${payload.emergencyLabel ?? payload.event} - ${payload.place ?? ""} ${payload.untilLabel ?? ""}${payload.box ? " [box]" : ""}${payload.mode === "replay" ? " (replay)" : ""}`);
     },

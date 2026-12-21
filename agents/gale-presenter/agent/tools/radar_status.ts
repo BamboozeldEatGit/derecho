@@ -1,6 +1,7 @@
 import { defineTool } from "eve/tools";
 import { z } from "zod";
 import { radarStatus, isHubConfigured } from "@/lib/radar/hub-client";
+import { agentHubCommand } from "@/lib/show-runner/tool-client";
 
 export default defineTool({
   description:
@@ -8,12 +9,19 @@ export default defineTool({
   inputSchema: z.object({
     view: z
       .string()
-      .default("national")
+      .optional()
       .describe(
-        "Radar view: national, south-plains, southeast, midwest, northeast, northern-plains, west, okc, dfw, or austin. Defaults to national.",
+        "Radar view: national, south-plains, southeast, midwest, northeast, northern-plains, west, okc, dfw, or austin. Defaults to the view on air.",
       ),
   }),
-  async execute({ view }) {
+  async execute({ view: asked }) {
+    let view = asked;
+    if (!view) {
+      // The radar view on air (the only one with a fresh snapshot), else national.
+      const st = await agentHubCommand("state.get");
+      const live = st.ok ? (st.body.liveOverlayProps as Record<string, { view?: string }> | undefined)?.radar?.view : undefined;
+      view = typeof live === "string" && live ? live : "national";
+    }
     if (!isHubConfigured()) {
       return "Radar hub is not configured (AGENT_API_KEY not set). Cannot check radar status.";
     }

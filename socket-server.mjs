@@ -6,6 +6,9 @@ import { createVoiceService } from "./lib/voice/service.mjs";
 import { createUsageGuard } from "./lib/voice/usage.mjs";
 import { synthesize as elevenSynthesize, fetchSubscription } from "./lib/voice/elevenlabs.mjs";
 import { voiceMode, monthlyCharLimit, SPEAKERS } from "./lib/voice/voices.mjs";
+import { createAlertRegistry } from "./lib/alerts/registry.mjs";
+import { presenterSheet } from "./lib/alerts/fact-sheet.mjs";
+import { createSpeakDesk } from "./lib/voice/speak-desk.mjs";
 
 const PORT = process.env.SOCKET_PORT ? parseInt(process.env.SOCKET_PORT) : 3002;
 const VMIX_URL = process.env.VMIX_URL || "http://127.0.0.1:8088/api";
@@ -61,6 +64,21 @@ const tabExplicitOff = new Map(); // tabId -> Set(overlayId)
 // the latest data and sends it to browsers as data:update. See docs/ALERT-SYNC.md.
 const ALERT_SYNC_KEY = process.env.ALERT_SYNC_KEY || null;
 let alertData = null;
+let alertDataAt = 0; // wall ms when alertData arrived
+
+/** The sync clock: the alert sync's own time (the replay clock in a replay), advanced at its rate. */
+function syncNow() {
+  const t = alertData?.bug?.time ? Date.parse(alertData.bug.time) : NaN;
+  if (!Number.isFinite(t)) return Date.now();
+  const rate = Number(alertData?.bug?.rate) || 1;
+  return t + (Date.now() - alertDataAt) * rate;
+}
+function syncMode() {
+  return alertData?.status?.mode ?? "live";
+}
+
+// Fact sheets for every alert the sync announced, updated or ended (docs/SHOW-RUNNER.md).
+const alertRegistry = createAlertRegistry({ now: syncNow });
 
 // Radar snapshot store (latest snapshot per view, in memory only).
 const RADAR_SNAPSHOT_MAX_AGE_MS = 2 * 60 * 1000; // 2 minutes
@@ -379,6 +397,14 @@ let voiceOnAir = SPEAKERS.includes(process.env.VOICE_ON_AIR) ? process.env.VOICE
 const voicePlayWaiters = new Map(); // `${id}:${seq}` -> resolve
 
 function voiceEmit(event, payload) {
+  if (event === "voice.started" && deferredTakes.has(payload?.id)) {
+    const t = deferredTakes.get(payload.id);
+    deferredTakes.delete(payload.id);
+    Promise.resolve(handleAgentCommand("tab.go", { tab: t.tab, animate: t.animate }, t.role))
+      .then((r) => agentNs.emit("agent.event", { type: "take.played", lineId: payload.id, tab: t.tab, ok: r?.ok !== false, error: r?.error ?? null }))
+      .catch(() => {});
+  }
+  if (event === "voice.dropped" && deferredTakes.has(payload?.id)) deferredTakes.delete(payload.id);
   if (event === "voice.audio") {
     io.emit("voice:audio", payload); // only the /voice browser source needs the audio
     return;
@@ -413,15 +439,35 @@ function voicePlay(clip, signal) {
   });
 }
 
+const GUARD_LOG = join(process.cwd(), "logs", "guard.log");
+function guardLog(entry) {
+  const line = { time: new Date().toISOString(), syncClock: new Date(syncNow()).toISOString(), mode: syncMode(), ...entry };
+  if (entry.blocks?.length) console.log(`[guard] ${entry.stage} BLOCK ${entry.speaker}: ${entry.blocks.map((b) => `${b.rule}: ${b.detail}`).join(" | ")}`);
+  else if (entry.stage === "template") console.log(`[guard] template read for ${entry.speaker} (${entry.reason}): ${entry.text}`);
+  try {
+    mkdirSync(join(process.cwd(), "logs"), { recursive: true });
+    appendFileSync(GUARD_LOG, JSON.stringify(line) + "\n");
+  } catch {
+    /* logging never breaks speech */
+  }
+  agentNs.emit("agent.event", { type: entry.stage === "template" ? "voice.template" : "voice.blocked", ...line });
+}
+
 const voiceService = createVoiceService({
   mode: voiceMode(),
   emit: voiceEmit,
   play: voicePlay,
+  beforePlay: (item) => speakDesk.beforePlay(item),
   synthesize: ({ speaker, text, signal }) => elevenSynthesize({ speaker, text, signal }),
   usage: createUsageGuard({ file: join(process.cwd(), ".voice-usage.json"), limit: monthlyCharLimit() }),
   dryRunMsPerWord: process.env.VOICE_DRY_RUN_MS_PER_WORD ? Number(process.env.VOICE_DRY_RUN_MS_PER_WORD) : undefined,
 });
 voiceService.initRemoteUsage(() => fetchSubscription());
+const speakDesk = createSpeakDesk({ registry: alertRegistry, voice: voiceService, syncNow, log: guardLog });
+
+// Graphics go live when their line starts: a take waiting on a line (voice id -> take).
+const deferredTakes = new Map();
+const lastLineOf = new Map(); // speaker -> voice id of their latest line
 
 function voiceStatusPayload() {
   return { ...voiceService.status(), onAir: voiceOnAir };
@@ -440,17 +486,77 @@ async function handleAgentCommand(command, args, role) {
     }
 
     case "voice.speak": {
-      const { speaker, text, priority = "normal", id } = args;
+      const { speaker, text, priority = "normal", id, alertId = null, takeTab = null, handoff = false } = args;
       if (!SPEAKERS.includes(speaker)) return fail(400, `speaker must be one of ${SPEAKERS.join(", ")}`);
       if (priority === "urgent" && speaker !== "cheif") {
         return fail(403, "Only Cheif reads warnings: urgent lines must come from Cheif. Hand the warning to Cheif.");
       }
+      if (handoff && role !== "admin") return fail(403, "Admin key required for a handoff line");
       if (voiceOnAir !== speaker) {
         return fail(409, `${speaker} is not on air (on air: ${voiceOnAir ?? "nobody"})`, { onAir: voiceOnAir });
       }
-      const r = voiceService.speak({ speaker, text, priority, id });
-      if (!r.ok) return fail(r.status ?? 400, r.error);
+      if (typeof text !== "string" || !text.trim()) return fail(400, "Missing text");
+      // The speak guard runs before any audio is made (lib/voice/speak-desk.mjs).
+      const r = speakDesk.speak({ speaker, text, priority, id, alertId: typeof alertId === "string" ? alertId : null, front: !!handoff });
+      if (!r.ok) {
+        const { ok: _o, status: st, error, ...extra } = r;
+        return fail(st ?? 400, error, extra);
+      }
+      lastLineOf.set(speaker, r.id);
+      if (takeTab && typeof takeTab === "string") {
+        deferredTakes.set(r.id, { tab: takeTab, animate: true, role });
+        r.take = { tab: takeTab, deferred: true, goesLiveWhen: "this line starts" };
+      }
       return r;
+    }
+
+    case "voice.template": {
+      // The safe template read for one alert, built from its fact sheet (the show runner's fallback).
+      const { alertId, speaker = "cheif" } = args;
+      if (!alertId) return fail(400, "Missing alertId");
+      if (!SPEAKERS.includes(speaker)) return fail(400, `speaker must be one of ${SPEAKERS.join(", ")}`);
+      if (voiceOnAir !== speaker) return fail(409, `${speaker} is not on air (on air: ${voiceOnAir ?? "nobody"})`, { onAir: voiceOnAir });
+      const r = speakDesk.template({ alertId, speaker, reason: args.reason ?? "runner fallback" });
+      if (!r.ok) return fail(r.status ?? 400, r.error);
+      lastLineOf.set(speaker, r.id);
+      return r;
+    }
+
+    case "alerts.fact": {
+      // Read-only: one alert's current state by any id it had (or its event key), on the sync clock.
+      const { id } = args;
+      if (!id || typeof id !== "string") return fail(400, "Missing id");
+      const sheet = alertRegistry.get(id);
+      if (!sheet) return fail(404, `No alert with id ${id} in the alert sync (it may be older than the sync's memory, or not announced)`);
+      return { ok: true, mode: syncMode(), syncClock: new Date(syncNow()).toISOString(), state: sheet.state, superseded: sheet.superseded, latestId: sheet.latestId, factSheet: presenterSheet(sheet), partialEnds: sheet.partialEnds?.map((p) => ({ kind: p.kind, counties: p.counties.map((c) => c.label) })) ?? [] };
+    }
+
+    case "alerts.recap": {
+      // Read-only: counts exactly as the alert sync publishes them, plus what is active and what ended lately.
+      const endedWithinMs = Math.min(Math.max(Number(args.endedWithinMinutes ?? 30), 0), 240) * 60_000;
+      const sheets = alertRegistry.all({ includeEnded: true, endedWithinMs });
+      const brief = (x) => ({ id: x.latestId ?? x.id, event: x.emergencyLabel ?? x.event, state: x.state, counties: (x.counties ?? []).map((c) => c.label), until: x.expires?.spoken ?? null, detection: x.detection ?? null, watchNumber: x.watchNumber ?? null });
+      return {
+        ok: true,
+        mode: syncMode(),
+        syncClock: new Date(syncNow()).toISOString(),
+        counts: (alertData?.counter?.items ?? []).map((i) => ({ label: i.label, count: i.count, event: i.event ?? null })),
+        totals: alertData?.counter?.totals ?? null,
+        countsNote: "Counts are the alert sync's own (the on-screen counter). Say only these numbers.",
+        active: sheets.filter((x) => x.state === "active" || x.state === "expiring").map(brief),
+        recentlyEnded: sheets.filter((x) => x.state === "cancelled" || x.state === "expired").map(brief),
+      };
+    }
+
+    case "alerts.clock": {
+      return { ok: true, mode: syncMode(), syncClock: new Date(syncNow()).toISOString(), rate: Number(alertData?.bug?.rate) || 1, label: alertData?.bug?.label ?? null, zone: alertData?.bug?.zone ?? null };
+    }
+
+    case "guard.context": {
+      // Texts a presenter was given (a briefing, an SPC summary), so the speak guard knows their places.
+      const { text, source = "tool", speaker = null } = args;
+      if (!text || typeof text !== "string") return fail(400, "Missing text");
+      return alertRegistry.addContext(text, source, SPEAKERS.includes(speaker) ? speaker : null);
     }
 
     case "voice.status": {
@@ -648,9 +754,18 @@ async function handleAgentCommand(command, args, role) {
     }
 
     case "tab.go": {
-      const { tab, animate = true } = args;
+      const { tab, animate = true, afterLine = null } = args;
       if (!tab) return fail(400, "Missing tab");
       if (typeof animate !== "boolean") return fail(400, "animate must be a boolean");
+      // A presenter's take waits for their latest line to start, so the graphic matches the words.
+      if (afterLine && SPEAKERS.includes(afterLine)) {
+        const vid = lastLineOf.get(afterLine);
+        if (vid && voiceService.pending(vid)) {
+          if (!relayState?.previewTabs?.[tab] && !defaultState?.previewTabs?.[tab]) return fail(400, `Unknown tab: ${tab}`);
+          deferredTakes.set(vid, { tab, animate, role });
+          return { ok: true, tab, deferred: true, waitingForLine: vid, note: "Goes live when that line starts playing." };
+        }
+      }
 
       const state = relayState || defaultState || {};
       const tabState = state.previewTabs?.[tab];
@@ -1852,11 +1967,13 @@ dataNs.on("connection", (socket) => {
   socket.on("data:publish", (data) => {
     if (!data || typeof data !== "object" || Array.isArray(data) || !data.status || !data.counter) return;
     alertData = data;
+    alertDataAt = Date.now();
     io.emit("data:update", alertData);
   });
   socket.on("data:alert.new", (evt) => {
     if (!evt || typeof evt !== "object" || !evt.id || !evt.event) return;
     const payload = { ...evt, type: "alert.new" };
+    alertRegistry.ingest(payload);
     io.emit("alert.new", payload);
     agentNs.emit("agent.event", payload);
     postCallback("alert.new", payload);
@@ -1865,7 +1982,14 @@ dataNs.on("connection", (socket) => {
   // /agent only: browsers and the callback keep getting alert.new as before.
   socket.on("data:alert.update", (evt) => {
     if (!evt || typeof evt !== "object" || !evt.id || !evt.event) return;
+    alertRegistry.ingest({ ...evt, type: "alert.update" });
     agentNs.emit("agent.event", { ...evt, type: "alert.update" });
+  });
+  // A warning or watch that was cancelled or expired (/agent only, for the show runner).
+  socket.on("data:alert.end", (evt) => {
+    if (!evt || typeof evt !== "object" || !evt.id || !evt.event) return;
+    alertRegistry.ingest({ ...evt, type: "alert.end" });
+    agentNs.emit("agent.event", { ...evt, type: "alert.end" });
   });
 });
 

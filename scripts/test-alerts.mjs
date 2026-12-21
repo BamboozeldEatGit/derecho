@@ -22,6 +22,9 @@ import { buildOverlayData, pluralLabel, headlineZone, formatInZone, eventKeyOf, 
 import { createAlertSync } from "../lib/alerts/sync.mjs";
 import { mapAlert } from "../lib/weather/alerts.mjs";
 import { outerRings } from "../lib/alerts/polygons.mjs";
+import { buildFactSheet, refreshFactSheet, localTimeZone, statusOf, templateRead, splitPlaceList } from "../lib/alerts/fact-sheet.mjs";
+import { createAlertRegistry } from "../lib/alerts/registry.mjs";
+import { factSourceOf } from "../lib/alerts/diff.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const REPLAY_DIR = join(ROOT, "test/fixtures/alerts/replay-2026-12-14-southeast");
@@ -337,6 +340,66 @@ console.log("\n6. Replay (Dec 14 2026 set) and alert.new");
   check("replay clock runs at speed", rc.now() === 2000 && rc.now() === 3000);
 }
 
+
+// ---------------------------------------------------------------------------
+console.log("\n6b. Fact sheets (built in code from the NWS text) and alert.end");
+{
+  let t = set.snapshots[0].ms;
+  const clock = { now: () => t };
+  const feed = createReplayFeed({ set, clock });
+  const events = [];
+  const sync = createAlertSync({ feed, area: parseArea("CONUS"), now: clock.now, publish: () => {}, emit: (e, p) => events.push({ e, ...clone(p) }) });
+  for (; t <= feed.endMs + 60_000; t += 60_000) await sync.tick();
+  const nu = events.filter((x) => x.e === "alert.new" || x.e === "alert.update");
+  check("every alert.new / alert.update carries a fact sheet (id, key, status, counties with state)", nu.length > 10 && nu.every((x) => x.factSheet?.id === x.id && x.factSheet.key === x.key && ["new", "update"].includes(x.factSheet.status) && x.factSheet.counties.every((c) => c.label)), nu.find((x) => !x.factSheet));
+  const coffee = nu.find((x) => x.e === "alert.new" && x.areas.includes("Coffee, AL")).factSheet;
+  check("Coffee County, AL: the county's zone (Central), not the Tallahassee office's headline zone", coffee.timeZone === "America/Chicago" && coffee.expires.local === "4:15 PM CST" && coffee.expires.spoken === "4:15 PM Central", coffee.expires);
+  check("Coffee: counties with state, NWS area text", coffee.counties[0].label === "Coffee County, Alabama" && coffee.areaText.startsWith("Southern Coffee County in southeastern Alabama"));
+  check("Coffee: the exact place list from the alert text, in order", JSON.stringify(coffee.places) === JSON.stringify(["New Brockton", "Turner Crossroads", "Goodman", "Enterprise Municipal A/P", "Lucile", "Battens Crossroads", "Central City"]), coffee.places);
+  check("Coffee: hazard, source, impact and motion as NWS states them; detection radar indicated", coffee.hazard === "Tornado." && coffee.source === "Radar indicated rotation." && /^Flying debris will be dangerous/.test(coffee.impact) && coffee.motion === "moving east at 10 mph" && coffee.detection === "radar indicated", coffee);
+  const marion = nu.find((x) => x.e === "alert.new" && x.event === "Tornado Warning" && x.areas.includes("Marion, TN")).factSheet;
+  check("Marion, TN (a split state): the zone NWS wrote in the text (CST)", marion.timeZone === "America/Chicago" && marion.expires.local === "7:45 PM CST");
+  check("Marion: 'will be near' times in order, in the county's zone", JSON.stringify(marion.willBeNearAll.map((n) => [n.places.join("+"), n.local])) === JSON.stringify([["South Pittsburg+Kimball", "7:05 PM CST"], ["Jasper", "7:10 PM CST"], ["Whitwell", "7:30 PM CST"]]), marion.willBeNearAll);
+  check("Marion: confirmed tornado = observed (this message)", marion.detection === "observed" && marion.source === "Law enforcement confirmed tornado.");
+  check("Marion: place list keeps NWS's own names ('Haletown (guild)')", marion.places.includes("Haletown (guild)") && marion.places[0] === "South Pittsburg");
+  const at721 = refreshFactSheet(marion, Date.parse("2026-12-15T01:21:00Z"));
+  check("on the sync clock, 'will be near' times that have passed are removed", JSON.stringify(at721.willBeNear.map((n) => n.local)) === JSON.stringify(["7:30 PM CST"]) && at721.pastNearRemoved === 2 && at721.state === "active", at721.willBeNear);
+  check("after its end time the sheet says expired", refreshFactSheet(marion, Date.parse("2026-12-15T01:46:00Z")).state === "expired");
+  const upd = nu.find((x) => x.e === "alert.update" && x.areas.includes("Marion, TN") && x.event === "Tornado Warning" && Date.parse(x.sent) === Date.parse("2026-12-15T01:06:00Z"))?.factSheet;
+  check("the 7:06 PM update: status update, radar indicated per the current update", upd?.status === "update" && upd.detection === "radar indicated", upd?.detection);
+  const watch = nu.find((x) => x.e === "alert.new" && x.event === "Tornado Watch").factSheet;
+  check("Tornado Watch 728: counties and the city list exactly as NWS lists them (no Orlando, no Kissimmee)", watch.watchNumber === 728 && watch.places.length === 34 && watch.places.includes("Winter Springs") && !watch.places.includes("Orlando") && !watch.places.includes("Kissimmee") && watch.places.filter((p) => p === "Sanford").length === 1 && watch.timeZone === "America/New_York", watch.places);
+  check("NWS lists split on commas and the final 'and' only", JSON.stringify(splitPlaceList("Pinellas Park, West And East Lealman, and Gandy.")) === JSON.stringify(["Pinellas Park", "West And East Lealman", "Gandy"]));
+  check("severity rank: tornado warning before severe thunderstorm warning", marion.rank < nu.find((x) => x.event === "Severe Thunderstorm Warning").factSheet.rank);
+
+  const ends = events.filter((x) => x.e === "alert.end");
+  const coffeeEnd = ends.find((x) => x.areas.includes("Coffee, AL"));
+  check("alert.end: the Coffee cancel (CAN) at 3:57 PM CST, kind cancel", coffeeEnd?.kind === "cancel" && coffeeEnd.reason === "cancelled" && Date.parse(coffeeEnd.sent) === Date.parse("2026-12-14T21:57:00Z") && coffeeEnd.factSheet.status === "cancel" && coffeeEnd.factSheet.state === "cancelled", coffeeEnd);
+  const marionExp = ends.find((x) => x.key === "KMRX.TO.W.0012");
+  check("alert.end: NWS's EXP for Marion ('will be allowed to expire') is kind expire, said in the county zone", marionExp?.kind === "expire" && marionExp.factSheet.expires.spoken === "7:45 PM Central" && /allowed to expire/.test(marionExp.factSheet.end.text), marionExp?.factSheet?.end);
+  check("every alert.end carries a fact sheet and an event key; none in the baseline", ends.length >= 8 && ends.every((x) => x.factSheet && x.key && x.mode === "replay") && !ends.some((x) => Date.parse(x.at) <= set.snapshots[0].ms));
+  check("statusOf: NEW / CON / CAN / EXP", ["new", "update", "cancel", "expire"].every((k) => events.some((x) => x.factSheet?.status === k)));
+  check("localTimeZone: state table first, then the zone in the NWS text, never the headline", localTimeZone({ areas: ["Coffee, AL"], description: "Until 415 PM CST" }) === "America/Chicago" && localTimeZone({ areas: ["Pinellas, FL"], description: "* Until 715 PM EST." }) === "America/New_York" && localTimeZone({ areas: ["Marion, TN"], description: "" }) === null);
+
+  // The hub's registry: latest state per event, by any id, partial cancels.
+  let now = set.snapshots[0].ms;
+  const reg = createAlertRegistry({ now: () => now });
+  for (const x of events) {
+    now = Date.parse(x.at);
+    reg.ingest({ ...x, type: x.e });
+  }
+  const firstId = nu.find((x) => x.key === "KMRX.TO.W.0012").id;
+  now = Date.parse("2026-12-15T01:21:00Z");
+  const g = reg.get(firstId);
+  check("registry: any id of an event gives its latest state (superseded marked)", g && g.superseded && g.latestId !== firstId && g.key === "KMRX.TO.W.0012", g && { latestId: g.latestId, superseded: g.superseded });
+  check("registry: 'will be near' times from every update of the event are kept for the guard", g.nearHistory.some((n) => n.local === "7:05 PM CST") && g.nearHistory.some((n) => n.local === "7:25 PM CST"));
+  now = Date.parse("2026-12-15T01:58:00Z");
+  const sv = reg.get("KOHX.SV.W.0149");
+  check("registry: Van Buren cancelled but Cumberland and White continue -> not ended by the partial cancel", ["active", "expiring"].includes(sv?.state) && sv.counties.every((c) => c.county !== "Van Buren") && sv.partialEnds.length === 1, sv && { state: sv.state, counties: sv.counties.map((c) => c.county), partial: sv.partialEnds });
+  check("registry: Coffee is cancelled", reg.get(coffee.id).state === "cancelled");
+  check("template read for a cancelled warning says it was cancelled", /has cancelled the Tornado Warning for Coffee County, Alabama/.test(templateRead(reg.get(coffee.id))));
+}
+
 // ---------------------------------------------------------------------------
 console.log("\n7. Hub: /data namespace, alerts.get, alert.new, tab.go with browser-shaped tabs");
 await hubTests();
@@ -459,6 +522,34 @@ async function hubTests() {
     await sleep(300);
     check("alert.new forwarded to /agent as agent.event", agentEvents.some((e) => e.type === "alert.new" && e.id === "urn:test"), agentEvents);
     check("alert.new forwarded to browsers", uiAlerts.some((e) => e.id === "urn:test"));
+
+    // Fact sheets through the hub: alerts.fact / alerts.recap / alerts.clock, alert.end forwarded.
+    const cf = allFeatures.find((f) => JSON.stringify(f.properties.parameters.VTEC).includes("KTAE.TO.W.0066") && f.properties.messageType === "Alert");
+    const cfa = { ...mapAlert(cf), factSource: factSourceOf(cf) };
+    const fs = buildFactSheet(cfa, { nowMs: Date.parse(cfa.sent), mode: "replay" });
+    good.s.emit("data:alert.new", { type: "alert.new", id: cfa.id, key: fs.key, event: cfa.event, tier: "short-fused-warning", areas: ["Coffee, AL"], mode: "replay", factSheet: fs });
+    await sleep(300);
+    const clk = await cmd("alerts.clock");
+    check("alerts.clock: the sync's clock and mode (replay)", clk.status === 200 && clk.body.mode === "replay" && Math.abs(Date.parse(clk.body.syncClock) - Date.parse(data.bug.time)) < 60_000 * 30, clk.body);
+    const f1 = await cmd("alerts.fact", { id: cfa.id });
+    check("alerts.fact: the fact sheet by id, without the raw text or the headline zone", f1.status === 200 && f1.body.factSheet.expires.spoken === "4:15 PM Central" && f1.body.factSheet.places.length === 7 && !("text" in f1.body.factSheet) && !("headline" in f1.body.factSheet), f1.body);
+    const f404 = await cmd("alerts.fact", { id: "urn:nope" });
+    check("alerts.fact: unknown id -> 404", f404.status === 404);
+    const blocked = await cmd("voice.speak", { speaker: "cheif", text: "Tornado Warning for Coffee County, Alabama until 5:15 PM Eastern.", priority: "urgent", alertId: cfa.id });
+    check("voice.speak through the hub: a line in the office's zone is blocked before any audio (422 + fact sheet)", blocked.status === 422 && blocked.body.blocked && blocked.body.reasons?.[0]?.rule === "zone" && blocked.body.factSheet?.expires?.spoken === "4:15 PM Central", blocked.body);
+    const { readFileSync: rfs, existsSync: ex } = await import("node:fs");
+    const glog = join(ROOT, "logs", "guard.log");
+    check("every block is logged (logs/guard.log)", ex(glog) && rfs(glog, "utf8").includes("5:15 PM Eastern"));
+    check("the block is also an agent.event (voice.blocked)", agentEvents.some((e) => e.type === "voice.blocked" && e.speaker === "cheif"));
+    const ctx = await cmd("guard.context", { text: "SPC: slight risk across the central Florida Peninsula", source: "spc", speaker: "gale" });
+    check("guard.context stores a text for the speak guard", ctx.status === 200 && ctx.body.size >= 1, ctx.body);
+    good.s.emit("data:alert.end", { type: "alert.end", kind: "cancel", reason: "cancelled", id: cfa.id, key: fs.key, event: cfa.event, areas: ["Coffee, AL"], endedAreas: ["Coffee, AL"], mode: "replay", factSheet: buildFactSheet(cfa, { status: "cancel", nowMs: Date.parse(cfa.sent) + 25 * 60_000 }) });
+    await sleep(300);
+    check("alert.end forwarded to /agent as agent.event", agentEvents.some((e) => e.type === "alert.end" && e.id === cfa.id && e.kind === "cancel"));
+    const f2 = await cmd("alerts.fact", { id: cfa.id });
+    check("after the cancel, alerts.fact says cancelled", f2.body.state === "cancelled" && f2.body.factSheet.status === "cancel", f2.body.state);
+    const rc = await cmd("alerts.recap", { endedWithinMinutes: 240 });
+    check("alerts.recap: counts are the sync's counter; ended alerts listed", rc.status === 200 && JSON.stringify(rc.body.counts.map((c) => c.count)) === JSON.stringify(data.counter.items.map((i) => i.count)) && rc.body.recentlyEnded.some((x) => x.id === cfa.id), rc.body);
 
     // Browser-shaped state: every tab lists every overlay as enabled:false; ticker + counter live.
     const ids = SCHEMA.overlays.map((o) => o.id);

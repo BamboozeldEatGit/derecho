@@ -1,21 +1,26 @@
 # Show runner
 
 The show runner wakes the presenter on air when the NWS issues a new alert,
-hands the air to Cheif for warnings, and carries the meteorologists'
-briefings to the presenters. It is a thin process beside the hub and the
-operator UI. It never speaks, never drives overlays and never writes alert
-data. It only does two things:
+hands the air to Cheif for warnings and back to Gale between them, and
+carries the meteorologists' briefings to the presenters. It is a thin
+process beside the hub and the operator UI. It never drives overlays and
+never writes alert data. It only:
 
-1. sends a structured message into a presenter's eve session, and
-2. switches the voice on-air state to Cheif for a warning (Agent Mode
-   `voice.onAir`, admin key).
+1. sends a structured message into a presenter's eve session;
+2. switches the voice on-air state (Agent Mode `voice.onAir`, admin key): to
+   Cheif for a warning, back to Gale when Cheif's queue is empty;
+3. at a handoff, says one short fixed line in the outgoing presenter's voice
+   ("Cheif has a new warning.", "Gale, back to you."), through the speak guard;
+4. when Cheif's turn for a warning ended with no line for it, even after one
+   reminder, asks the hub for the safe template read built from the NWS fact
+   sheet (`voice.template`).
 
-The operator's kill switch (frozen) stops both.
+The operator's kill switch (frozen) stops all of it.
 
 ```
-alert sync ──/data──▶ hub ──/agent agent.event (alert.new, alert.update, voice.onAir)──▶ show runner
+alert sync ──/data──▶ hub ──/agent agent.event (alert.new, alert.update, alert.end, voice.onAir, voice.queued)──▶ show runner
                        ▲                                                                   │
-                       └──────── voice.onAir (admin key, warnings only) ◀───────────────────┤
+                       └── voice.onAir, handoff lines, voice.template, alerts.fact ◀────────┤
                                                                                            │ eve session API
 meteorologist ── brief_presenter ──▶ POST 127.0.0.1:3003/brief ──▶ show runner ──────────▶ cheif-presenter / gale-presenter
 presenter ── overlay_list / overlay_stage / overlay_take ──▶ hub /agent/command (editorial overlays only)
@@ -66,31 +71,64 @@ runner is the session's creator, so its steer messages may join its turns.
 
 From the hub's `/agent` namespace (`agent.event`):
 
-- `alert.new` (new alerts and upgrades to an emergency) and
+- `alert.new` (new alerts and upgrades to an emergency),
 - `alert.update` (every update to an alert in effect; added beside
-  `alert.new` for the runner, see docs/ALERT-SYNC.md).
+  `alert.new` for the runner, see docs/ALERT-SYNC.md), and
+- `alert.end` (an alert NWS cancelled or that expired, with its fact sheet).
+
+Every one carries a **fact sheet** (`factSheet`, `lib/alerts/fact-sheet.mjs`),
+built in code from the NWS message, never by a model: event name, status
+(`new`, `update`, `cancel`, `expire`), counties with state, the exact place
+list from the alert text in order, `expires` in the county's local zone
+(never the issuing office's headline zone: NWS Tallahassee writes 5:15 PM EST
+for Coffee County, AL, which is 4:15 PM Central), hazard, source, impact and
+motion as NWS states them, `detection` (observed / radar indicated, per this
+message), and the "will be near" times. On the sync clock, `willBeNear` drops
+the times that have passed and `state` says active, cancelled or expired.
 
 Rules:
 
 - **Warnings and emergencies are read only by Cheif.** Warning class = the
   sync's tiers `emergency`, `short-fused-warning`, `life-threatening-warning`,
-  `warning`, or an emergency label. The runner sends them to Cheif with
-  `steer`. If Gale is on air, the runner first switches on-air to Cheif
-  (`voice.onAir`, needs `AGENT_ADMIN_KEY`), then wakes Cheif (the message says
-  `handoff: { from: "gale", to: "cheif" }`), then sends Gale a short handoff
-  note (`steer`) saying she is off air. On-air stays with Cheif afterwards;
-  the operator hands it back.
-- **Lower-priority alerts** (watches, advisories, statements) go to whoever is
-  on air when the presenter is free (`queue`, through the same FIFO as queued
-  briefings).
-- **Merging**: alerts that arrive within `SHOW_RUNNER_MERGE_MS` (1.5 s) go out
-  as one message. Within it, alerts with the same event, emergency label,
-  until time and tags that share an area or an event key become one entry
-  (areas unioned, every id kept). Different until times are never merged.
+  `warning`, or an emergency label.
+- **Cheif's queue.** Warnings, their cancellations and expiries, and urgent
+  warning briefings wait in Cheif's queue, most severe first (tornado
+  emergency > tornado warning > severe thunderstorm warning and so on, by the
+  fact sheet's `rank`; ends after new warnings), and go out **one per
+  message, one at a time**: the next is sent when Cheif's turn for the last
+  one has ended. Alerts that arrive within `SHOW_RUNNER_MERGE_MS` (1.5 s) are
+  sorted before the first goes. A newer update replaces an undelivered
+  message for the same warning; a warning that ended before Cheif read it is
+  announced as ended, never as active.
+- **Every new warning gets its own line.** The hub reports each queued line
+  with its alert id (`voice.queued`). If Cheif's turn ends with no line for
+  the warning, the runner sends one reminder; if there is still none, it asks
+  the hub for the template read (`voice.template`).
+- **Spoken handoff.** If Gale is on air when a warning arrives, the runner
+  says Gale's handoff line ("Cheif has a new warning.") through the hub (a
+  `handoff` line goes to the front of the voice queue), switches on-air to
+  Cheif (`voice.onAir`, needs `AGENT_ADMIN_KEY`), wakes Cheif (the message
+  says `handoff: { from: "gale", to: "cheif" }`), and sends Gale a short
+  note (`steer`) that the line is on air and Gale is off air.
+- **Handback.** When Cheif's queue is empty, Cheif's turn has ended, no Cheif
+  line is still playing and `SHOW_RUNNER_HANDBACK_SECONDS` (20) have passed,
+  the runner says Cheif's line ("Gale, back to you."), switches on-air to
+  Gale and cues Gale with a recap (`segment`, counts from the alert sync).
+- **Gale between warnings.** While Gale is on air and free, the runner cues a
+  segment every `SHOW_RUNNER_GALE_SEGMENT_SECONDS` (60): recap, SPC outlook,
+  the watch in effect, a radar walk-through, mesoscale discussions. For the
+  radar it asks gale-meteorologist (`SHOW_RUNNER_GALE_MET_URL`, 2104) for a
+  queued radar briefing, at most every 10 minutes.
+- **Lower-priority alerts** (watches, advisories, statements) and their ends
+  go to whoever is on air when the presenter is free (`queue`, through the
+  same FIFO as queued briefings), after Cheif's warning work.
+- **Merging** applies to routine alerts only: alerts that arrive within the
+  merge window with the same event, emergency label, until time and tags that
+  share an area or an event key become one entry. Warnings are never merged.
 - **De-duplication**: an alert id, or the same content under a new id, is
-  never announced twice (for `SHOW_RUNNER_DEDUPE_HOURS`, 12 h). With
-  `dev:replay --loop`, the second pass is therefore quiet: restart the runner
-  for another pass.
+  never announced twice (for `SHOW_RUNNER_DEDUPE_HOURS`, 12 h); the same end
+  is never forwarded twice. With `dev:replay --loop`, the second pass is
+  therefore quiet: restart the runner for another pass.
 - **Updates** are re-announced only when severity rises (tier, NWS severity,
   or an emergency label appears) or the NWS tags change (for example
   `Radar indicated` to `Observed`, or `PDS`). The entry says what changed
@@ -100,11 +138,12 @@ Rules:
 
 ### The message
 
-A header line, then JSON. Only NWS facts copied from the sync's event: event
-name, emergency label, areas, `until` and `untilLabel` exactly as given,
-`sent`, the NWS tags (chips), the ids and the issuing office. Nothing is
-added, rounded or reworded; the presenter gets the text and instruction with
-`nws_alert` and radar with `radar_status`.
+A header line, then JSON. NWS facts copied from the sync's event: event
+name, emergency label, areas, `until` exactly as given, `untilLabel` in the
+county's local zone (from the fact sheet), `sent`, the NWS tags (chips), the
+ids and the issuing office; plus the fact sheet (as of delivery, from the
+hub's `alerts.fact`), the `alertId` to pass to `speak`, and a one-line read
+instruction. Nothing is added, rounded or reworded.
 
 ```
 [Show runner] New NWS warning (REPLAY rehearsal).
@@ -121,20 +160,70 @@ added, rounded or reworded; the presenter gets the text and instruction with
       "kind": "new",
       "ids": ["urn:oid:2.49.0.1.840.0...."],
       "event": "Tornado Warning",
-      "areas": ["Jackson, AL"],
+      "areas": ["Coffee, AL"],
       "until": "<ISO time from NWS>",
-      "untilLabel": "Until 7:00 PM CST",
+      "untilLabel": "Until 4:15 PM CST",
       "sent": "<ISO time from NWS>",
-      "tags": ["Observed"],
-      "senderName": "NWS Huntsville AL"
+      "tags": ["Radar indicated"],
+      "senderName": "NWS Tallahassee FL"
     }
   ],
-  "details": "Facts as issued by NWS. Use nws_alert with an id for the text and instruction, and radar_status for radar."
+  "factSheet": { "event": "Tornado Warning", "status": "new", "state": "active", "counties": ["Coffee County, Alabama"], "places": ["New Brockton", "..."], "expires": { "local": "4:15 PM CST", "spoken": "4:15 PM Central" }, "hazard": "Tornado.", "source": "Radar indicated rotation.", "motion": "moving east at 10 mph", "detection": "radar indicated", "willBeNear": [], "instruction": "..." },
+  "alertId": "urn:oid:2.49.0.1.840.0....",
+  "read": "Read this one warning now in one speak call with priority \"urgent\" and alertId ...",
+  "details": "Facts as issued by NWS, in the factSheet built in code from the NWS message. alert_facts gives the current state by id."
 }
 ```
 
-`priority` is `warning` or `routine`. `mode: "replay"` messages are marked in
-the header and must never be read as live.
+Other messages: `nws-alert-end` (a cancellation or expiry, with its fact
+sheet), `segment` (a cue for Gale: `topic` recap, outlook, watches, radar,
+discussions or ended, with the sync's recap), `handoff` (the off-air note),
+`briefing`. `priority` is `warning` or `routine`. `mode: "replay"` messages
+are marked in the header and must never be read as live.
+
+## Speak guard
+
+Every `voice.speak` passes the guard in the hub (`lib/voice/guard.mjs`,
+`lib/voice/speak-desk.mjs`) before any audio is made, on the sync clock (the
+replay clock in a replay). A line is **blocked** when it:
+
+- names a place that is not in the alert's text or fact sheet (for a watch:
+  only the counties and places NWS lists; for a line about no alert: not in
+  any fact sheet or in what the presenter was given, such as a briefing or an
+  SPC summary, which the tools register with `guard.context`);
+- gives a time zone other than the county's local zone;
+- calls an active alert expired, cancelled or over, or reads an ended alert
+  as if it were in effect;
+- gives a "will be near" time that has already passed;
+- says observed / on the ground when the current update says radar indicated;
+- uses text from a different alert;
+- is Gale reading a warning (an end time or an action with a warning name).
+
+It is **flagged** (logged, not blocked) when it gives a time that is in no
+fact sheet or repeats a place. On a block the presenter gets `422` with the
+reasons and the fact sheet, and may say it again once. If the retry is
+blocked too, the hub reads a safe template built from the fact sheet
+(`templateRead`), or, for Gale or a line about no single alert, airs nothing.
+A queued line about an alert is checked again when it is about to air, and
+replaced by the fresh template if it no longer passes. Every block is logged
+to `logs/guard.log` and sent as `agent.event` `voice.blocked`.
+
+The `speak` tool takes `alertId` (the alert the line reads; urgent lines are
+then ordered by its severity, and a newer line about the same alert replaces
+an older one that has not started) and `takeTab` (a staged tab that goes live
+when this line starts, not before). It ends the presenter's turn, so there is
+no unheard text reply.
+
+## Presenter read-only tools
+
+| Tool | Who | Reads |
+|---|---|---|
+| `alert_facts` | both | one alert's fact sheet and state by any id (hub `alerts.fact`) |
+| `active_recap` | both | counts exactly as the alert sync publishes them, what is active, what ended lately (hub `alerts.recap`) |
+| `nws_alert`, `nws_active_alerts` | both (and the meteorologists, camera-scout) | as before, measured on the sync clock; in a replay, the replay's alerts and state, never today's |
+| `spc_outlook_summary` | Gale | the SPC Day 1 outlook headline and summary as SPC wrote them; in a replay, SPC's archive for the replay time |
+| `spc_discussions_summary` | Gale | SPC mesoscale discussions in effect (in a replay, the ones around the replay time) |
+| `radar_walkthrough` | Gale | the radar view on air, the active alerts, and gale-meteorologist's latest briefing (runner `GET /briefings/latest`) |
 
 ## Briefings: `brief_presenter`
 
@@ -147,7 +236,7 @@ briefs Gale). Input: `text`, `priority` (`urgent` | `queued`), optional
 | Priority | warning | Goes to | How |
 |---|---|---|---|
 | `urgent` | false | the presenter on air | `steer`: interrupts at the next safe point |
-| `urgent` | true | Cheif (handoff from Gale first, as for alerts) | `steer` |
+| `urgent` | true | Cheif (handoff from Gale first, as for alerts) | Cheif's queue, after the warnings themselves |
 | `queued` | false | the meteorologist's own presenter | FIFO, delivered when that presenter is idle, with `queue` |
 | `queued` | true | Cheif | FIFO, as above |
 
@@ -158,8 +247,10 @@ meteorologist is told); nothing older is dropped. Expiry
 `SHOW_RUNNER_QUEUE_TTL_SECONDS` (600): an item not delivered by then is
 dropped and logged, never delivered late. The text is passed on word for word.
 
-`GET /status` (agent key) shows who is on air, the queue and each
-presenter's session.
+`GET /status` (agent key) shows who is on air, Cheif's queue, the FIFO and
+each presenter's session. `GET /briefings/latest?presenter=gale` returns the
+latest briefing for a presenter (the radar walk-through reads it). Every
+briefing's text is also registered with the speak guard (`guard.context`).
 
 ## Presenter overlay tools
 
@@ -170,11 +261,14 @@ speaker is fixed by the agent.
 |---|---|---|
 | `overlay_list` | `overlays.list`, `state.get` | read-only: editorial overlays (ids, props, animation), data overlay ids, what is live, what each tab holds |
 | `overlay_stage` | `tab.stage` | stage an editorial overlay into a tab |
-| `overlay_take` | `tab.go` | take a tab live |
+| `overlay_take` | `tab.go` | take a tab live, when the presenter's latest line starts (`afterLine`) |
 
 - **On air only.** Each call first reads `voice.status`; the presenter who is
   not on air gets a refusal ("gale is not on air (on air: cheif). Only the
   presenter on air may use the overlay tools.") and nothing is sent.
+- **NWS names only.** A lower third whose headline names an alert must be the
+  NWS name exactly ("Tornado Warning"), with nothing added ("(Updated)",
+  "Expired"); `overlay_stage` refuses anything else.
 - **Editorial only.** Data overlays are `radar`, `alert-counter`,
   `alert-ticker`, `alert-box`, `new-alert-box`, `bug`, `bug-time`, any id
   that looks like radar, alert, ticker, counter or bug data (when unsure it
@@ -203,6 +297,9 @@ speaker is fixed by the agent.
 | `SHOW_RUNNER_QUEUE_TTL_SECONDS` | `600` | FIFO expiry |
 | `SHOW_RUNNER_DEDUPE_HOURS` | `12` | how long an announced alert stays announced |
 | `SHOW_RUNNER_POLL_MS` | `1000` | session poll |
+| `SHOW_RUNNER_HANDBACK` / `SHOW_RUNNER_HANDBACK_SECONDS` | `on` / `20` | the air back to Gale when Cheif's queue is empty |
+| `SHOW_RUNNER_GALE_SEGMENTS` / `SHOW_RUNNER_GALE_SEGMENT_SECONDS` | `on` / `60` | Gale's segment cues between warnings |
+| `SHOW_RUNNER_ASK_METEOROLOGIST` / `SHOW_RUNNER_GALE_MET_URL` | `on` / `http://127.0.0.1:2104` | ask gale-meteorologist for radar briefings |
 | `DERECHO_DATA_OVERLAYS` | (empty) | extra data overlay ids for the overlay tools |
 
 ## Full dry rehearsal on Hussain's PC (replay)
@@ -276,7 +373,7 @@ message says REPLAY.
 
 7. **Overlays**: register at least one editorial overlay in
    `user/overlays/registry.ts` (only `radar`, a data overlay, ships here) and
-   ask Cheif to show it; `overlay_list` shows what he may use. Gale's calls
+   ask Cheif to show it; `overlay_list` shows what Cheif may use. Gale's calls
    are refused while Cheif has the air.
 
 8. **Kill switch**: the operator freeze in the UI stops the runner from
@@ -286,6 +383,9 @@ message says REPLAY.
    announced for 12 h. Stop and restart `npm run dev:replay` (or only the
    runner) for a fresh pass, and set Gale on air again if you want the
    handoff again.
+
+10. **Guard log**: `logs/guard.log` has every blocked line, its reasons and
+    every template read, with the sync clock.
 
 To stop: Ctrl+C in each terminal. For a live day, use `npm run dev` instead
 of `npm run dev:replay` and set `VOICE_MODE` as you like.
@@ -313,4 +413,21 @@ of `npm run dev:replay` and set `VOICE_MODE` as you like.
 - overlay tools against the real hub: refusal off air, data overlays refused
   on stage and on take (on, off, or props changed), editorial take keeps data
   overlays exactly as they were;
-- agent folders: tools present, no `instructions.md` or skill changed.
+- Cheif's queue: severity order (a Tornado Warning before a Severe
+  Thunderstorm Warning that arrived first), one warning per message, one at a
+  time, a reminder then the template when no line came, ends forwarded (an
+  unread warning that ended goes out as ended), Gale's spoken handoff before
+  the switch, the handback with Cheif's line, Gale's rotating segments and the
+  meteorologist ask, a newer update replacing a queued one;
+- agent folders: presenter tools present (speak ends the turn; Gale has no
+  urgent priority), no meteorologist `instructions.md` or skill changed.
+
+`npm run test:voice` covers the guard on the first rehearsal's errors (each is
+blocked), the templates (each passes), the speak desk (block, one retry,
+template, logging, air-time replacement) and the voice queue (severity order,
+superseded lines, handoff lines first). `npm run test:alerts` covers the fact
+sheets, `alert.end` and the hub's `alerts.fact` / `alerts.recap` /
+`alerts.clock` / `guard.context` and a blocked `voice.speak`;
+`npm run test:weather` covers `nws_alert` on the sync clock and SPC products
+for the replay time; `npm run test:agent` covers takes tied to their line;
+`npm run test:overlays` the headline rule.
