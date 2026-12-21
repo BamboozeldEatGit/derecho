@@ -20,7 +20,7 @@ import { io as ioClient } from "socket.io-client";
 import { createReplayFeed, loadReplaySet } from "../lib/alerts/feed.mjs";
 import { createAlertSync } from "../lib/alerts/sync.mjs";
 import { parseArea } from "../lib/alerts/area.mjs";
-import { isWarningClass, mergeOverlapping, alertFacts, createAnnouncementLog, parseMessage, tagChanges } from "../lib/show-runner/policy.mjs";
+import { isWarningClass, mergeOverlapping, alertFacts, createAnnouncementLog, parseMessage, tagChanges, endMessage } from "../lib/show-runner/policy.mjs";
 import { createFifo } from "../lib/show-runner/queue.mjs";
 import { createEveLink } from "../lib/show-runner/eve-client.mjs";
 import { createShowRunner } from "../lib/show-runner/runner.mjs";
@@ -403,6 +403,11 @@ console.log("\n2. Runner on the replay: Cheif-only warnings, Gale handoff, routi
   const ends = cb.filter((x) => x.body.type === "nws-alert-end");
   check("cancellations and expiries of announced warnings are forwarded to Cheif", ends.length >= 4 && ends.some((x) => x.body.end.kind === "cancel" && x.body.end.areas.includes("Coffee, AL")) && ends.filter((x) => /Warning$/.test(x.body.end.event)).length >= 4, ends.map((x) => [x.body.end.kind, x.body.end.event, x.body.end.areas]));
   check("an end message carries the fact sheet with its status (cancel / expire)", ends.every((x) => ["cancel", "expire"].includes(x.body.factSheet?.status)), ends.map((x) => x.body.factSheet?.status));
+  // v2 rehearsal: "the NWS says it has expired or will expire" told viewers neither; the read now says which.
+  const exps = ends.filter((x) => x.body.end.kind === "expire");
+  check("an expiry's read says 'will expire at <local time>' or 'has expired', never 'expired or will expire'", exps.length > 0 && exps.every((x) => !/expired or will expire/.test(x.body.read) && (/will expire at \d{1,2}:\d{2} [AP]M (Central|Eastern)/.test(x.body.read) || /has expired/.test(x.body.read))), exps.map((x) => [x.body.factSheet?.state, x.body.read.slice(60, 200)]));
+  const em = (state) => parseMessage(endMessage({ evt: { kind: "expire", event: "Tornado Warning", id: "x", areas: ["Jackson, AL"], mode: "replay" }, factSheet: { id: "x", key: "k", event: "Tornado Warning", status: "expire", state, expires: { spoken: "7:15 PM Central" }, counties: [] }, onAir: "cheif" })).body.read;
+  check("endMessage: expiring -> 'will expire at 7:15 PM Central'; expired -> 'has expired'", /Jackson, AL will expire at 7:15 PM Central/.test(em("expiring")) && /Jackson, AL has expired/.test(em("expired")), [em("expiring"), em("expired")]);
 
   // Replay loop: the same events again announce nothing.
   const before = cheif.received.length + gale.received.length;
@@ -774,6 +779,12 @@ console.log("\n6. Cheif's queue: severity order, one line per warning, ends, spo
     r2.onAlertEvent({ type: "voice.queued", speaker: "cheif", alertId: tor.id, alertKey: tor.key });
     await r2.tick();
     check("a line queued with the alert's id covers it (no reminder)", c2.sent.length === 1 && r2.history().some((h) => h.kind === "covered"));
+    const { runner: r3, cheif: c3 } = make({ handback: false, segments: false });
+    r3.onAlertEvent(tor);
+    await r3.flushBatch();
+    r3.onAlertEvent({ type: "voice.queued", speaker: "cheif", alertId: svr.id, alertIds: [svr.id, tor.id], alertKey: null });
+    await r3.tick();
+    check("a wrap-up line queued with several alertIds covers each of them (no reminder)", c3.sent.length === 1 && r3.history().some((h) => h.kind === "covered"));
   }
 
   // c) ends: forwarded to Cheif; an unread warning that ended is announced as ended, never as active

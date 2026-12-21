@@ -431,6 +431,26 @@ async function main() {
   const t2 = Date.now();
   while (!events.some((e) => e.type === "take.played" && e.lineId === l4.body.id) && Date.now() - t2 < 8000) await sleep(50);
   check("and goes live when it starts", events.some((e) => e.type === "take.played" && e.lineId === l4.body.id && e.ok), events.filter((e) => e.type === "take.played"));
+  // v2 rehearsal: two reads queued, each staging the same tab; the first line must show its own graphic,
+  // not the one staged for the next read.
+  await sleep(2100);
+  await cmd(AGENT_KEY, "tab.stage", { tab: "red", overlayId: "Test A", props: { title: "first warning" } });
+  const l5 = await cmd(AGENT_KEY, "voice.speak", { speaker: "cheif", text: `Filler line ${"one two three four five six seven eight nine ten ".repeat(6)}end.` });
+  const l6 = await cmd(AGENT_KEY, "voice.speak", { speaker: "cheif", text: "First warning read.", takeTab: "red" });
+  await sleep(2100);
+  await cmd(AGENT_KEY, "tab.stage", { tab: "red", overlayId: "Test A", props: { title: "second warning" } });
+  const l7 = await cmd(AGENT_KEY, "voice.speak", { speaker: "cheif", text: "Second warning read.", takeTab: "red" });
+  check("two queued reads take the same tab, both still waiting when the second graphic is staged", l5.status === 200 && l6.body.take?.deferred && l7.body.take?.deferred && !events.some((e) => e.type === "voice.started" && e.id === l6.body.id), [l6.body, l7.body]);
+  const t3 = Date.now();
+  while (!events.some((e) => e.type === "take.played" && e.lineId === l6.body.id) && Date.now() - t3 < 30000) await sleep(50);
+  await sleep(250);
+  r = await cmd(AGENT_KEY, "state.get");
+  const titleLive = (s) => s.body.liveOverlayProps?.["Test A"]?.title;
+  check("the first read goes live with the graphic staged for it, not the one staged after it", titleLive(r) === "first warning", r.body.liveOverlayProps?.["Test A"]);
+  while (!events.some((e) => e.type === "take.played" && e.lineId === l7.body.id) && Date.now() - t3 < 40000) await sleep(50);
+  await sleep(250);
+  r = await cmd(AGENT_KEY, "state.get");
+  check("and the second read goes live with its own", titleLive(r) === "second warning", r.body.liveOverlayProps?.["Test A"]);
   const clk = await cmd(AGENT_KEY, "alerts.clock");
   check("alerts.clock with no sync: live mode, the real clock", clk.status === 200 && clk.body.mode === "live" && Math.abs(Date.parse(clk.body.syncClock) - Date.now()) < 5000, clk.body);
   await cmd(ADMIN_KEY, "voice.stop");

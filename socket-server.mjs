@@ -9,6 +9,7 @@ import { voiceMode, monthlyCharLimit, SPEAKERS } from "./lib/voice/voices.mjs";
 import { createAlertRegistry } from "./lib/alerts/registry.mjs";
 import { presenterSheet } from "./lib/alerts/fact-sheet.mjs";
 import { createSpeakDesk } from "./lib/voice/speak-desk.mjs";
+import { syncedAlerts } from "./lib/alerts/in-view.mjs";
 
 const PORT = process.env.SOCKET_PORT ? parseInt(process.env.SOCKET_PORT) : 3002;
 const VMIX_URL = process.env.VMIX_URL || "http://127.0.0.1:8088/api";
@@ -400,6 +401,10 @@ function voiceEmit(event, payload) {
   if (event === "voice.started" && deferredTakes.has(payload?.id)) {
     const t = deferredTakes.get(payload.id);
     deferredTakes.delete(payload.id);
+    // The tab as it was staged when this line was queued: a later stage into the same tab (the next
+    // warning's lower third) must not change what this line shows (v2 rehearsal: the Marion lower third
+    // went live with the Jackson read).
+    if (t.snapshot) restoreTabSnapshot(t.tab, t.snapshot);
     Promise.resolve(handleAgentCommand("tab.go", { tab: t.tab, animate: t.animate }, t.role))
       .then((r) => agentNs.emit("agent.event", { type: "take.played", lineId: payload.id, tab: t.tab, ok: r?.ok !== false, error: r?.error ?? null }))
       .catch(() => {});
@@ -463,10 +468,32 @@ const voiceService = createVoiceService({
   dryRunMsPerWord: process.env.VOICE_DRY_RUN_MS_PER_WORD ? Number(process.env.VOICE_DRY_RUN_MS_PER_WORD) : undefined,
 });
 voiceService.initRemoteUsage(() => fetchSubscription());
-const speakDesk = createSpeakDesk({ registry: alertRegistry, voice: voiceService, syncNow, log: guardLog });
+const speakDesk = createSpeakDesk({ registry: alertRegistry, voice: voiceService, syncNow, log: guardLog, syncData: () => alertData });
 
 // Graphics go live when their line starts: a take waiting on a line (voice id -> take).
 const deferredTakes = new Map();
+
+/** A staged tab's overlays, props and explicit offs, copied when a line that takes it is queued. */
+function tabSnapshot(tab) {
+  const ts = (relayState || defaultState || {}).previewTabs?.[tab];
+  if (!ts) return null;
+  return { overlays: ts.overlays.map((o) => ({ ...o })), overlayProps: JSON.parse(JSON.stringify(ts.overlayProps ?? {})), offs: [...(tabExplicitOff.get(tab) ?? [])] };
+}
+
+/** Put a tab back to a snapshot (only its staged content; nothing goes live here). */
+function restoreTabSnapshot(tab, snap) {
+  const state = relayState || defaultState;
+  const ts = state?.previewTabs?.[tab];
+  if (!ts || !snap) return;
+  const next = { ...state, previewTabs: { ...state.previewTabs, [tab]: { ...ts, overlays: snap.overlays.map((o) => ({ ...o })), overlayProps: JSON.parse(JSON.stringify(snap.overlayProps)) } } };
+  if (next.activePreviewTab === tab) {
+    next.preview = next.previewTabs[tab].overlays.map((o) => ({ ...o }));
+    next.previewOverlayProps = JSON.parse(JSON.stringify(next.previewTabs[tab].overlayProps));
+  }
+  relayState = next;
+  tabExplicitOff.set(tab, new Set(snap.offs));
+  io.emit("state:update", relayState);
+}
 const lastLineOf = new Map(); // speaker -> voice id of their latest line
 
 function voiceStatusPayload() {
@@ -486,7 +513,7 @@ async function handleAgentCommand(command, args, role) {
     }
 
     case "voice.speak": {
-      const { speaker, text, priority = "normal", id, alertId = null, takeTab = null, handoff = false } = args;
+      const { speaker, text, priority = "normal", id, alertId = null, alertIds = null, takeTab = null, handoff = false } = args;
       if (!SPEAKERS.includes(speaker)) return fail(400, `speaker must be one of ${SPEAKERS.join(", ")}`);
       if (priority === "urgent" && speaker !== "cheif") {
         return fail(403, "Only Cheif reads warnings: urgent lines must come from Cheif. Hand the warning to Cheif.");
@@ -497,14 +524,15 @@ async function handleAgentCommand(command, args, role) {
       }
       if (typeof text !== "string" || !text.trim()) return fail(400, "Missing text");
       // The speak guard runs before any audio is made (lib/voice/speak-desk.mjs).
-      const r = speakDesk.speak({ speaker, text, priority, id, alertId: typeof alertId === "string" ? alertId : null, front: !!handoff });
+      const ids = Array.isArray(alertIds) ? alertIds.filter((x) => typeof x === "string").slice(0, 20) : [];
+      const r = speakDesk.speak({ speaker, text, priority, id, alertId: typeof alertId === "string" ? alertId : null, alertIds: ids, front: !!handoff });
       if (!r.ok) {
         const { ok: _o, status: st, error, ...extra } = r;
         return fail(st ?? 400, error, extra);
       }
       lastLineOf.set(speaker, r.id);
       if (takeTab && typeof takeTab === "string") {
-        deferredTakes.set(r.id, { tab: takeTab, animate: true, role });
+        deferredTakes.set(r.id, { tab: takeTab, animate: true, role, snapshot: tabSnapshot(takeTab) });
         r.take = { tab: takeTab, deferred: true, goesLiveWhen: "this line starts" };
       }
       return r;
@@ -545,7 +573,17 @@ async function handleAgentCommand(command, args, role) {
         countsNote: "Counts are the alert sync's own (the on-screen counter). Say only these numbers.",
         active: sheets.filter((x) => x.state === "active" || x.state === "expiring").map(brief),
         recentlyEnded: sheets.filter((x) => x.state === "cancelled" || x.state === "expired").map(brief),
+        // Everything the sync has in effect (the ticker), including alerts that were in effect before the
+        // hub saw them announced, which have no fact sheet in "active".
+        inEffect: syncedAlerts(alertData).inEffect.map(({ inView: _v, ...a }) => a),
       };
+    }
+
+    case "alerts.synced": {
+      // Read-only: the alert sync's own alerts in effect, and those whose NWS polygon is in a view's bounds.
+      const { bounds = null } = args;
+      const b = Array.isArray(bounds) && bounds.length >= 4 && bounds.every((x) => Number.isFinite(Number(x))) ? bounds.map(Number) : null;
+      return { ok: true, mode: syncMode(), syncClock: new Date(syncNow()).toISOString(), ...syncedAlerts(alertData, { bounds: b }) };
     }
 
     case "alerts.clock": {
@@ -762,7 +800,7 @@ async function handleAgentCommand(command, args, role) {
         const vid = lastLineOf.get(afterLine);
         if (vid && voiceService.pending(vid)) {
           if (!relayState?.previewTabs?.[tab] && !defaultState?.previewTabs?.[tab]) return fail(400, `Unknown tab: ${tab}`);
-          deferredTakes.set(vid, { tab, animate, role });
+          deferredTakes.set(vid, { tab, animate, role, snapshot: tabSnapshot(tab) });
           return { ok: true, tab, deferred: true, waitingForLine: vid, note: "Goes live when that line starts playing." };
         }
       }
