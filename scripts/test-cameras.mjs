@@ -7,10 +7,10 @@
 // Usage: npm run test:cameras            (fixtures only)
 //        npm run test:cameras -- --live  (also one live list call per usable cached source)
 
-import { readFileSync, readdirSync, existsSync, mkdtempSync, rmSync } from "node:fs";
+import { readFileSync, readdirSync, existsSync, mkdtempSync, rmSync, writeFileSync, mkdirSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { dirname, join } from "node:path";
 
 import {
@@ -40,6 +40,17 @@ import {
   cameraSearch,
   assertPublicUrl,
   NIMS_URL,
+  clearRecheckMemo,
+  recheckTerms,
+  autoState,
+  setAuto,
+  onAirCheck,
+  probeFrame,
+  cameraView,
+  cameraFrame,
+  cameraViewModel,
+  tavilyBody,
+  TAVILY_URL,
 } from "../lib/cameras/index.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -292,8 +303,18 @@ try {
     const none = await camerasNear({ lat: 35, lon: -97 }, { ...o, cachePath: emptyPath });
     check("empty cache: no cameras and a pointer to the search flow", none.ok && none.count === 0 && /camera_search/.test(none.note));
 
-    const expired = await camerasNear({ lat: 35, lon: -97, radiusMi: 40 }, { ...o, now: () => NOW + 31 * DAY });
-    check("expired verdict: no cameras until re-checked", expired.count === 0 && expired.refusedSources.some((x) => x.id === "usgs-nims" && x.why.some((w) => /re-check/.test(w))));
+    // A 30-day-old verdict is re-read when offered: unchanged terms renew it, changed terms block it.
+    const expPath = join(tmp, "expired.json");
+    saveCache(loadCache(cachePath), expPath);
+    clearRecheckMemo();
+    const renewed = await camerasNear({ lat: 35, lon: -97, radiusMi: 40 }, { ...o, cachePath: expPath, now: () => NOW + 31 * DAY });
+    check("expired verdict with unchanged terms: re-checked and renewed, cameras offered", renewed.count > 0 && loadCache(expPath).sources.find((x) => x.id === "usgs-nims").checkedAt === new Date(NOW + 31 * DAY).toISOString());
+    saveCache(loadCache(cachePath), expPath);
+    clearRecheckMemo();
+    const changedTerms = fakeFetch({ [U.usgsTerms]: { body: Buffer.from(fxText("terms-allowed.html").replace("</body>", "<p>New section.</p></body>")), type: "text/html" } });
+    const expired = await camerasNear({ lat: 35, lon: -97, radiusMi: 40 }, { ...o, fetch: changedTerms, cachePath: expPath, now: () => NOW + 31 * DAY });
+    check("expired verdict with changed terms: no cameras until re-checked", expired.count === 0 && expired.refusedSources.some((x) => x.id === "usgs-nims" && x.verdict === "unclear"));
+    clearRecheckMemo();
   }
 
   // -------------------------------------------------------------------------
@@ -353,7 +374,7 @@ try {
     check("bearer agent key", f.calls.find((c) => c.url.endsWith("/brief")).headers.authorization === "Bearer test-key");
     check("not_allowed and unclear cameras refused, not sent", r.refused.length === 2 && !/Restricted|Ambiguous/.test(b.text));
     check("ranked list carries the cached attribution for every camera", r.items.length === 2 && r.items.every((it) => it.attribution === "Image: U.S. Geological Survey") && (b.text.match(/Credit on screen: "Image: U.S. Geological Survey"/g) ?? []).length === 2);
-    check("says nothing is on air until the operator decides", /nothing is on air until the operator puts it there/.test(b.text));
+    check("auto-approval on: says the presenter may put one on air with sourceId and cameraId only", /You may put one on air yourself: overlay_stage the camera overlay with only its sourceId and cameraId/.test(b.text) && /sourceId usgs-nims, cameraId OK_Test_Inside/.test(b.text));
     check("frame time and what it shows are passed on", /Frame time: 2026-12-19T21:55:00.000Z/.test(b.text) && /Shows: heavy rain, low visibility/.test(b.text));
     posted.length = 0;
     await cameraRecommend({ cameras: [{ sourceId: "usgs-nims", cameraId: "OK_Test_Stale", why: "closest to the south" }] }, o);
@@ -365,24 +386,36 @@ try {
     posted.length = 0;
     const none = await cameraRecommend({ cameras: [{ sourceId: "nc-dot", cameraId: "nc-1", why: "x" }] }, o);
     check("only refused cameras: nothing is posted", !none.ok && posted.length === 0 && none.refused.length === 1);
+    posted.length = 0;
+    await cameraRecommend({ cameras: [{ sourceId: "usgs-nims", cameraId: "OK_Test_North", why: "north" }] }, { ...o, env: { ...o.env, CAMERAS_AUTO: "off" } });
+    check("auto-approval off: says nothing is on air until the operator puts it there", /auto-approval is OFF: nothing is on air until the operator puts it there/.test(posted[0]?.text ?? ""));
     const nokey = await cameraRecommend({ cameras: [{ sourceId: "usgs-nims", cameraId: "OK_Test_North", why: "x" }] }, { ...o, env: { ...env } });
     check("without AGENT_API_KEY it says so", !nokey.ok && nokey.status === 503);
   }
 
   // -------------------------------------------------------------------------
-  console.log("\n9. camera_search");
+  console.log("\n9. camera_search (Tavily)");
   {
     const r0 = await cameraSearch({ query: "Oklahoma traffic cameras" }, { env, cachePath });
-    check("without BRAVE_SEARCH_API_KEY it says so", !r0.ok && /BRAVE_SEARCH_API_KEY/.test(r0.error));
+    check("without TAVILY_API_KEY it says so", !r0.ok && /TAVILY_API_KEY/.test(r0.error));
     const f = fakeFetch({
-      "https://api.search.brave.com/res/v1/web/search": () => ({
-        body: JSON.stringify({ web: { results: [{ title: "USGS HIVIS", url: "https://www.usgs.gov/tools/hivis", description: "River <b>cameras</b>" }, { title: "Some DOT cams", url: "https://cams.unknown.example.org/map", description: "map" }] } }),
+      [TAVILY_URL]: () => ({
+        body: JSON.stringify({ query: "q", results: [{ title: "USGS HIVIS", url: "https://www.usgs.gov/tools/hivis", content: "River <b>cameras</b>", score: 0.9 }, { title: "Some DOT cams", url: "https://cams.unknown.example.org/map", content: "map" }] }),
         type: "application/json",
       }),
     });
-    const r = await cameraSearch({ queries: ["USGS river camera Oklahoma"] }, { fetch: f, env: { ...env, BRAVE_SEARCH_API_KEY: "k" }, cachePath });
-    check("results are leads; cached sources are marked with their verdict", r.ok && r.results[0].cachedSource?.id === "usgs-nims" && r.results[1].cachedSource === null && r.results[0].snippet === "River cameras");
-    check("the key goes in the Brave header, not the URL", f.calls[0].headers["X-Subscription-Token"] === "k" && !/[?&](key|token|apikey)=/i.test(f.calls[0].url));
+    const r = await cameraSearch({ queries: ["USGS river camera Oklahoma"], count: 50 }, { fetch: f, env: { ...env, TAVILY_API_KEY: "tvly-k" }, cachePath });
+    check("results are leads; cached sources are marked with their verdict", r.ok && r.results[0].cachedSource?.id === "usgs-nims" && r.results[1].cachedSource === null && r.results[0].snippet === "River cameras" && r.results[0].title === "USGS HIVIS");
+    const c = f.calls[0];
+    const body = JSON.parse(c.body);
+    check("Tavily request: POST https://api.tavily.com/search with a Bearer key", c.url === "https://api.tavily.com/search" && c.method === "POST" && c.headers.Authorization === "Bearer tvly-k" && !/tvly-k/.test(c.url) && !/tvly-k/.test(c.body));
+    check("Tavily body: query, max_results capped at 20, topic general, country united states", body.query === "USGS river camera Oklahoma" && body.max_results === 20 && body.topic === "general" && body.country === "united states" && Object.keys(body).sort().join() === "country,max_results,query,topic", body);
+    check("tavilyBody defaults to 10 results", tavilyBody("x").max_results === 10);
+    const bad = fakeFetch({ [TAVILY_URL]: { body: "{}", status: 401, type: "application/json" } });
+    const rb = await cameraSearch({ query: "x cams" }, { fetch: bad, env: { ...env, TAVILY_API_KEY: "k" }, cachePath });
+    check("an HTTP error is reported per query, not thrown", rb.ok && /HTTP 401 from Tavily/.test(rb.results[0].error));
+    const scoutTool = readFileSync(join(ROOT, "agents/camera-scout/agent/tools/camera_search.ts"), "utf8");
+    check("camera_search tool and .env.example name Tavily, not Brave", /Tavily/.test(scoutTool) && !/Brave/i.test(scoutTool) && /TAVILY_API_KEY=/.test(readFileSync(join(ROOT, ".env.example"), "utf8")) && !/BRAVE_SEARCH_API_KEY/.test(readFileSync(join(ROOT, ".env.example"), "utf8")));
   }
 
   // -------------------------------------------------------------------------
@@ -412,6 +445,173 @@ try {
     const scoutTools = readdirSync(join(ROOT, "agents/camera-scout/agent/tools"));
     const nwsSrc = readFileSync(join(ROOT, "agents/camera-scout/agent/tools/nws_alert.ts"), "utf8");
     check("camera-scout's nws_alert reads on the alert sync's clock (replay-safe)", scoutTools.includes("nws_alert.ts") && /nwsAlertOnSyncClock/.test(nwsSrc));
+  }
+
+  // -------------------------------------------------------------------------
+  console.log("\n12. Auto-approval (on air without a human)");
+  {
+    const ap = join(tmp, "auto", "camera-sources.json");
+    const aenv = { ...env, CAMERA_SOURCES_PATH: ap };
+    saveCache(emptyCache(), ap);
+    clearListCache();
+    clearRecheckMemo();
+    let usgsBody = fx("terms-allowed.html");
+    const north = "https://usgs-nims-images.s3.amazonaws.com/720/OK_Test_North/OK_Test_North_newest.jpg";
+    const stale = "https://usgs-nims-images.s3.amazonaws.com/720/OK_Test_Stale/OK_Test_Stale_newest.jpg";
+    let clock = NOW;
+    const anow = () => clock;
+    const f = fakeFetch({
+      [U.usgsTerms]: () => ({ body: usgsBody, type: "text/html" }),
+      [north]: { body: fx("frame-a.jpg"), type: "image/jpeg" },
+      [stale]: { body: fx("frame-b.jpg"), type: "image/jpeg" },
+    });
+    const o = { fetch: f, now: anow, env: aenv, cachePath: ap, path: ap };
+    const auditLines = () => (existsSync(join(tmp, "auto", "camera-audit.jsonl")) ? readFileSync(join(tmp, "auto", "camera-audit.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l)) : []);
+
+    await recordSource({ id: "usgs-nims", name: "USGS HIVIS river cameras", termsUrl: U.usgsTerms, verdict: "allowed_with_attribution", quote: QUOTE_USGS, attribution: "Image: U.S. Geological Survey", feed: NIMS_FEED }, o);
+    await recordSource({ id: "nc-dot", name: "Restricted DOT cameras", termsUrl: U.ncTerms, verdict: "not_allowed", quote: "grants permission to copy and distribute images, documents and other information for non-commercial use", feed: { type: "geojson", url: U.geojson, fields: { id: "id", name: "name", image: "views.0.url" } } }, o);
+    await recordSource({ id: "city-cams", name: "Ambiguous city cameras", termsUrl: U.mnTerms, verdict: "unclear", reasoning: "silent", feed: { type: "arcgis", url: U.arcgis, fields: { id: "OBJECTID", name: "Name", image: "ImageURL" } } }, o);
+    const a0 = auditLines();
+    check("audit: the allowed verdict is logged as auto-approved with its quote and terms URL", a0.some((l) => l.event === "auto-approved" && l.sourceId === "usgs-nims" && l.quote === QUOTE_USGS && l.termsUrl === U.usgsTerms && l.quoteVerified === true));
+    check("audit: not_allowed and unclear are logged as blocked", a0.some((l) => l.event === "blocked" && l.sourceId === "nc-dot") && a0.some((l) => l.event === "blocked" && l.sourceId === "city-cams"));
+    check("the audit log and settings file are gitignored", /agents\/camera-scout\/data\/camera-audit\.jsonl/.test(readFileSync(join(ROOT, ".gitignore"), "utf8")) && /agents\/camera-scout\/data\/camera-settings\.json/.test(readFileSync(join(ROOT, ".gitignore"), "utf8")));
+
+    const ok = await onAirCheck({ sourceId: "usgs-nims", cameraId: "OK_Test_North" }, o);
+    check("auto-approve: an allowed source with a verified quote is usable on air, no human review", ok.ok && !ok.source.reviewedBy && ok.auto.enabled, ok.reasons);
+    const blockedNo = await onAirCheck({ sourceId: "nc-dot", cameraId: "nc-1" }, o);
+    const blockedUn = await onAirCheck({ sourceId: "city-cams", cameraId: "2" }, o);
+    const blockedNone = await onAirCheck({ sourceId: "nope", cameraId: "1" }, o);
+    check("block: not_allowed is never usable on air", !blockedNo.ok && blockedNo.reasons.some((r) => /not_allowed/.test(r)));
+    check("block: unclear is never usable on air", !blockedUn.ok && blockedUn.reasons.some((r) => /unclear/.test(r)));
+    check("block: no verdict (unknown source) is never usable", !blockedNone.ok);
+    check("block: missing ids are refused", !(await onAirCheck({ sourceId: "usgs-nims" }, o)).ok);
+
+    // Kill switch
+    check("auto is on by default", autoState(o).enabled === true);
+    const offEnv = await onAirCheck({ sourceId: "usgs-nims", cameraId: "OK_Test_North" }, { ...o, env: { ...aenv, CAMERAS_AUTO: "off" } });
+    check("kill switch: CAMERAS_AUTO=off blocks an allowed camera", !offEnv.ok && /CAMERAS_AUTO=off/.test(offEnv.reasons[0]));
+    setAuto(false, { ...o, by: "test" });
+    const offFile = await onAirCheck({ sourceId: "usgs-nims", cameraId: "OK_Test_North" }, o);
+    check("kill switch: the settings file (Settings toggle) blocks it", !offFile.ok && /Settings/.test(offFile.reasons[0]) && autoState(o).by === "settings");
+    const frameOff = await cameraFrame({ sourceId: "usgs-nims", cameraId: "OK_Test_North" }, o);
+    check("kill switch: /api/cameras/frame serves nothing while off", !frameOff.ok && !frameOff.bytes);
+    setAuto(true, { ...o, by: "test" });
+    check("the settings file switch turns it back on", autoState(o).enabled === true);
+    check("CAMERAS_AUTO=off wins over the settings file", autoState({ ...o, env: { ...aenv, CAMERAS_AUTO: "off" } }).enabled === false);
+    check("audit: settings changes are logged", auditLines().filter((l) => l.event === "settings").length === 2);
+    writeFileSync(join(tmp, "auto", "camera-settings.json"), "{not json");
+    check("an unreadable settings file counts as off", autoState(o).enabled === false);
+    setAuto(true, { ...o, by: "test" });
+
+    // Live probe and the view
+    const v = await cameraView({ sourceId: "usgs-nims", cameraId: "OK_Test_North" }, o);
+    check("view: a fresh frame is LIVE, with the credit and place from the cache", v.ok && v.show && v.live && v.label === "LIVE" && v.credit === "Image: U.S. Geological Survey" && v.place && v.frameUrl.startsWith("/api/cameras/frame?sourceId=usgs-nims&cameraId=OK_Test_North"), v);
+    const vs = await cameraView({ sourceId: "usgs-nims", cameraId: "OK_Test_Stale" }, o);
+    check("view: an old frame is not LIVE but 'Snapshot <time>'", vs.ok && !vs.live && /^Snapshot \d{1,2}:\d{2} (AM|PM) CST$/.test(vs.label), vs.label);
+    const camE = { id: "x", name: "x", imageUrl: "https://usgs-nims-images.s3.amazonaws.com/none.jpg", imageTime: new Date(NOW - 60_000).toISOString() };
+    const pe = await probeFrame({ feed: {} }, camE, o);
+    check("no live label without a probe: a frame that did not come back is never LIVE", !pe.ok && !pe.live && /^Snapshot/.test(pe.label));
+    const pu = await probeFrame({ feed: {} }, { ...camE, imageUrl: north, imageTime: null }, o);
+    check("no live label when the frame time is unknown", pu.ok && !pu.live && pu.label === "Snapshot, time unknown");
+    const fr = await cameraFrame({ sourceId: "usgs-nims", cameraId: "OK_Test_North" }, o);
+    check("frame: served for a usable camera", fr.ok && Buffer.from(fr.bytes).equals(fx("frame-a.jpg")) && fr.mediaType === "image/jpeg");
+    const frB = await cameraFrame({ sourceId: "nc-dot", cameraId: "nc-1" }, o);
+    check("frame: nothing for a blocked source", !frB.ok && !frB.bytes);
+    const vb = await cameraView({ sourceId: "city-cams", cameraId: "2" }, o);
+    check("view: a blocked source shows nothing", !vb.ok && !vb.show && vb.frameUrl === null && vb.credit === null);
+
+    // Attribution always rendered
+    const goodCheck = { ok: true, reasons: [], source: { id: "s", name: "S", attribution: "Image: Test", verdict: "allowed", termsUrl: U.usgsTerms }, camera: { id: "c", name: "Place" } };
+    const goodProbe = { ok: true, live: true, label: "LIVE", sha256: "a".repeat(64), frameTime: null, ageMinutes: 1 };
+    check("view model: a shown camera always carries its credit", cameraViewModel(goodCheck, goodProbe, { sourceId: "s", cameraId: "c" }).credit === "Image: Test");
+    const noCredit = cameraViewModel({ ...goodCheck, source: { ...goodCheck.source, attribution: "  " } }, goodProbe, { sourceId: "s", cameraId: "c" });
+    check("view model: no credit, nothing shown", noCredit.show === false && noCredit.frameUrl === null && noCredit.reasons.includes("no attribution"));
+    {
+      const { build } = await import("esbuild");
+      const { renderToStaticMarkup } = await import("react-dom/server");
+      const { createElement: h } = await import("react");
+      const bdir = join(tmp, "bundle");
+      mkdirSync(bdir, { recursive: true });
+      writeFileSync(join(bdir, "entry.tsx"), 'export { CameraView } from "@/user/overlays/camera/CameraOverlay";\nexport { overlays } from "@/user/overlays/registry";\n');
+      await build({ entryPoints: [join(bdir, "entry.tsx")], bundle: true, format: "esm", platform: "node", outfile: join(bdir, "b.mjs"), jsx: "automatic", logLevel: "error", alias: { "@": ROOT }, loader: { ".css": "empty", ".json": "json" }, external: ["react", "react-dom", "react/jsx-runtime", "framer-motion", "socket.io-client"], nodePaths: [join(ROOT, "node_modules")] });
+      writeFileSync(join(bdir, "package.json"), JSON.stringify({ type: "module" }));
+      symlinkSync(join(ROOT, "node_modules"), join(bdir, "node_modules"), "dir");
+      const B = await import(pathToFileURL(join(bdir, "b.mjs")).href);
+      const vm = cameraViewModel(goodCheck, goodProbe, { sourceId: "s", cameraId: "c" });
+      const html = renderToStaticMarkup(h(B.CameraView, { view: vm }));
+      check("render: the credit line is on screen with the frame", /data-part="credit"[^>]*>Image: Test</.test(html) && /data-part="frame"/.test(html) && /data-part="label"/.test(html));
+      check("render: no credit, no frame", renderToStaticMarkup(h(B.CameraView, { view: { ...vm, credit: "" } })) === "" && renderToStaticMarkup(h(B.CameraView, { view: { ...vm, show: false } })) === "");
+      check("render: snapshot label, no LIVE", (() => { const x = renderToStaticMarkup(h(B.CameraView, { view: { ...vm, live: false, label: "Snapshot 3:50 PM CST" } })); return /Snapshot 3:50 PM CST/.test(x) && !/LIVE/.test(x); })());
+      const cam = B.overlays.find((x) => x.id === "camera");
+      check("registry: camera is editorial with only sourceId and cameraId props", cam && cam.kind === "editorial" && cam.props.map((p) => p.key).join() === "sourceId,cameraId");
+    }
+
+    // Terms re-check: hourly, changed terms or a missing quote downgrade
+    clearRecheckMemo();
+    const fetchesBefore = f.calls.filter((c) => c.url === U.usgsTerms).length;
+    await onAirCheck({ sourceId: "usgs-nims", cameraId: "OK_Test_North" }, o);
+    await onAirCheck({ sourceId: "usgs-nims", cameraId: "OK_Test_North" }, o);
+    const fetchesAfter = f.calls.filter((c) => c.url === U.usgsTerms).length;
+    check("re-check: the terms page is read at most once an hour per source", fetchesAfter - fetchesBefore <= 1, fetchesAfter - fetchesBefore);
+    usgsBody = Buffer.from(fxText("terms-allowed.html").replace("</body>", "<p>A new paragraph about something else.</p></body>"));
+    const within = await onAirCheck({ sourceId: "usgs-nims", cameraId: "OK_Test_North" }, o);
+    check("re-check: within the hour the cached check stands", within.ok);
+    clock = NOW + 61 * 60_000;
+    const changed = await onAirCheck({ sourceId: "usgs-nims", cameraId: "OK_Test_North" }, o);
+    const after = loadCache(ap).sources.find((x) => x.id === "usgs-nims");
+    check("changed terms (SHA-256 differs): downgraded to unclear and blocked", !changed.ok && after.verdict === "unclear" && after.downgradedFrom === "allowed_with_attribution" && /SHA-256/.test(after.downgradeReason));
+    check("audit: the downgrade is logged with old and new hashes", auditLines().some((l) => l.event === "downgraded" && l.sourceId === "usgs-nims" && l.oldSha256 && l.newSha256 && l.oldSha256 !== l.newSha256));
+    // Quote gone
+    usgsBody = fx("terms-allowed.html");
+    clock = NOW;
+    clearRecheckMemo();
+    await recordSource({ id: "usgs-nims", name: "USGS HIVIS river cameras", termsUrl: U.usgsTerms, verdict: "allowed_with_attribution", quote: QUOTE_USGS, attribution: "Image: U.S. Geological Survey", feed: NIMS_FEED }, o);
+    usgsBody = Buffer.from(fxText("terms-allowed.html").replace(/<p>USGS-authored or produced data[^]*?<\/p>/, "<p>Terms revised.</p>"));
+    const gone = await recheckTerms("usgs-nims", { ...o, force: true });
+    check("quote gone from the page: downgraded to unclear", gone.downgraded && gone.source.verdict === "unclear" && /no longer on the terms page/.test(gone.source.downgradeReason));
+    // Stale (30 days) and unchanged: renewed
+    usgsBody = fx("terms-allowed.html");
+    clearRecheckMemo();
+    await recordSource({ id: "usgs-nims", name: "USGS HIVIS river cameras", termsUrl: U.usgsTerms, verdict: "allowed_with_attribution", quote: QUOTE_USGS, attribution: "Image: U.S. Geological Survey", feed: NIMS_FEED }, o);
+    clock = NOW + 31 * DAY;
+    const stale31 = await onAirCheck({ sourceId: "usgs-nims", cameraId: "OK_Test_North" }, o);
+    const renewedSrc = loadCache(ap).sources.find((x) => x.id === "usgs-nims");
+    check("stale verdict (31 days), terms unchanged: re-checked, renewed and usable", stale31.ok && renewedSrc.checkedAt === new Date(NOW + 31 * DAY).toISOString() && renewedSrc.expiresAt === new Date(NOW + 61 * DAY).toISOString());
+    check("audit: the renewal is logged", auditLines().some((l) => l.event === "renewed" && l.sourceId === "usgs-nims"));
+    // Terms page unreachable: blocked this time
+    clock = NOW + 33 * DAY;
+    clearRecheckMemo();
+    const down = fakeFetch({ [U.usgsTerms]: { body: "down", status: 503, type: "text/plain" }, [north]: { body: fx("frame-a.jpg"), type: "image/jpeg" } });
+    const unreach = await onAirCheck({ sourceId: "usgs-nims", cameraId: "OK_Test_North" }, { ...o, fetch: down });
+    check("terms page unreachable on re-check: blocked, not assumed fine", !unreach.ok && unreach.reasons.some((r) => /could not be re-read/.test(r)));
+    clock = NOW;
+    clearRecheckMemo();
+
+    // overlay_stage: the camera overlay only for a usable camera, with only sourceId and cameraId
+    usgsBody = fx("terms-allowed.html");
+    await recordSource({ id: "usgs-nims", name: "USGS HIVIS river cameras", termsUrl: U.usgsTerms, verdict: "allowed_with_attribution", quote: QUOTE_USGS, attribution: "Image: U.S. Geological Survey", feed: NIMS_FEED }, o);
+    const { overlayStage } = await import("../lib/show-runner/overlays.mjs");
+    const staged = [];
+    const command = async (c, args) => {
+      if (c === "voice.status") return { ok: true, status: 200, body: { onAir: "cheif" } };
+      if (c === "overlays.list") return { ok: true, status: 200, body: { overlays: [{ id: "camera", kind: "editorial", props: [{ key: "sourceId" }, { key: "cameraId" }] }] } };
+      if (c === "tab.stage") return (staged.push(args), { ok: true, status: 200, body: { tab: args.tab, overlayId: args.overlayId } });
+      return { ok: false, status: 400, body: {} };
+    };
+    let stageEnv = aenv;
+    const ctx = { speaker: "cheif", command, extra: [], cameraCheck: (ids) => onAirCheck(ids, { ...o, env: stageEnv }) };
+    const s1 = await overlayStage(ctx, { tab: "red", overlayId: "camera", props: { sourceId: "usgs-nims", cameraId: "OK_Test_North" } });
+    check("overlay_stage: a usable camera is staged with sourceId and cameraId", s1.ok && staged.length === 1 && JSON.stringify(staged[0].props) === JSON.stringify({ sourceId: "usgs-nims", cameraId: "OK_Test_North" }), s1);
+    const s2 = await overlayStage(ctx, { tab: "red", overlayId: "camera", props: { sourceId: "usgs-nims", cameraId: "OK_Test_North", credit: "Me" } });
+    check("overlay_stage: a typed credit (any other prop) is refused", !s2.ok && s2.refused && /only sourceId and cameraId/.test(s2.error));
+    const s3 = await overlayStage(ctx, { tab: "red", overlayId: "camera", props: { sourceId: "city-cams", cameraId: "2" } });
+    check("overlay_stage: an unclear source is refused", !s3.ok && s3.refused && /not usable on air/.test(s3.error));
+    const s4 = await overlayStage(ctx, { tab: "red", overlayId: "camera", props: { sourceId: "nc-dot", cameraId: "nc-1" } });
+    check("overlay_stage: a not_allowed source is refused", !s4.ok && s4.refused);
+    stageEnv = { ...aenv, CAMERAS_AUTO: "off" };
+    const s5 = await overlayStage(ctx, { tab: "red", overlayId: "camera", props: { sourceId: "usgs-nims", cameraId: "OK_Test_North" } });
+    check("overlay_stage: refused while the kill switch is off", !s5.ok && /auto-approval is off/.test(s5.error));
+    check("nothing refused reached the hub", staged.length === 1);
   }
 
   // -------------------------------------------------------------------------

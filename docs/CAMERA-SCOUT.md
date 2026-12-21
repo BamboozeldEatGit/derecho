@@ -4,7 +4,9 @@
 public cameras near the storm, checks at runtime whether each camera's source
 lets Derecho rebroadcast it on a monetizable YouTube stream, looks at the
 current frames, and sends the presenter on air a short ranked list through the
-show runner. It never puts anything on air: the operator decides.
+show runner. Since 2026-12-20 the presenter on air may put a suggested camera
+on air without a human approving it (see Auto-approval below); camera-scout
+itself never touches the overlays.
 
 Hussain's rule (2026-12-19): **public feeds only**. A camera is usable only when
 its source's own published terms permit reuse including commercial use, and the
@@ -32,7 +34,7 @@ camera_snapshot (the frame, for the vision model) ──▶ camera_recommend ─
 ## Running it
 
 ```
-npm run dev:camera-scout            # eve dev --agent camera-scout (its own terminal, like the meteorologists)
+npm run dev:camera-scout -- --port 2105   # eve dev --agent camera-scout (its own terminal; the runner asks it on 2105)
 npm run test:cameras                # fixtures only: no network, no LLM
 npm run test:cameras -- --live      # plus one live camera-list call per usable cached source
 npm run cameras:review -- --list    # the cache, with why each source is or is not usable
@@ -50,7 +52,7 @@ tools, so the only way to change the cache is `camera_record_source`.
 |---|---|
 | `nws_active_alerts`, `nws_alert` | the same NWS tools the presenters have, to find the storm |
 | `camera_sources` | the cache: each source, its verdict, usable or not and why |
-| `camera_search` | web search for public cameras (Brave Search API, `BRAVE_SEARCH_API_KEY`); results are leads only, marked with any cached verdict |
+| `camera_search` | web search for public cameras (Tavily Search API, `TAVILY_API_KEY`: `POST https://api.tavily.com/search` with `Authorization: Bearer`, body `{query, max_results ≤ 20, topic: "general", country: "united states"}`, reading `results[].title/url/content`); results are leads only, marked with any cached verdict |
 | `camera_check_terms(source_url)` | fetches a terms page (HTML or text) and returns its text, links that look like other terms pages, the restrictive phrases it found, and any cached verdict, for the model to judge |
 | `camera_probe_feed` | tries a camera list feed and returns the parsed cameras, to get the feed config right |
 | `camera_record_source` | records the verdict (see the rules below) |
@@ -118,18 +120,64 @@ agent finds and records another allowed source).
 `POST /brief` (`SHOW_RUNNER_URL`, `AGENT_API_KEY`) with `from: "camera-scout"`,
 `priority: "queued"` and the on-air presenter, so it goes through the same FIFO
 as the meteorologists' queued briefings (cap, 10-minute expiry, docs/SHOW-RUNNER.md).
-The text starts "Camera suggestions from camera-scout (licence-checked public
-cameras; nothing is on air until the operator puts it there)" and gives, per
-camera, the on-screen credit, frame time (UTC, marked STALE when old), what the
-frame shows, why it was chosen and the image URL. There is no camera overlay
-yet: the operator puts a camera on screen in vMix/OBS with its credit.
+Per camera it gives the sourceId and cameraId, the on-screen credit, the frame
+time (UTC, marked STALE when old), what the frame shows, why it was chosen and
+the image URL. With auto-approval on, the text tells the presenter they may put
+one on air with the `camera` overlay (sourceId and cameraId only); with it off,
+it says nothing is on air until the operator puts it there.
+
+When the show runner queues a warning for Cheif it asks camera-scout once per
+warning (`SHOW_RUNNER_CAMERA_SCOUT_URL`, default `http://127.0.0.1:2105`;
+`SHOW_RUNNER_ASK_CAMERA_SCOUT=off` to skip; never while auto-approval is off).
+In replay the ask says the cameras are live now, not from the archived storm.
+
+## Auto-approval (Hussain, 2026-12-20)
+
+`lib/cameras/auto.mjs`. A camera may go on air without human approval when its
+source's cached verdict is `allowed` or `allowed_with_attribution`, backed by a
+verbatim quote verified on the source's terms page. `unclear`, `not_allowed`
+or no verdict are never usable, and no tool input can change that: every check
+reads the cache and the terms page. Public feeds only, never chaser or
+permission-based feeds. The credit is always on screen.
+
+- **Kill switch:** `CAMERAS_AUTO=off` in the environment (always wins), or the
+  Settings page's Cameras toggle, which writes the gitignored
+  `agents/camera-scout/data/camera-settings.json` through
+  `GET/POST /api/cameras/settings` (same-origin page or `AGENT_ADMIN_KEY`). While
+  off, the camera overlay draws nothing, `/api/cameras/frame` serves nothing,
+  `overlay_stage` refuses `camera`, and the runner does not ask camera-scout.
+- **Terms re-check** when a camera is offered (`cameras_near`,
+  `camera_snapshot`, `camera_recommend`) or staged/shown (`overlay_stage`,
+  `/api/cameras/view`, `/api/cameras/frame`), at most hourly per source. If the
+  page's SHA-256 changed or the quote is gone, the source is downgraded to
+  unclear (`downgradedFrom`, `downgradeReason`) and logged; the agent must read
+  the terms again. Unchanged terms renew the verdict once it is 30 days old. A
+  terms page that cannot be read blocks the source for that check.
+- **Live probe:** the overlay shows LIVE only when a frame came back with its
+  time (camera list, else `Last-Modified`) inside the source's stale window;
+  otherwise "Snapshot <time>" (Central time). Still-image cameras only.
+- **The `camera` overlay** (`user/overlays/camera`, editorial, top right): props
+  are only `sourceId` and `cameraId`. It reads `/api/cameras/view`, which
+  re-checks on the server and returns the place, the credit, the label and a
+  `/api/cameras/frame` URL; the frame is fetched on the server from the image
+  URL in the source's own camera list. The presenter cannot type a credit or
+  place name, and the view never draws a frame without its credit.
+  `overlay_stage` (lib/show-runner/overlays.mjs) refuses `camera` with any
+  other prop or for a camera that is not usable right now.
+- **Audit log:** `agents/camera-scout/data/camera-audit.jsonl` (gitignored), one
+  JSON line per event: `auto-approved` and `blocked` (each recorded verdict,
+  with the quote and terms URL), `downgraded`, `renewed`, `recheck-failed`,
+  `staged`, and `settings`.
 
 ## Environment
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `NVIDIA_API_KEY` | (required) | the model |
-| `BRAVE_SEARCH_API_KEY` | (unset) | `camera_search`; without it the tool says so |
+| `TAVILY_API_KEY` | (unset) | `camera_search`; without it the tool says so |
+| `CAMERAS_AUTO` | `on` | `off` turns camera auto-approval off everywhere |
+| `CAMERA_SETTINGS_PATH`, `CAMERA_AUDIT_PATH` | beside the cache | the Settings toggle file and the audit log |
+| `SHOW_RUNNER_ASK_CAMERA_SCOUT`, `SHOW_RUNNER_CAMERA_SCOUT_URL` | `on`, `http://127.0.0.1:2105` | the runner's ask per warning |
 | `AGENT_API_KEY`, `SHOW_RUNNER_URL` | | `camera_recommend` → the show runner |
 | `CAMERA_SOURCES_PATH` | `agents/camera-scout/data/camera-sources.json` (found from the working directory upward) | the cache |
 | `CAMERA_TERMS_MAX_AGE_DAYS` | `30` | verdict lifetime |
@@ -137,7 +185,7 @@ yet: the operator puts a camera on screen in vMix/OBS with its credit.
 
 ## Tests
 
-`npm run test:cameras` (104 checks, no network): distance and bearing
+`npm run test:cameras` (154 checks, no network): distance and bearing
 (quarter great circle, compass points, a camera due north at 34.5 mi and due
 east at 28.3 mi of the storm), HTML to text, the verbatim quote check,
 restrictive-language detection on real terms text (USGS allowed, NCDOT
@@ -154,3 +202,15 @@ air, refused cameras never sent, the cached credit on every line, STALE
 marking), `camera_search` (no key, cached sources marked), and the agent
 folder (tools, model, the other four agents' instructions and skills
 unchanged).
+
+Auto-approval checks (section 12): an allowed verdict with a verified quote is
+usable on air with no human review and is logged as auto-approved; unclear,
+not_allowed and unknown sources are blocked; the kill switch (env and settings
+file, env wins, an unreadable file counts as off) blocks the view, the frame
+and `overlay_stage`; LIVE only with a fresh frame, otherwise "Snapshot <time>",
+never LIVE when the frame did not come back or its time is unknown; the credit
+is always rendered (no credit, nothing drawn); terms are re-read at most hourly
+per source, changed terms or a missing quote downgrade to unclear, an
+unchanged 31-day-old verdict is renewed, an unreachable terms page blocks; and
+`overlay_stage` refuses a typed credit or any other prop. Section 9 checks the
+Tavily request shape (POST, Bearer key, body fields, `max_results` capped at 20).

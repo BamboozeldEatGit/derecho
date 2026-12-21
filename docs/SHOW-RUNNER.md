@@ -310,6 +310,7 @@ speaker is fixed by the agent.
 | `SHOW_RUNNER_HANDBACK` / `SHOW_RUNNER_HANDBACK_SECONDS` | `on` / `20` | the air back to Gale when Cheif's queue is empty |
 | `SHOW_RUNNER_GALE_SEGMENTS` / `SHOW_RUNNER_GALE_SEGMENT_SECONDS` | `on` / `60` | Gale's segment cues between warnings |
 | `SHOW_RUNNER_ASK_METEOROLOGIST` / `SHOW_RUNNER_GALE_MET_URL` | `on` / `http://127.0.0.1:2104` | ask gale-meteorologist for radar briefings |
+| `SHOW_RUNNER_ASK_CAMERA_SCOUT` / `SHOW_RUNNER_CAMERA_SCOUT_URL` | `on` / `http://127.0.0.1:2105` | ask camera-scout for cameras once per warning (skipped while `CAMERAS_AUTO=off` or the Settings toggle is off; docs/CAMERA-SCOUT.md) |
 | `DERECHO_DATA_OVERLAYS` | (empty) | extra data overlay ids for the overlay tools |
 
 ## Full dry rehearsal on Hussain's PC (replay)

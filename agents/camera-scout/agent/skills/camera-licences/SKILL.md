@@ -42,6 +42,6 @@ Rules of judgement:
 
 If you record allowed but the page also contains restrictive phrases (non-commercial, personal use only, without written permission, licence required), the cache saves the source as unclear with the phrases it found. Do not try to get around it. A human (Hussain) reviews it and may mark it reviewed in the cache file.
 
-## Expiry
+## Expiry and re-checks
 
-Verdicts are valid for 30 days. After that the source is not usable until you read its terms again and record it again.
+Verdicts are valid for 30 days. The code re-reads each usable source's terms page at most hourly when one of its cameras is offered or put on air: unchanged terms renew the verdict at 30 days; changed terms, or your quote gone from the page, drop the source to unclear until you read the terms again and record it again. With auto-approval on, an allowed verdict puts cameras on air with no human in the loop, so judge as if each verdict goes straight to air.

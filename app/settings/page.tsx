@@ -377,6 +377,8 @@ export default function SettingsPage() {
           </div>
         </section>
 
+        <CameraAutoToggle />
+
         <section className="mb-8">
           <h2 className="text-sm font-medium text-zinc-300 mb-3">About</h2>
           <div className="rounded-lg border border-zinc-800 bg-zinc-900 p-4 text-xs text-zinc-500 space-y-2">
@@ -387,5 +389,46 @@ export default function SettingsPage() {
         </section>
       </main>
     </div>
+  );
+}
+
+/** Camera auto-approval switch (camera-scout; docs/CAMERA-SCOUT.md). CAMERAS_AUTO=off in .env always wins. */
+function CameraAutoToggle() {
+  const [st, setSt] = useState<{ enabled: boolean; envOff: boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    fetch("/api/cameras/settings", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((j) => setSt({ enabled: !!j.enabled, envOff: !!j.envOff }))
+      .catch(() => setSt(null));
+  }, []);
+  async function toggle() {
+    if (!st || st.envOff) return;
+    setBusy(true);
+    try {
+      const r = await fetch("/api/cameras/settings", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ auto: !st.enabled }) });
+      const j = await r.json();
+      if (r.ok) setSt({ enabled: !!j.enabled, envOff: !!j.envOff });
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <section className="mb-8">
+      <h2 className="text-sm font-medium text-zinc-300 mb-3">Cameras</h2>
+      <div className="rounded-lg border border-zinc-800 bg-zinc-900 p-4 flex items-center justify-between gap-4">
+        <div className="text-xs text-zinc-500">
+          <div className="text-zinc-300 font-medium mb-0.5">Camera auto-approval</div>
+          {st?.envOff ? "Off: CAMERAS_AUTO=off is set in .env." : "Presenters may put licence-checked public cameras on air without your approval. Credit is always shown."}
+        </div>
+        <button
+          onClick={toggle}
+          disabled={!st || st.envOff || busy}
+          className={`text-xs px-3 py-1.5 rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${st?.enabled ? "bg-emerald-700 hover:bg-emerald-600 text-white" : "bg-zinc-800 hover:bg-zinc-700 text-zinc-300"}`}
+        >
+          {st == null ? "…" : st.enabled ? "On" : "Off"}
+        </button>
+      </div>
+    </section>
   );
 }
