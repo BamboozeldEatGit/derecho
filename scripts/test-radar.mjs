@@ -23,6 +23,10 @@
 //     overlays, layer order basemap < radar < lines < warnings < labels, no
 //     mint / radar / alert colour in the map, self-hosted Geist glyphs, the
 //     plain-border fallback when tiles fail, Mercator rows for the radar
+//   • label declutter (lib/radar/labels.mjs): major cities always, smaller
+//     places only under an echo (≥ 12 drawn px in the 17x17 px square, from a
+//     per-frame pixel mask) or inside a warning, hold over the last 3 frames,
+//     250 ms standard-eased fade
 //
 // Starts the hub and Next.js on test ports. No .env, no downloaded data,
 // no frame files on disk.
@@ -678,6 +682,112 @@ console.log("\n4e. Basemap (OpenFreeMap / PMTiles / plain borders)");
   const north = bm.mercatorRowPlan(fb, [-80, 50, -70, 60], 100, 100, 7000, 3500);
   assert(north.rows[0] === -1 && north.rows[99] >= 0, "rows north of the frame stay empty (-1)");
   assertEq(bm.boundsToCoords([-90, 28, -78, 37]), [[-90, 37], [-78, 37], [-78, 28], [-90, 28]], "image corners: NW, NE, SE, SW");
+}
+
+// ---------------------------------------------------------------------------
+// 4f. Place labels follow the echoes (lib/radar/labels.mjs)
+// ---------------------------------------------------------------------------
+console.log("\n4f. Label declutter (towns only under echoes)");
+{
+  const lb = await import("../lib/radar/labels.mjs");
+  const bm = await import("../lib/radar/basemap.mjs");
+  const style = bm.buildRadarStyle({ config: bm.basemapConfig(undefined, undefined), origin: "http://localhost:3001" });
+  const layer = (id) => style.layers.find((l) => l.id === id);
+
+  // Major cities: class city, rank ≤ MAJOR_CITY_MAX_RANK, straight from the tiles, always on
+  assert(lb.MAJOR_CITY_MAX_RANK === 6, `major city = OpenMapTiles class city, rank ≤ ${lb.MAJOR_CITY_MAX_RANK}`);
+  assert(lb.isMajorCity({ class: "city", rank: 2 }) && lb.isMajorCity({ class: "city", rank: 6 }), "Atlanta (rank 2) and Birmingham (rank 6) are major cities");
+  assert(!lb.isMajorCity({ class: "city", rank: 7 }) && lb.isSmallPlace({ class: "city", rank: 7 }), "Dothan (city, rank 7) is a smaller place");
+  assert(lb.isSmallPlace({ class: "town", rank: 7 }) && lb.isSmallPlace({ class: "village", rank: 12 }) && !lb.isSmallPlace({ class: "state", rank: 1 }) && lb.isSmallPlace({ class: "city" }), "towns, villages and unranked cities are small places; states are not");
+  assertEq(layer("label-city").filter, lb.MAJOR_CITY_FILTER, "the always-on city layer reads only major cities from the tiles");
+  assert(layer("label-city").source === bm.BASEMAP_SOURCE && !layer("label-city").paint["text-opacity"], "major cities: tile source, no fade, never hidden by the declutter");
+  for (const id of bm.PLACES_LAYERS) {
+    const l = layer(id);
+    assert(l && l.source === bm.PLACES_SOURCE && JSON.stringify(l.paint["text-opacity"]) === JSON.stringify(["coalesce", ["feature-state", "o"], 0]), `${id}: from the declutter's places source, faded by feature-state`);
+  }
+  assertEq(layer("label-city-small").layout, layer("label-city").layout, "smaller cities keep the city label style (same layout)");
+  assert(layer("label-city-small").paint["text-color"] === layer("label-city").paint["text-color"], "smaller cities keep the city label colour");
+  assert(style.sources[bm.PLACES_SOURCE]?.type === "geojson", "places source is GeoJSON (filled by the overlay)");
+  const styleOff = bm.buildRadarStyle({ config: bm.basemapConfig("off", ""), origin: "http://localhost:3001" });
+  assert(!styleOff.sources[bm.PLACES_SOURCE] && !styleOff.layers.some((l) => l.id.startsWith("label-")), "off: no places source and no labels (nothing changes)");
+  const fbStyle = bm.applyFallback(style);
+  assert(bm.PLACES_LAYERS.every((id) => fbStyle.layers.find((l) => l.id === id).layout.visibility === "none"), "fallback hides the small-place labels with the rest of the basemap");
+
+  // Echo mask: one bit per pixel where alpha > 0 (≥ 5 dBZ), counted in the 17x17 px square
+  const W = 64, H = 32;
+  const rgba = new Uint8ClampedArray(W * H * 4);
+  const paint = (x, y, px = rgba) => { px[(y * W + x) * 4 + 3] = 255; };
+  for (let y = 4; y < 12; y++) for (let x = 40; x < 48; x++) paint(x, y); // a cell of rain at x 40-47, y 4-11
+  const mask = lb.echoMask(rgba, W, H);
+  let drawn = 0;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) drawn += lb.echoCount(mask, x, y, 0);
+  assert(mask.width === W && mask.height === H && drawn === 64 && lb.echoCount(mask, 44, 8, 3) === 49, "mask: one bit per drawn pixel, only where an echo is drawn");
+  assert(lb.echoNear(mask, 44, 8, 0, 1) && lb.echoNear(mask, 44, 8), "echo right under a place");
+  assert(lb.echoNear(mask, 34, 8) && !lb.echoNear(mask, 30, 8), `edge of a cell: echo within ${lb.ECHO_SAMPLE_RADIUS_PX} px counts, beyond it does not`);
+  assert(lb.echoCount(mask, 32, 8) === 8 && lb.echoCount(mask, 31, 8) === 0 && lb.echoCount(mask, 31.6, 8) === 8, "the square is exactly ±8 px around the place's pixel (a column at +8 counts, +9 does not)");
+  assert(!lb.echoNear(mask, 10, 20) && !lb.echoNear(null, 44, 8), "no echo far away, no mask = no echo");
+  const speck = new Uint8ClampedArray(W * H * 4);
+  speck[(20 * W + 10) * 4 + 3] = 255; speck[(21 * W + 10) * 4 + 3] = 255; // two stray pixels
+  assert(lb.ECHO_MIN_PIXELS === 12 && !lb.echoNear(lb.echoMask(speck, W, H), 10, 20), `a stray speck (2 px) is not rain: needs ${lb.ECHO_MIN_PIXELS} drawn px within the radius`);
+  // Gadsden regression (14 Dec replay, 21:28Z frame): rain 1-3 px outside the
+  // square, which a 4x4-block mask counted (it read a 20x20 box shifted off the
+  // place), must not name a dry town; 4 px inside the square is not enough either.
+  const edge = new Uint8ClampedArray(W * H * 4);
+  for (let y = 2; y < 20; y++) for (let x = 18; x < 20; x++) paint(x, y, edge); // 36 px just left of the square
+  for (let y = 8; y < 12; y++) paint(20, y, edge); // 4 px inside its left edge
+  const edgeMask = lb.echoMask(edge, W, H);
+  assert(lb.echoCount(edgeMask, 27.7, 10.8) === 4 && !lb.echoNear(edgeMask, 27.7, 10.8), "rain just outside the 17x17 square does not count (Gadsden false label)");
+  assert(lb.echoNear(edgeMask, 26.7, 10.8), "the same rain counts once it is inside the square");
+  const clear = lb.echoMask(new Uint8ClampedArray(W * H * 4), W, H);
+
+  // The rule
+  const city = { id: 1, class: "city", rank: 2, lon: -84.4, lat: 33.7, x: 5, y: 5 };
+  const wet = { id: 2, class: "town", rank: 7, lon: -85.5, lat: 31.3, x: 44, y: 8 };
+  const dry = { id: 3, class: "village", rank: 12, lon: -85.0, lat: 30.0, x: 10, y: 24 };
+  const warned = { id: 4, class: "town", rank: 11, lon: -86.0, lat: 31.4, x: 12, y: 26 };
+  const smallCity = { id: 5, class: "city", rank: 7, lon: -85.4, lat: 31.2, x: 46, y: 6 };
+  const places = [city, wet, dry, warned, smallCity];
+  const polygon = [[-86.2, 31.2], [-85.8, 31.2], [-85.8, 31.6], [-86.2, 31.6]];
+  const show = (o) => [...lb.visiblePlaces({ places, ...o })].sort();
+  assertEq(show({ masks: [mask], frameIndex: 0 }), [1, 2, 5], "city always; town and smaller city under the echo shown; dry village hidden");
+  assertEq(show({ masks: [clear], frameIndex: 0 }), [1], "no echo anywhere: only the major city");
+  assertEq(show({ masks: [clear], frameIndex: 0, warnings: [polygon] }), [1, 4], "town inside a warning polygon shown with no echo there");
+  assertEq(show({ masks: [], frameIndex: -1 }), [1], "radar not on screen (stale / no frames): only the major city");
+  assertEq(show({ masks: [], frameIndex: -1, warnings: [polygon] }), [1, 4], "warning towns stay even with the radar off");
+  assert(lb.pointInPolygon(-86, 31.4, polygon) && !lb.pointInPolygon(-85, 31.4, polygon), "point in polygon");
+
+  // Hysteresis: shown while any of the last ECHO_HOLD_FRAMES frames had an echo
+  assert(lb.ECHO_HOLD_FRAMES === 3, "hold: the last 3 loop frames");
+  assertEq(lb.holdWindow(5), [3, 4, 5], "window = the frame on screen and the two before it");
+  assertEq(lb.holdWindow(0), [0], "first frame of the loop: just itself");
+  const seq = [clear, mask, clear, clear, clear, mask, clear, mask, clear, clear, clear, clear];
+  const wetShown = seq.map((_, i) => lb.visiblePlaces({ places: [wet], masks: seq, frameIndex: i }).has(2));
+  assertEq(wetShown, [false, true, true, true, false, true, true, true, true, true, false, false], "town appears with the first wet frame and leaves after 3 dry frames in a row");
+  let flips = 0;
+  for (let i = 1; i < wetShown.length; i++) if (wetShown[i] !== wetShown[i - 1]) flips++;
+  const rawFlips = seq.reduce((n, m, i) => n + (i > 0 && (m === mask) !== (seq[i - 1] === mask) ? 1 : 0), 0);
+  assert(flips < rawFlips, `hysteresis: ${flips} label changes for ${rawFlips} on/off changes of the echo`);
+  const pending = [mask, null, clear];
+  assert(lb.visiblePlaces({ places: [dry], masks: pending, frameIndex: 2, previous: new Set([3]) }).has(3) && !lb.visiblePlaces({ places: [dry], masks: pending, frameIndex: 2, previous: new Set() }).has(3), "a frame mask not ready yet: keep each label as it was");
+
+  // Fade: 250 ms, standard easing cubic-bezier(0.4, 0, 0.2, 1)
+  assert(lb.LABEL_FADE_MS >= 200 && lb.LABEL_FADE_MS <= 300, `fade ${lb.LABEL_FADE_MS} ms`);
+  assertEq(lb.LABEL_FADE_EASING, [0.4, 0, 0.2, 1], "fade easing = Derecho standard (as the bug)");
+  assert(lb.fadeOpacity(0, 1, 0, 0) === 0 && lb.fadeOpacity(0, 1, 0, lb.LABEL_FADE_MS) === 1 && lb.fadeOpacity(1, 0, 0, 1000) === 0, "fade runs from 0 to 1 (and back) over the fade time");
+  const half = lb.fadeOpacity(0, 1, 0, lb.LABEL_FADE_MS / 2);
+  assert(half > 0.6 && half < 0.9, `standard easing: past halfway at mid-fade (${half.toFixed(2)})`);
+
+  // Features from the tiles → GeoJSON with ids for feature-state
+  const feat = { id: 94056133, properties: { class: "town", rank: 7, name: "Douglas", "name:en": "Douglas" }, geometry: { type: "Point", coordinates: [-82.85, 31.5] } };
+  const pl = lb.placeFromFeature(feat);
+  assert(pl && pl.id === 94056133 && pl.lon === -82.85 && lb.placeFromFeature({ ...feat, properties: { class: "city", rank: 3 } }) === null, "places from tile features keep the OSM id; major cities are not declutter places");
+  const gj = lb.placesGeoJSON([{ ...pl, x: 0, y: 0 }]);
+  assert(gj.features[0].id === 94056133 && gj.features[0].properties.name === "Douglas" && !("x" in gj.features[0].properties), "places GeoJSON: numeric ids for feature-state, names for the label");
+
+  // The overlay wires it: masks from the prepared frame, not readPixels; fades on feature-state
+  const ov = readFileSync("user/overlays/radar/RadarOverlay.tsx", "utf8");
+  assert(/echoMask\(ctx\.getImageData/.test(ov) && !/readPixels/.test(ov), "echo masks come from each prepared frame once, never readPixels per frame");
+  assert(/visiblePlaces\(/.test(ov) && /setFeatureState\(\{ source: PLACES_SOURCE/.test(ov) && /requestAnimationFrame/.test(ov), "overlay applies the rule each loop step and fades with feature-state");
 }
 
 // ---------------------------------------------------------------------------

@@ -36,7 +36,17 @@ import {
   RADAR_SOURCE,
   RADAR_LAYER,
   WARNINGS_SOURCE,
+  PLACES_SOURCE,
 } from "@/lib/radar/basemap.mjs";
+import {
+  echoMask,
+  visiblePlaces,
+  placeFromFeature,
+  placesGeoJSON,
+  fadeOpacity,
+  DECLUTTER_CLASSES,
+  LABEL_FADE_MS,
+} from "@/lib/radar/labels.mjs";
 import type { Map as MapLibreMap, ImageSource, GeoJSONSource } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 
@@ -70,6 +80,27 @@ const CANVAS_H = 1080;
 const CONUS_BOUNDS: [number, number, number, number] = [-125.0, 24.0, -66.0, 50.0];
 
 type Bounds = [number, number, number, number];
+
+// A small place (town, village, smaller city) the label declutter can show.
+interface Place {
+  id: number;
+  class: string;
+  rank: number;
+  name: string | null;
+  "name:en": string | null;
+  name_en: string | null;
+  lon: number;
+  lat: number;
+  x: number;
+  y: number;
+}
+type EchoMask = ReturnType<typeof echoMask>;
+interface LabelFade {
+  from: number;
+  to: number;
+  start: number;
+  value: number;
+}
 
 // ---------------------------------------------------------------------------
 // Basemap: US Census cartographic boundaries (public domain) via us-atlas,
@@ -217,6 +248,19 @@ export default function RadarOverlay({
   const radarImagesRef = useRef<{ key: string; urls: Map<string, Promise<string>> }>({ key: "", urls: new Map() });
   const stageScale = useStageScale();
   const shownRadarRef = useRef<string>("");
+  // Label declutter (lib/radar/labels.mjs): an echo mask per prepared frame,
+  // the small places in view, and the labels on the map with their fades.
+  const echoMasksRef = useRef<{ key: string; masks: Map<string, EchoMask> }>({ key: "", masks: new Map() });
+  const [maskVersion, setMaskVersion] = useState(0);
+  const [places, setPlaces] = useState<{ key: string; list: Place[] }>({ key: "", list: [] });
+  const basemapTilesRef = useRef(0);
+  const placesQueryRef = useRef("");
+  const labelsRef = useRef<{ data: Map<number, Place>; fades: Map<number, LabelFade>; shown: Set<number>; raf: number }>({
+    data: new Map(),
+    fades: new Map(),
+    shown: new Set(),
+    raf: 0,
+  });
 
   // Frames to play: newest 12, oldest first. Never interpolated.
   const frames = useMemo(() => loopFrames(latest?.frames ?? []) as RadarFrameInfo[], [latest]);
@@ -388,7 +432,10 @@ export default function RadarOverlay({
         setRenderer("map");
         map.on("data", (e) => {
           const ev = e as unknown as { dataType?: string; sourceId?: string; tile?: unknown };
-          if (ev.dataType === "source" && ev.sourceId === BASEMAP_SOURCE && ev.tile) dispatchHealth({ type: "tile" });
+          if (ev.dataType === "source" && ev.sourceId === BASEMAP_SOURCE && ev.tile) {
+            basemapTilesRef.current++;
+            dispatchHealth({ type: "tile" });
+          }
         });
         map.on("error", (e) => {
           const ev = e as unknown as { sourceId?: string; tile?: unknown; error?: Error };
@@ -399,6 +446,19 @@ export default function RadarOverlay({
         map.once("load", () => !cancelled && setMapReady(true));
         // For tests and capture scripts: "idle" once every tile and frame is drawn.
         map.on("idle", () => mapBoxRef.current?.setAttribute("data-radar-idle", "true"));
+        // Label declutter: read the small places again shortly after basemap
+        // tiles arrive or the view moves (not on "idle": a running loop keeps
+        // the map busy, so it may never go idle on air).
+        let placesTimer: ReturnType<typeof setTimeout> | undefined;
+        const schedulePlaces = () => {
+          clearTimeout(placesTimer);
+          placesTimer = setTimeout(() => map && !cancelled && queryPlaces(map), 300);
+        };
+        map.on("sourcedata", (e) => {
+          const ev = e as unknown as { sourceId?: string; isSourceLoaded?: boolean };
+          if (ev.sourceId === BASEMAP_SOURCE && ev.isSourceLoaded) schedulePlaces();
+        });
+        map.on("moveend", schedulePlaces);
         map.on("dataloading", () => mapBoxRef.current?.setAttribute("data-radar-idle", "false"));
         // Whatever moved the map (the view, a resize), redraw the radar for what is on screen.
         map.on("moveend", () => {
@@ -415,6 +475,8 @@ export default function RadarOverlay({
     return () => {
       cancelled = true;
       clearTimeout(timer);
+      cancelAnimationFrame(labelsRef.current.raf);
+      labelsRef.current = { data: new Map(), fades: new Map(), shown: new Set(), raf: 0 };
       mapRef.current = null;
       if (process.env.NODE_ENV !== "production") delete (window as unknown as { __derechoRadarMap?: MapLibreMap }).__derechoRadarMap;
       map?.remove();
@@ -467,7 +529,9 @@ export default function RadarOverlay({
     if (cache.key !== viewKey) {
       for (const p of cache.urls.values()) p.then((u) => URL.revokeObjectURL(u)).catch(() => {});
       radarImagesRef.current = { key: viewKey, urls: new Map() };
+      echoMasksRef.current = { key: viewKey, masks: new Map() };
     }
+    const prepKey = viewKey;
     const urls = radarImagesRef.current.urls;
     const hit = urls.get(frame.textureUrl);
     if (hit) return hit;
@@ -485,7 +549,16 @@ export default function RadarOverlay({
           if (sy >= 0) ctx.drawImage(img, plan.sx, sy, plan.sw, 1, plan.dx, j, plan.dw, 1);
         }
       }
-      out.toBlob((blob) => (blob ? resolve(URL.createObjectURL(blob)) : reject(new Error("radar frame encode failed"))), "image/png");
+      out.toBlob((blob) => {
+        if (!blob) return reject(new Error("radar frame encode failed"));
+        resolve(URL.createObjectURL(blob));
+        // Echo mask for the label declutter: read once per frame and view, in
+        // its own task after the encode, never from the WebGL canvas per frame.
+        if (echoMasksRef.current.key === prepKey) {
+          echoMasksRef.current.masks.set(frame.textureUrl, echoMask(ctx.getImageData(0, 0, CANVAS_W, CANVAS_H).data, CANVAS_W, CANVAS_H));
+          setMaskVersion((v) => v + 1);
+        }
+      }, "image/png");
     });
     urls.set(frame.textureUrl, p);
     p.catch(() => urls.delete(frame.textureUrl));
@@ -524,6 +597,107 @@ export default function RadarOverlay({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mapReady, viewKey, currentFrame, hidden, loadedCount]);
+
+  // -------------------------------------------------------------------------
+  // Place labels follow the echoes (lib/radar/labels.mjs, docs/RADAR.md):
+  // major cities always; towns, villages and smaller cities only under an
+  // echo in the last ECHO_HOLD_FRAMES loop frames, or inside a warning.
+  // -------------------------------------------------------------------------
+
+  // The small places in the loaded tiles for this view, re-read when the map
+  // settles after new basemap tiles or a view change.
+  function queryPlaces(map: MapLibreMap) {
+    if (!map.getSource(PLACES_SOURCE) || !map.getSource(BASEMAP_SOURCE)) return;
+    const b = map.getBounds();
+    const key = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].map((v) => v.toFixed(5)).join(",");
+    const stamp = `${key}|${basemapTilesRef.current}`;
+    if (placesQueryRef.current === stamp) return;
+    placesQueryRef.current = stamp;
+    const seen = new Map<number, Place>();
+    const hits = map.querySourceFeatures(BASEMAP_SOURCE, {
+      sourceLayer: "place",
+      filter: ["in", ["get", "class"], ["literal", DECLUTTER_CLASSES]] as never,
+    });
+    for (const f of hits) {
+      const p = placeFromFeature(f);
+      if (!p || seen.has(p.id)) continue;
+      const pt = map.project([p.lon, p.lat]);
+      if (pt.x < -40 || pt.y < -40 || pt.x > CANVAS_W + 40 || pt.y > CANVAS_H + 40) continue;
+      seen.set(p.id, { ...p, x: pt.x, y: pt.y });
+    }
+    setPlaces({ key, list: [...seen.values()] });
+  }
+
+  // Fade the labels in and out (feature-state "o", standard easing), adding a
+  // place to the source before it fades in and dropping it after it fades out.
+  function applyLabels(map: MapLibreMap, target: Set<number>, byId: Map<number, Place>) {
+    const st = labelsRef.current;
+    const now = performance.now();
+    let changed = false;
+    for (const id of target) {
+      const f = st.fades.get(id);
+      if (!st.data.has(id)) {
+        const p = byId.get(id);
+        if (!p) continue;
+        st.data.set(id, p);
+        changed = true;
+        st.fades.set(id, { from: 0, to: 1, start: now, value: 0 });
+      } else if (f && f.to !== 1) {
+        st.fades.set(id, { from: f.value, to: 1, start: now, value: f.value });
+      }
+    }
+    for (const id of st.data.keys()) {
+      if (target.has(id)) continue;
+      const f = st.fades.get(id);
+      if (!f || f.to !== 0) st.fades.set(id, { from: f ? f.value : 1, to: 0, start: now, value: f ? f.value : 1 });
+    }
+    st.shown = target;
+    const source = map.getSource(PLACES_SOURCE) as GeoJSONSource | undefined;
+    if (changed) source?.setData(placesGeoJSON([...st.data.values()]) as never);
+    mapBoxRef.current?.setAttribute("data-radar-labels", String([...target].length));
+    if (st.fades.size === 0 || st.raf) return;
+    const tick = () => {
+      st.raf = 0;
+      if (mapRef.current !== map) return;
+      const t = performance.now();
+      let removed = false;
+      for (const [id, f] of st.fades) {
+        f.value = fadeOpacity(f.from, f.to, f.start, t, LABEL_FADE_MS);
+        map.setFeatureState({ source: PLACES_SOURCE, id }, { o: f.value });
+        if (t - f.start >= LABEL_FADE_MS) {
+          st.fades.delete(id);
+          if (f.to === 0) {
+            st.data.delete(id);
+            removed = true;
+          }
+        }
+      }
+      if (removed) (map.getSource(PLACES_SOURCE) as GeoJSONSource | undefined)?.setData(placesGeoJSON([...st.data.values()]) as never);
+      if (st.fades.size > 0) st.raf = requestAnimationFrame(tick);
+    };
+    st.raf = requestAnimationFrame(tick);
+  }
+
+  // Each loop step, new frame mask, new places or warnings: which small places show.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady || renderer !== "map" || !map.getSource(PLACES_SOURCE)) return;
+    if (health.status === "fallback") return; // the label layers are hidden with the basemap
+    const masks = echoMasksRef.current.key === viewKey ? echoMasksRef.current.masks : new Map<string, EchoMask>();
+    const list = places.key === viewKey ? places.list : [];
+    const radarOn = !hidden && !!currentFrame;
+    const target = visiblePlaces({
+      places: list,
+      masks: frames.map((f) => masks.get(f.textureUrl) ?? null),
+      frameIndex: radarOn ? shownIndex : -1,
+      warnings: !hidden && warnings ? alerts.map((a) => a.polygon) : [],
+      previous: labelsRef.current.shown,
+    }) as Set<number>;
+    // A view whose places are not read yet keeps the labels it has (no flash on a view change).
+    if (places.key !== viewKey && labelsRef.current.data.size > 0) return;
+    applyLabels(map, target, new Map(list.map((p) => [p.id, p])));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mapReady, renderer, health.status, viewKey, places, maskVersion, frameKey, shownIndex, currentFrame, hidden, warnings, alerts]);
 
   // Warning polygons: most severe on top, dimmed when the sync is stale.
   useEffect(() => {

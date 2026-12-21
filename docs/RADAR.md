@@ -208,7 +208,7 @@ same-origin from node_modules), `public/radar/glyphs/` (label font).
 | radar | `radar` | MRMS reflectivity, the only colour on the map besides warnings |
 | lines | `county-census` (below z9), `county-osm` (z9+), `state-osm`, `nation-osm` (+ `state-census`, `nation-census` in fallback) | counties neutral/800 `#262D2B` 0.6–0.9 px; states neutral/600 `#5A6360` 1–2.2 px; nation neutral/500 `#79837F`. Thin reference lines over the echoes, as v1 drew them. OpenMapTiles has county lines only from z9, so regional views use the Census counties |
 | warnings | `warnings` | NWS polygons from the alert sync, tier colour from the data, most severe on top, dimmed when stale |
-| labels | `label-state` (z3–6.5), `label-village` (z8.5+), `label-town` (z6+), `label-city` (z3+) | Geist; cities neutral/100 SemiBold 14–24 px, towns neutral/300 Regular 14–19 px, villages neutral/400 13–16 px, state names neutral/500 caps. 2 px neutral/950 halo on every label so it reads over any radar colour. Density by zoom: OpenMapTiles ranks, `symbol-sort-key` by rank, larger `text-padding` when zoomed out |
+| labels | `label-state` (z3–6.5), `label-village` (z8.5+), `label-town` (z6+), `label-city-small` (z3+), `label-city` (z3+) | Geist; cities neutral/100 SemiBold 14–24 px, towns neutral/300 Regular 14–19 px, villages neutral/400 13–16 px, state names neutral/500 caps. 2 px neutral/950 halo on every label so it reads over any radar colour. Density by zoom: OpenMapTiles ranks, `symbol-sort-key` by rank, larger `text-padding` when zoomed out. Major cities always; towns, villages and smaller cities only under an echo or a warning (see [Place labels follow the echoes](#place-labels-follow-the-echoes)) |
 
 **Colour rules:** forest/neutral only on the map. No mint, no radar colour and
 no alert colour in the style (`test:radar` checks every colour, and that each
@@ -233,6 +233,46 @@ In the fallback it reads `Borders: US Census Bureau · Radar: NOAA MRMS`. It
 sits below the lower third (which ends at y 1016) and right of the bug and the
 Updated label (bottom left); the counter and alert box are at the top.
 MapLibre's own attribution button is off.
+
+### Place labels follow the echoes
+
+The map names only what matters on air: the big cities everywhere, for
+orientation, and smaller places only where it is raining (or under a warning).
+Code: `lib/radar/labels.mjs` (the rule, the echo mask, the fade), the label
+layers in `lib/radar/basemap.mjs`, the wiring in `RadarOverlay.tsx`.
+
+| Rule | Value |
+|---|---|
+| Major city (always labelled) | OpenMapTiles `place` class `city` with `rank` ≤ 6 (`MAJOR_CITY_MAX_RANK`). City ranks follow Natural Earth's scale rank: rank 6 still holds Birmingham, Charlotte, Mobile, Little Rock, Chattanooga and Huntsville; rank 7 is Dothan, Tupelo, Macon, Poplar Bluff and the like; OSM-only cities are 8+. Layer `label-city`, read straight from the tiles, never faded |
+| Small place | class `town`, `village`, or `city` with rank > 6. Layers `label-town`, `label-village`, `label-city-small` (same styles as before; smaller cities keep the city style), fed by the `places` GeoJSON source the overlay fills |
+| Echo | the radar frame has reflectivity ≥ 5 dBZ (the lowest drawn level) on at least 12 screen pixels (`ECHO_MIN_PIXELS`, about 4 %) of the 17×17 px box around the place's point (`ECHO_SAMPLE_RADIUS_PX` 8). The radius keeps a town on the edge of a cell from blinking; the minimum keeps a stray speck of clutter (1–6 px) from naming a dry town. Counted pixel by pixel in exactly that square: a first draft summed whole 4×4 blocks, which read a 20×20 box shifted up to 3 px off the place and named Gadsden, AL in the 14 Dec replay from rain that had already moved off |
+| Warning | the place is inside a warning polygon drawn on the map (also when the alert sync is stale and the polygons are dimmed); shown with or without an echo |
+| Hysteresis | a small place shows while any of the last 3 loop frames (`ECHO_HOLD_FRAMES`: the frame on screen and the two before it, in time order) had an echo at it. It appears with the first wet frame and leaves after 3 dry frames in a row (about 1.2 s of loop). With the loop off, the window is the newest 3 frames, so labels are steady |
+| Fade | 250 ms (`LABEL_FADE_MS`), standard easing `cubic-bezier(0.4, 0, 0.2, 1)` (as the bug), in and out |
+| Radar hidden (> 30 min old) or no frames | only major cities (and places in a warning while warnings are drawn) |
+
+**How the echo is read:** each loop frame is already redrawn once per view
+for MapLibre (Mercator rows, 1920×1080). Right after that frame's PNG encode,
+in its own task, the overlay reads that canvas once (`getImageData`) and keeps
+a 1-bit-per-pixel mask (259 KB at 1920×1080; set where a pixel is drawn:
+the ingester writes everything below 5 dBZ and no-data as alpha 0). Each loop
+step counts the 289 pixels around each place in the masks it already has: no
+`readPixels`, no GPU read per frame. Places come from the loaded tiles
+(`querySourceFeatures` on the `place` layer, read again when the map settles
+after new tiles or a view change), projected to screen pixels once per view.
+
+**Collision and density:** the label layers keep the style's collision rules
+(`text-padding`, `symbol-sort-key` by rank, layer order cities over towns over
+villages), so a town only takes space while it is shown. The fade runs on the
+feature-state `o` (`text-opacity`); a place is added to the source before it
+fades in and removed after it fades out, so a fading-out label never blocks a
+new one for longer than the fade. The `places` source is only rewritten when
+the set of shown places changes, not every loop step.
+
+**Modes:** the same in live and replay. PMTiles: the same (same schema).
+Fallback and `off`: no place names at all, as before (the label layers hide
+with the basemap; `off` has no labels or places source). 2D renderer: no
+labels, unchanged.
 
 ### Public instance or self-hosted PMTiles
 
@@ -319,6 +359,7 @@ Both read the hub URL and `AGENT_API_KEY` from env (`RADAR_HUB_URL`, `AGENT_API_
 - Starts the hub with `AGENT_API_KEY=k AGENT_ADMIN_KEY=a` and Agent Mode on, posts a fake snapshot, checks `radar.status`/`radar.snapshot` return 200/503/401 as expected.
 - Checks `overlays.list` includes radar with its props, and `live.patch view` is accepted when allowed and refused (403) when not.
 - Basemap: the OpenFreeMap/PMTiles/off style passes MapLibre style-spec validation; the credit line is exact, always rendered and placed clear of the lower third, bug and Updated label; layer order basemap < radar < lines < warnings < labels; no mint, radar or alert colour (and nothing vivid) in the style; Geist glyph ranges present; the fallback (TileJSON error, tile errors, timeout) hides the OpenFreeMap layers and shows the Census borders while the radar and warnings stay; Mercator row plan.
+- Label declutter (`lib/radar/labels.mjs`): a city of rank ≤ 6 is always shown; a town under an echo is shown and one without is hidden; a town inside a warning polygon is shown with no echo; the echo is counted pixel by pixel in the 17×17 px square (edge of a cell within 8 px counts, beyond does not; rain 1–3 px outside the square does not count, the Gadsden case) and a 2 px speck is not rain; hold over the last 3 frames (a town leaves after 3 dry frames, fewer label changes than echo changes; a mask not ready keeps the label as it was); 250 ms standard-eased fade; the label layers' sources, filters, styles and fallback/off behaviour; the overlay reads masks from prepared frames, never `readPixels`.
 - Replay mode: frame selection by the replay clock (JS and `radar_core.select_replay_frames` agree), no live fetch in replay (`radarFramesUrl`, live answers and live frame URLs refused), the label is the frame's valid time and its age is on the replay clock, a missing archived frame gives the unavailable state, the real ingester's `/radar/replay.json` (Flask test client, needs `pip install -r radar/ingester/requirements.txt` or `RADAR_PYTHON`) never serves a live frame, and the snapshot route refuses the other mode's snapshot.
 
 ## .gitignore
