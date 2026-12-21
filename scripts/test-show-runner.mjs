@@ -23,7 +23,7 @@ import { parseArea } from "../lib/alerts/area.mjs";
 import { isWarningClass, mergeOverlapping, alertFacts, createAnnouncementLog, parseMessage, tagChanges, endMessage } from "../lib/show-runner/policy.mjs";
 import { createFifo } from "../lib/show-runner/queue.mjs";
 import { createEveLink } from "../lib/show-runner/eve-client.mjs";
-import { createShowRunner } from "../lib/show-runner/runner.mjs";
+import { createShowRunner, cameraScoutMessage } from "../lib/show-runner/runner.mjs";
 import { hubCommand } from "../lib/show-runner/hub-command.mjs";
 import { overlayList, overlayStage, overlayTake, isDataOverlay } from "../lib/show-runner/overlays.mjs";
 
@@ -874,6 +874,31 @@ console.log("\n6. Cheif's queue: severity order, one line per warning, ends, spo
     await runner.tick();
     const a = cheif.sent[0]?.body.alerts?.[0];
     check("and it still goes out as the new warning, with the newest facts", a?.kind === "new" && a.ids.includes(kUpd.id), a);
+  }
+
+  // h) camera-scout is asked once per warning (auto-approval on), never for routine alerts
+  {
+    const scout = fakeLink("camera-scout");
+    let auto = true;
+    const { runner, cheif } = make({ handback: false, segments: false, cameraScout: scout, camerasAuto: () => auto });
+    runner.onAlertEvent(tor);
+    await runner.flushBatch();
+    await sleep(5);
+    check("camera-scout is asked about a new warning, queued", scout.sent.length === 1 && scout.sent[0].o.turnPolicy === "queue" && /New Tornado Warning/.test(scout.sent[0].m) && scout.sent[0].m.includes(tor.id), scout.sent.map((x) => x.m));
+    check("in replay the ask says the cameras are live now", /REPLAY rehearsal/.test(scout.sent[0].m) && /cameras are live now/.test(scout.sent[0].m));
+    check("Cheif still gets the warning (the camera ask never blocks Cheif)", cheif.sent.length === 1);
+    const torUpd = { ...clone(tor), type: "alert.update", kind: "update", id: tor.id + ".u" };
+    runner.onAlertEvent(torUpd);
+    await runner.flushBatch();
+    await sleep(5);
+    check("only once per warning (an update to it does not ask again)", scout.sent.length === 1, scout.sent.length);
+    auto = false;
+    runner.onAlertEvent(svr);
+    await runner.flushBatch();
+    await sleep(5);
+    check("not asked while camera auto-approval is off", scout.sent.length === 1);
+    const live = cameraScoutMessage({ event: "Tornado Warning", place: "Coffee, AL", id: "urn:x" }, "live");
+    check("a live ask does not mention replay", !/REPLAY/.test(live) && /camera_recommend/.test(live));
   }
 }
 

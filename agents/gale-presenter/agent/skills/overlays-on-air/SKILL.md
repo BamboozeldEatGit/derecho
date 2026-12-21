@@ -36,6 +36,11 @@ To take one editorial overlay off, use `live.hide` with its id. It removes only 
 
 To switch one overlay off in a tab, `tab.stage` it with `enabled: false`. Use `tab.clear` only on a tab that holds nothing but your editorial overlays: it disables every overlay in the tab and wipes their props.
 
+## Cameras
+- The `camera` overlay shows a licence-checked public camera that camera-scout suggested. Stage it with **only** `sourceId` and `cameraId`, copied from the suggestion. Never type a credit, a place name or an image URL: the credit and place come from the licence check and are always on screen.
+- `overlay_stage` refuses a camera that is not usable right now (licence unclear or changed, auto-approval off, camera gone). Do not retry it; keep talking without it.
+- The camera's label says LIVE only for a fresh frame; otherwise it reads "Snapshot <time>". Say what the frame shows only as camera-scout described it, with its time. In a replay rehearsal the cameras are live now, not from the storm you are replaying: never present them as that storm.
+
 ## Match the screen to your words
 - The overlay must say what you are saying, now, and match the data in your briefing. No graphic about a warning that expired. No graphic for a place you are not talking about.
 - One editorial message at a time. Do not stack overlays the viewer cannot read.

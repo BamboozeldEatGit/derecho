@@ -1,7 +1,7 @@
 // Derecho overlay registry. Each overlay is a React component drawn on the
 // 1920x1080 broadcast frame; the hub validates props against this schema
 // (GET /api/overlays/schema). Data overlays (radar, bug, alert-counter,
-// alert-box) are fed by code; the lower third is editorial (presenters).
+// alert-box) are fed by code; the lower third and camera are editorial (presenters).
 import { LOWER_THIRD_ALERT_TYPES, TOPIC_ICONS } from "@/lib/overlays/format.mjs";
 export type OverlayPosition =
   | "top-left" | "top-center" | "top-right"
@@ -203,6 +203,22 @@ export const overlays: OverlayConfig[] = [
       { key: "showTime", label: "Show time", type: "boolean", default: true },
     ],
     import: () => import("@/user/overlays/lower-third/LowerThirdOverlay").then((m) => ({ default: m.default })),
+  },
+  {
+    id: "camera",
+    name: "Camera",
+    description:
+      "Editorial. A licence-checked public camera (from camera-scout), top right: the frame, the place, LIVE or Snapshot <time>, and the credit line. Props are only sourceId and cameraId; the credit and place come from the licence check, and a blocked source shows nothing.",
+    position: "top-right",
+    priority: 35,
+    animation: { enter: 400, leave: 400 },
+    selfAnimated: true,
+    kind: "editorial",
+    props: [
+      { key: "sourceId", label: "Camera source id", type: "string", default: "" },
+      { key: "cameraId", label: "Camera id", type: "string", default: "" },
+    ],
+    import: () => import("@/user/overlays/camera/CameraOverlay").then((m) => ({ default: m.default })),
   },
 ];
 

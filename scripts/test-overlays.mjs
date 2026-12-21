@@ -256,7 +256,7 @@ console.log("\n8. Presenter overlay tools");
   };
   const ctx = { speaker: "cheif", command, extra: [] };
   const list = await overlayList(ctx);
-  check("overlay_list: lower third editorial; bug, counter, box, radar data", list.ok && list.editorial.map((o) => o.id).join() === "lower-third" && ["bug", "alert-counter", "alert-box", "radar"].every((id) => list.dataOverlays.includes(id)), list);
+  check("overlay_list: lower third and camera editorial; bug, counter, box, radar data", list.ok && list.editorial.map((o) => o.id).join() === "lower-third,camera" && ["bug", "alert-counter", "alert-box", "radar"].every((id) => list.dataOverlays.includes(id)), list);
   const ok = await overlayStage(ctx, { tab: "blue", overlayId: "lower-third", props: { headline: "Test" } });
   check("overlay_stage stages the lower third", ok.ok === true, ok);
   for (const id of ["bug", "alert-counter", "alert-box"]) {

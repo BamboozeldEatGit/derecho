@@ -21,3 +21,7 @@ recordings/
 
 # self-hosted radar basemap tiles (docs/RADAR.md, Basemap)
 public/radar/basemap/*.pmtiles
+
+# camera-scout runtime files (docs/CAMERA-SCOUT.md): the auto-approval switch and the audit log
+agents/camera-scout/data/camera-settings.json
+agents/camera-scout/data/camera-audit.jsonl

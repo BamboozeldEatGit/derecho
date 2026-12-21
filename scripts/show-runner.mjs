@@ -16,12 +16,15 @@
 // SHOW_RUNNER_DEDUPE_HOURS (12), SHOW_RUNNER_POLL_MS (1000),
 // SHOW_RUNNER_HANDBACK (on), SHOW_RUNNER_HANDBACK_SECONDS (20),
 // SHOW_RUNNER_GALE_SEGMENTS (on), SHOW_RUNNER_GALE_SEGMENT_SECONDS (60),
-// SHOW_RUNNER_ASK_METEOROLOGIST (on), SHOW_RUNNER_GALE_MET_URL (http://127.0.0.1:2104).
+// SHOW_RUNNER_ASK_METEOROLOGIST (on), SHOW_RUNNER_GALE_MET_URL (http://127.0.0.1:2104),
+// SHOW_RUNNER_ASK_CAMERA_SCOUT (on), SHOW_RUNNER_CAMERA_SCOUT_URL (http://127.0.0.1:2105);
+// camera-scout is asked once per warning unless camera auto-approval is off (CAMERAS_AUTO / Settings).
 
 import { createServer } from "node:http";
 import { createShowRunner } from "../lib/show-runner/runner.mjs";
 import { createEveLink } from "../lib/show-runner/eve-client.mjs";
 import { connectRunnerHub, hubCommand, hubUrlFromEnv } from "../lib/show-runner/hub.mjs";
+import { autoState } from "../lib/cameras/auto.mjs";
 
 const env = process.env;
 const log = (m) => console.log(m);
@@ -44,10 +47,14 @@ if ((env.SHOW_RUNNER || "").toLowerCase() === "off") {
 
   const metUrl = env.SHOW_RUNNER_GALE_MET_URL || "http://127.0.0.1:2104";
   const meteorologists = (env.SHOW_RUNNER_ASK_METEOROLOGIST || "on").toLowerCase() === "off" ? {} : { gale: createEveLink({ name: "gale-meteorologist", url: metUrl, log }) };
+  const scoutUrl = env.SHOW_RUNNER_CAMERA_SCOUT_URL || "http://127.0.0.1:2105";
+  const cameraScout = (env.SHOW_RUNNER_ASK_CAMERA_SCOUT || "on").toLowerCase() === "off" ? undefined : createEveLink({ name: "camera-scout", url: scoutUrl, log });
   const runner = createShowRunner({
     eve,
     log,
     meteorologists,
+    cameraScout,
+    camerasAuto: () => autoState({ env }).enabled,
     handback: (env.SHOW_RUNNER_HANDBACK || "on").toLowerCase() !== "off",
     segments: (env.SHOW_RUNNER_GALE_SEGMENTS || "on").toLowerCase() !== "off",
     handbackMs: num(env.SHOW_RUNNER_HANDBACK_SECONDS, 20) * 1000,
