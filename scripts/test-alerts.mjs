@@ -543,6 +543,14 @@ async function hubTests() {
     check("the block is also an agent.event (voice.blocked)", agentEvents.some((e) => e.type === "voice.blocked" && e.speaker === "cheif"));
     const ctx = await cmd("guard.context", { text: "SPC: slight risk across the central Florida Peninsula", source: "spc", speaker: "gale" });
     check("guard.context stores a text for the speak guard", ctx.status === 200 && ctx.body.size >= 1, ctx.body);
+    // The sync's own alerts in effect (v2 rehearsal: the registry's list was empty while the counter showed alerts).
+    const syn = await cmd("alerts.synced", { bounds: [-90, 28, -78, 37] });
+    check("alerts.synced: the sync's alerts in effect (its ticker), with the radar view's polygons marked", syn.status === 200 && syn.body.known && syn.body.inEffect.length === data.ticker.items.length && syn.body.inEffect.length > 0 && Array.isArray(syn.body.inView) && syn.body.totals?.all === data.counter.totals.all, syn.body);
+    const rcIn = await cmd("alerts.recap", { endedWithinMinutes: 0 });
+    check("alerts.recap carries inEffect: every alert the sync has in effect, fact sheet or not", rcIn.status === 200 && rcIn.body.inEffect.length === data.ticker.items.length && rcIn.body.inEffect.every((x) => x.id && x.event && Array.isArray(x.areas)), rcIn.body.inEffect);
+    const noAl = await cmd("voice.speak", { speaker: "cheif", text: "No alerts to report from this radar view." });
+    check("voice.speak through the hub: 'no alerts' while the sync has alerts in effect is blocked", noAl.status === 422 && noAl.body.reasons?.some((r) => r.rule === "no-alerts"), noAl.body);
+    await sleep(1500); // the agent command rate limit: leave the later checks their budget
     good.s.emit("data:alert.end", { type: "alert.end", kind: "cancel", reason: "cancelled", id: cfa.id, key: fs.key, event: cfa.event, areas: ["Coffee, AL"], endedAreas: ["Coffee, AL"], mode: "replay", factSheet: buildFactSheet(cfa, { status: "cancel", nowMs: Date.parse(cfa.sent) + 25 * 60_000 }) });
     await sleep(300);
     check("alert.end forwarded to /agent as agent.event", agentEvents.some((e) => e.type === "alert.end" && e.id === cfa.id && e.kind === "cancel"));

@@ -28,7 +28,7 @@ import {
   envelope,
 } from "../lib/weather/index.mjs";
 import { nwsAlertOnSyncClock, nwsActiveAlertsOnSyncClock } from "../lib/alerts/sync-clock.mjs";
-import { day1IssuanceAt, parseOutlookText, spcOutlookSummary } from "../lib/presenters/tools.mjs";
+import { day1IssuanceAt, parseOutlookText, spcOutlookSummary, radarWalkthrough } from "../lib/presenters/tools.mjs";
 import { gunzipSync } from "zlib";
 
 const FX = "test/fixtures/weather/";
@@ -442,6 +442,47 @@ console.log("\n11. nws_alert on the alert sync's clock (replay) and SPC products
   const so = await spcOutlookSummary({}, { command: async (command, args) => (command === "guard.context" ? (ctxSaved.push(args), { ok: true, body: {} }) : cmd("active")(command)), client: spcClient });
   assert(so.ok && so.mode === "replay" && asked.includes("https://www.spc.noaa.gov/products/outlook/archive/2026/day1otlk_20261214_2000.html"), "spc_outlook_summary in a replay reads SPC's archive for the replay time, never today's outlook");
   assert(ctxSaved.length === 1 && /CENTRAL FLORIDA/.test(ctxSaved[0].text), "and tells the speak guard what it gave the presenter (guard.context)");
+}
+
+// ---------------------------------------------------------------------------
+console.log("\n12. radar_walkthrough and nws_active_alerts use the alert sync's alerts in effect (v2 rehearsal: 'no active alerts' on air)");
+{
+  const synced = {
+    known: true,
+    totals: { warnings: 1, watches: 1, advisories: 0, statements: 0, all: 2 },
+    counts: [{ label: "Flash Flood Warning", count: 1 }, { label: "Tornado Watch", count: 1 }],
+    inEffect: [
+      { id: "ffw", event: "Flash Flood Warning", warning: true, areas: ["Okaloosa, FL"], until: "until 4:15 PM CT", inView: true },
+      { id: "toa", event: "Tornado Watch", warning: false, areas: ["Brevard, FL"], until: "until 1:00 AM ET", inView: null },
+    ],
+  };
+  synced.inView = synced.inEffect.filter((a) => a.inView === true);
+  synced.zoneBased = synced.inEffect.filter((a) => a.inView === null);
+  const calls = [];
+  const command = async (c, args) => {
+    calls.push([c, args]);
+    if (c === "radar.status") return { ok: true, status: 200, body: { meta: { product: "reflectivity", bounds: [-90, 28, -78, 37], warningsShown: true, radarMode: "replay" } } };
+    if (c === "alerts.synced") return { ok: true, status: 200, body: synced };
+    if (c === "alerts.recap") return { ok: true, status: 200, body: { active: [] } }; // the registry's (empty) list must not be used
+    return { ok: false, status: 400, body: {} };
+  };
+  const rw = await radarWalkthrough({ view: "southeast" }, { command, fetchImpl: async () => ({ ok: false }) });
+  assert(rw.ok && rw.activeAlerts.length === 1 && rw.activeAlerts[0].id === "ffw" && rw.zoneBasedAlerts[0].id === "toa", "radar_walkthrough: the sync's alerts, the polygon one in view, the watch zone-based");
+  assert(/2 alerts in effect/.test(rw.alertsSummary) && /Never say there are no alerts/.test(rw.alertsSummary) && /Never say there are no alerts/.test(rw.plainWords), "radar_walkthrough says how many are in effect and never to say there are none");
+  assert(calls.some(([c, a]) => c === "alerts.synced" && JSON.stringify(a.bounds) === "[-90,28,-78,37]") && !calls.some(([c]) => c === "alerts.recap"), "radar_walkthrough asks the sync for the view's bounds, not the registry recap");
+  const none = await radarWalkthrough({ view: "southeast" }, { command: async (c) => (c === "alerts.synced" ? { ok: true, status: 200, body: { known: true, totals: { all: 0 }, counts: [], inEffect: [], inView: [], zoneBased: [] } } : command(c)), fetchImpl: async () => ({ ok: false }) });
+  assert(/no alerts in effect/.test(none.alertsSummary) && none.activeAlerts.length === 0, "radar_walkthrough with nothing in effect says so");
+  const unknown = await radarWalkthrough({ view: "southeast" }, { command: async (c) => (c === "alerts.synced" ? { ok: false, status: 500, body: {} } : command(c)), fetchImpl: async () => ({ ok: false }) });
+  assert(/not known/.test(unknown.alertsSummary), "radar_walkthrough without the sync's data: unknown, never 'none'");
+  const aaCmd = async (c) => {
+    if (c === "alerts.clock") return { ok: true, status: 200, body: { mode: "replay", syncClock: "Mon 2026-12-14 5:05 PM CST (UTC-06:00)", rate: 10 } };
+    if (c === "alerts.recap") return { ok: true, status: 200, body: { mode: "replay", active: [], inEffect: [{ id: "ffw", event: "Flash Flood Warning", areas: ["Okaloosa, FL"], until: "until 4:15 PM CT" }, { id: "toa", event: "Tornado Watch", areas: ["Brevard, FL"] }] } };
+    return { ok: false, status: 400, body: {} };
+  };
+  const aa = await nwsActiveAlertsOnSyncClock({}, { command: aaCmd });
+  assert(aa.ok && aa.count === 2 && aa.alerts.some((a) => a.id === "toa" && a.counties[0] === "Brevard, FL"), "nws_active_alerts in a replay includes alerts in effect before the show started (from the sync)");
+  const aaFl = await nwsActiveAlertsOnSyncClock({ event: ["Tornado Watch"], area: "FL" }, { command: aaCmd });
+  assert(aaFl.count === 1 && aaFl.alerts[0].id === "toa", "and its event and area filters still apply");
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

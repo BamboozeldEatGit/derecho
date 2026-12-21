@@ -210,8 +210,18 @@ to `logs/guard.log` and sent as `agent.event` `voice.blocked`.
 
 The `speak` tool takes `alertId` (the alert the line reads; urgent lines are
 then ordered by its severity, and a newer line about the same alert replaces
-an older one that has not started) and `takeTab` (a staged tab that goes live
-when this line starts, not before). It ends the presenter's turn, so there is
+an older one that has not started), `alertIds` (every alert a line covers
+when it is about more than one, such as a wrap-up: the guard checks its places
+and times against their combined fact sheets, each sentence against the alerts
+it mentions; the line is ordered by the most severe one, counts as a read of
+each, and replaces no single alert's read) and `takeTab` (a staged tab that
+goes live when this line starts, not before).
+
+The guard also blocks a line that says there are no alerts (no warnings, no
+watches, "nothing to report", "all clear") while the alert sync has any in
+effect, in the radar view or nationally. It reads the sync's own published
+data (the counter and ticker), not only the registry, which misses alerts that
+were in effect before the hub saw them announced. It ends the presenter's turn, so there is
 no unheard text reply.
 
 ## Presenter read-only tools
@@ -219,11 +229,11 @@ no unheard text reply.
 | Tool | Who | Reads |
 |---|---|---|
 | `alert_facts` | both | one alert's fact sheet and state by any id (hub `alerts.fact`) |
-| `active_recap` | both | counts exactly as the alert sync publishes them, what is active, what ended lately (hub `alerts.recap`) |
+| `active_recap` | both | counts exactly as the alert sync publishes them, what is active (fact sheets), every alert the sync has in effect (`inEffect`, the ticker's list) and what ended lately (hub `alerts.recap`) |
 | `nws_alert`, `nws_active_alerts` | both (and the meteorologists, camera-scout) | as before, measured on the sync clock; in a replay, the replay's alerts and state, never today's |
 | `spc_outlook_summary` | Gale | the SPC Day 1 outlook headline and summary as SPC wrote them; in a replay, SPC's archive for the replay time |
 | `spc_discussions_summary` | Gale | SPC mesoscale discussions in effect (in a replay, the ones around the replay time) |
-| `radar_walkthrough` | Gale | the radar view on air, the active alerts, and gale-meteorologist's latest briefing (runner `GET /briefings/latest`) |
+| `radar_walkthrough` | Gale | the radar view on air, the alert sync's alerts in effect (hub `alerts.synced`: those with a polygon in the view's bounds, zone-based ones such as watches apart, the counts) and gale-meteorologist's latest briefing (runner `GET /briefings/latest`) |
 
 ## Briefings: `brief_presenter`
 
@@ -427,7 +437,7 @@ blocked), the templates (each passes), the speak desk (block, one retry,
 template, logging, air-time replacement) and the voice queue (severity order,
 superseded lines, handoff lines first). `npm run test:alerts` covers the fact
 sheets, `alert.end` and the hub's `alerts.fact` / `alerts.recap` /
-`alerts.clock` / `guard.context` and a blocked `voice.speak`;
+`alerts.clock` / `alerts.synced` / `guard.context` and a blocked `voice.speak`;
 `npm run test:weather` covers `nws_alert` on the sync clock and SPC products
 for the replay time; `npm run test:agent` covers takes tied to their line;
 `npm run test:overlays` the headline rule.

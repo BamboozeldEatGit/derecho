@@ -8,15 +8,16 @@ const SPEAKER = "cheif" as const;
 
 export default defineTool({
   description:
-    "Say one line on air in your own voice. Only the presenter on air may speak. Every line passes the speak guard first: a line that names a place not in the alert, uses another zone than the county's local one, calls an active alert over, gives a passed \"will be near\" time or uses another alert's text is not aired and you get the reason and the fact sheet: say it again once from the fact sheet. Use priority \"urgent\" to read a warning, with its alertId. takeTab takes a staged tab live when this line starts. Ends your turn: write no reply.",
+    "Say one line on air in your own voice. Only the presenter on air may speak. Every line passes the speak guard first: a line that names a place not in the alert, uses another zone than the county's local one, calls an active alert over, gives a passed \"will be near\" time or uses another alert's text is not aired and you get the reason and the fact sheet: say it again once from the fact sheet. Use priority \"urgent\" to read a warning, with its alertId; a line covering several alerts (a wrap-up) passes all their ids in alertIds. Never say there are no alerts while any are in effect. takeTab takes a staged tab live when this line starts. Ends your turn: write no reply.",
   endsTurn: true,
   inputSchema: z.object({
     text: z.string().min(1).max(2000).describe("What to say, as plain spoken words"),
     priority: z.enum(["normal", "urgent"]).optional().describe('"urgent" only to read a warning (Cheif only)'),
     alertId: z.string().optional().describe("The NWS alert id this line reads, from the show runner message or alert_facts"),
+    alertIds: z.array(z.string()).max(20).optional().describe("Every NWS alert id a line covers when it is about more than one alert (a wrap-up or recap); its places and times are checked against all their fact sheets"),
     takeTab: z.string().optional().describe("A preview tab to take live when this line starts (stage it first with overlay_stage)"),
   }),
-  async execute({ text, priority, alertId, takeTab }) {
-    return speakLine({ speaker: SPEAKER, command: agentHubCommand }, { text, priority: priority ?? "normal", alertId, takeTab });
+  async execute({ text, priority, alertId, alertIds, takeTab }) {
+    return speakLine({ speaker: SPEAKER, command: agentHubCommand }, { text, priority: priority ?? "normal", alertId, alertIds, takeTab });
   },
 });

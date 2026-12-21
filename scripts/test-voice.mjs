@@ -18,6 +18,7 @@ import { buildFactSheet, templateRead, refreshFactSheet } from "../lib/alerts/fa
 import { mapAlert } from "../lib/weather/alerts.mjs";
 import { factSourceOf } from "../lib/alerts/diff.mjs";
 import { gunzipSync } from "zlib";
+import { syncedAlerts, syncSummary, bboxOverlap } from "../lib/alerts/in-view.mjs";
 
 const realFetch = globalThis.fetch;
 globalThis.fetch = (url, ...rest) => {
@@ -384,6 +385,109 @@ console.log("\n10. Speak desk: block, one retry, then the safe template; every b
   const g1 = desk.speak({ speaker: "gale", text: "A Tornado Warning is in effect for Coffee County until 4:15 PM Central. Take cover.", alertId: coffee.id });
   const g2 = desk.speak({ speaker: "gale", text: "A Tornado Warning is in effect for Coffee County until 4:15 PM Central. Take cover.", alertId: coffee.id });
   assert(!g1.ok && !g2.ok && g2.final && !spoken.some((x) => x.speaker === "gale"), "Gale's warning read is never aired, not even as a template");
+}
+
+console.log("\n11. Speak guard v2 rehearsal fixes: wrap-ups over several alerts, and no 'no alerts' while alerts are in effect");
+{
+  const giles = pick((a) => vtecHas(a, "KOHX.SV.W.0148") && a.messageType === "Alert");
+  assert(!!giles, "fixture: Giles/Lawrence Severe Thunderstorm Warning found");
+  const iso = "Mon 2026-12-14 3:45 PM CST (UTC-06:00)";
+  const wrap = "That's the replay wrap: a Tornado Warning for Coffee County, Alabama until 4:15 PM Central, and a Severe Thunderstorm Warning for Giles and Lawrence Counties, Tennessee until 4:15 PM Central.";
+  // (b) v2 rehearsal: this wrap-up was blocked because it carried one alertId (Coffee) and named Giles and Lawrence.
+  const one = guardLine({ text: wrap, alertId: coffee.id, sheets: sheetsAt(iso, [coffee, giles]), nowMs: Date.parse(iso) });
+  assert(!one.ok && rules(one).includes("place"), "with one alertId the wrap-up is blocked (the v2 rehearsal's block)");
+  const both = guardLine({ text: wrap, alertId: coffee.id, alertIds: [coffee.id, giles.id], sheets: sheetsAt(iso, [coffee, giles]), nowMs: Date.parse(iso) });
+  assert(both.ok, "with both alertIds the wrap-up passes: places checked against the combined fact sheets", both.blocks);
+  assertEq(both.targets.length, 2, "the wrap-up targets both alerts");
+  const onlyIds = guardLine({ text: wrap, alertIds: [coffee.id, giles.id], sheets: sheetsAt(iso, [coffee, giles]), nowMs: Date.parse(iso) });
+  assert(onlyIds.ok, "alertIds alone (no alertId) works too");
+  const badPlace = guardLine({ text: "Still in effect: a Tornado Warning for Coffee County, Alabama and a Severe Thunderstorm Warning for Giles and Maury Counties, Tennessee.", alertIds: [coffee.id, giles.id], sheets: sheetsAt(iso, [coffee, giles]), nowMs: Date.parse(iso) });
+  assert(rules(badPlace).includes("place") && badPlace.blocks.some((b) => /Maury/.test(b.detail)), "a place in neither alert is still blocked in a wrap-up");
+  const badZone = guardLine({ text: "A Tornado Warning for Coffee County, Alabama until 5:15 PM Eastern. A Severe Thunderstorm Warning for Giles and Lawrence Counties, Tennessee until 4:15 PM Central.", alertIds: [coffee.id, giles.id], sheets: sheetsAt(iso, [coffee, giles]), nowMs: Date.parse(iso) });
+  assert(rules(badZone).includes("zone"), "each sentence of a wrap-up keeps its own county's zone (Coffee in Eastern is blocked)");
+  const endedOne = guardLine({ text: "The Severe Thunderstorm Warning for Giles and Lawrence Counties, Tennessee has expired. The Tornado Warning for Coffee County, Alabama continues until 4:15 PM Central.", alertIds: [coffee.id, giles.id], sheets: sheetsAt(iso, [coffee, giles]), nowMs: Date.parse(iso) });
+  assert(rules(endedOne).includes("ended"), "calling one active alert of a wrap-up expired is blocked");
+  const okEnded = guardLine({ text: "The Tornado Warning for Coffee County, Alabama continues until 4:15 PM Central.", alertIds: [coffee.id, giles.id], sheets: sheetsAt(iso, [coffee, giles]), nowMs: Date.parse(iso) });
+  assert(okEnded.ok, "a wrap-up that names only some of its alerts passes");
+
+  // (a) v2 rehearsal: Gale's radar lines said there were no alerts while the sync had some in effect.
+  const synced = { alerts: 2, warnings: 1, watches: 1, inView: 1, inViewWarnings: 1 };
+  const quietIso = "Mon 2026-12-14 5:05 PM CST (UTC-06:00)";
+  for (const line of ["No active alerts are displayed on screen.", "No alerts to report from this radar view.", "There aren't any warnings right now.", "All clear across the Southeast for now."]) {
+    const r = guardLine({ text: line, speaker: "gale", sheets: [], nowMs: Date.parse(quietIso), synced });
+    assert(!r.ok && rules(r).includes("no-alerts"), `blocked while the sync has alerts in effect: "${line}"`);
+  }
+  const nat = guardLine({ text: "No active alerts are displayed on screen.", speaker: "gale", sheets: [], nowMs: Date.parse(quietIso), synced: { alerts: 1, warnings: 0, watches: 1, inView: 0, inViewWarnings: 0 } });
+  assert(rules(nat).includes("no-alerts"), "blocked when the only alert is elsewhere in the country (nationally)");
+  const noneReally = guardLine({ text: "No active alerts right now.", speaker: "gale", sheets: [], nowMs: Date.parse(quietIso), synced: { alerts: 0, warnings: 0, watches: 0, inView: 0, inViewWarnings: 0 } });
+  assert(noneReally.ok, "passes when the sync really has nothing in effect");
+  const watchOnly = guardLine({ text: "No warnings are in effect, but a Tornado Watch continues.", speaker: "gale", sheets: [], nowMs: Date.parse(quietIso), synced: { alerts: 1, warnings: 0, watches: 1, inView: 0, inViewWarnings: 0 } });
+  assert(!rules(watchOnly).includes("no-alerts"), "'no warnings' passes when only a watch is in effect");
+  const fromSheets = guardLine({ text: "No alerts to report from this radar view.", speaker: "gale", sheets: sheetsAt("Mon 2026-12-14 3:35 PM CST (UTC-06:00)", [coffee]), nowMs: Date.parse("Mon 2026-12-14 3:35 PM CST (UTC-06:00)") });
+  assert(rules(fromSheets).includes("no-alerts"), "blocked from the registry's active sheets when the sync summary is missing");
+  for (const line of ["No new warnings in the last half hour.", "The warning is no longer in effect.", "Right now there is one Flash Flood Warning and one Tornado Watch."]) {
+    const r = guardLine({ text: line, speaker: "gale", sheets: [], nowMs: Date.parse(quietIso), synced });
+    assert(!rules(r).includes("no-alerts"), `not a 'no alerts' claim: "${line}"`);
+  }
+
+  // v2 rehearsal L72/L74: Gale's recap counts read from a stale active_recap (1 Tornado Warning, 3 Severe
+  // Thunderstorm Warnings at 7:44 PM CST, when the sync had 2 Severe Thunderstorm Warnings and 1 Tornado Watch).
+  const now744 = { alerts: 3, warnings: 2, watches: 1, inView: 0, inViewWarnings: 0, byEvent: { "Severe Thunderstorm Warning": 2, "Tornado Watch": 1 } };
+  const c72 = guardLine({ text: "Right now there are one Tornado Warning, three Severe Thunderstorm Warnings, and one Tornado Watch.", speaker: "gale", sheets: [], nowMs: Date.parse(quietIso), synced: now744 });
+  assertEq(c72.blocks.filter((b) => b.rule === "count").map((b) => b.detail.match(/"([^"]+)"/)[1]), ["one Tornado Warning", "three Severe Thunderstorm Warnings"], "L72: counts that are not the sync's current counts are blocked (only those)");
+  const c73 = guardLine({ text: "Right now there are two Severe Thunderstorm Warnings and one Tornado Watch.", speaker: "gale", sheets: [], nowMs: Date.parse(quietIso), synced: now744 });
+  assert(c73.ok, "L73: the right counts pass");
+  const c74 = guardLine({ text: "There is one Severe Thunderstorm Warning active.", speaker: "gale", sheets: [], nowMs: Date.parse(quietIso), synced: now744 });
+  assert(rules(c74).includes("count"), "L74: 'one Severe Thunderstorm Warning' while the sync has two is blocked");
+  const cEnd = guardLine({ text: "Two Tornado Warnings have expired.", speaker: "gale", sheets: [], nowMs: Date.parse(quietIso), synced: now744 });
+  assert(!rules(cEnd).includes("count"), "a count of warnings that ended is not checked against the counts in effect");
+  const cRead = guardLine({ text: "A Severe Thunderstorm Warning is in effect until 8:15 PM Central.", speaker: "cheif", sheets: [], nowMs: Date.parse(quietIso), synced: now744 });
+  assert(!rules(cRead).includes("count"), "'a Severe Thunderstorm Warning' (a read, not a count) is not checked");
+  assert(guardLine({ text: "Right now there are 4 Flash Flood Warnings and 1 Tornado Watch.", speaker: "gale", sheets: [], nowMs: Date.parse(quietIso), synced: syncSummary({ counter: { items: [{ label: "Flash Flood Warnings", count: 4, event: "Flash Flood Warning" }, { label: "Tornado Watch", count: 1, event: "Tornado Watch" }], totals: { all: 5, warnings: 4, watches: 1 } }, ticker: { items: [] } }) }).ok, "counts read from the counter's labels and events pass (L1)");
+
+  // The sync's data: in effect, in a view's bounds, zone-based apart.
+  const data = {
+    counter: { items: [{ label: "Flash Flood Warning", count: 1 }, { label: "Tornado Watch", count: 1 }], totals: { warnings: 1, watches: 1, advisories: 0, statements: 0, all: 2 } },
+    ticker: { items: [
+      { id: "ffw", key: "KMOB.FF.W.0062", event: "Flash Flood Warning", tier: "short-fused-warning", areas: ["Okaloosa, FL", "Santa Rosa, FL"], untilLabel: "until 4:15 PM CT" },
+      { id: "toa", key: "KMLB.TO.A.0728", event: "Tornado Watch", tier: "watch", areas: ["Brevard, FL"], untilLabel: "until 1:00 AM ET" },
+    ] },
+    warnings: { items: [{ id: "ffw", key: "KMOB.FF.W.0062", event: "Flash Flood Warning", polygons: [[[-86.9, 30.4], [-86.5, 30.4], [-86.5, 30.9], [-86.9, 30.9]]] }] },
+  };
+  const se = syncedAlerts(data, { bounds: [-90, 28, -78, 37] });
+  assert(se.known && se.inView.length === 1 && se.inView[0].id === "ffw" && se.zoneBased.length === 1 && se.zoneBased[0].id === "toa", "syncedAlerts: the polygon alert is in the southeast view, the watch is zone-based");
+  const ne = syncedAlerts(data, { bounds: [-80, 38, -66, 48] });
+  assert(ne.inView.length === 0 && ne.inEffect.find((a) => a.id === "ffw").inView === false, "syncedAlerts: not in a northeast view");
+  assertEq(syncSummary(data, { bounds: [-90, 28, -78, 37] }), { alerts: 2, warnings: 1, watches: 1, inView: 1, inViewWarnings: 1, byEvent: { "Flash Flood Warning": 1, "Tornado Watch": 1 } }, "syncSummary counts nationally, in view and by event");
+  assert(syncSummary(null) === null && !syncedAlerts(null).known, "no sync data: unknown, never 'none'");
+  assert(bboxOverlap([0, 0, 1, 1], [1, 1, 2, 2]) && !bboxOverlap([0, 0, 1, 1], [1.1, 1.1, 2, 2]), "bboxOverlap");
+
+  // Speak desk: alertIds through to the queue; the sync's data reaches the guard.
+  let clock = Date.parse(iso);
+  const reg = createAlertRegistry({ now: () => clock });
+  for (const a of [coffee, giles]) reg.ingest({ type: "alert.new", id: a.id, factSheet: buildFactSheet(a, { nowMs: clock }) });
+  const spoken = [];
+  const desk = createSpeakDesk({ registry: reg, voice: { speak: (r) => (spoken.push(r), { ok: true, id: `v${spoken.length}` }) }, syncNow: () => clock, syncData: () => data });
+  const w1 = desk.speak({ speaker: "cheif", text: wrap, alertId: coffee.id, alertIds: [coffee.id, giles.id] });
+  assert(w1.ok && spoken.length === 1, "desk: the wrap-up with both ids is queued", w1);
+  const q = spoken[0];
+  assert(q.alertId === coffee.id && q.alertIds?.length === 2 && q.alertIds.includes(giles.id) && q.alertKey == null && q.rank === reg.get(coffee.id).rank, "desk: queued with every id, the most severe first (its rank), and no alertKey (it replaces no single read)");
+  assert(desk.beforePlay({ alertId: coffee.id, alertIds: [coffee.id, giles.id], speaker: "cheif", original: wrap }) === null, "desk: the wrap-up still passes at air time");
+  const n1 = desk.speak({ speaker: "gale", text: "No active alerts are displayed on screen." });
+  assert(!n1.ok && n1.status === 422 && n1.reasons.some((b) => b.rule === "no-alerts"), "desk: Gale's 'no active alerts' is blocked from the sync's data");
+  clock = Date.parse("Mon 2026-12-14 4:20 PM CST (UTC-06:00)");
+  const late = desk.beforePlay({ alertId: coffee.id, alertIds: [coffee.id, giles.id], speaker: "cheif", original: wrap });
+  assert(late && late.drop, "desk: a wrap-up whose times no longer hold is dropped at air time (no one template fits it)");
+
+  // Voice queue carries alertIds on voice.queued; a wrap-up does not supersede a single read.
+  const h = harness({ playMs: 40 });
+  h.svc.speak({ speaker: "cheif", text: "Normal line.", priority: "normal" });
+  h.svc.speak({ speaker: "cheif", text: "Coffee read.", priority: "urgent", rank: 130, alertKey: "TO1", alertId: "to" });
+  h.svc.speak({ speaker: "cheif", text: "Wrap.", priority: "normal", rank: 130, alertId: "to", alertIds: ["to", "sv"] });
+  const qd = h.events.filter((e) => e.ev === "voice.queued");
+  assert(!h.events.some((e) => e.ev === "voice.dropped"), "a wrap-up does not drop the queued read of one of its alerts");
+  assert(qd.some((e) => JSON.stringify(e.alertIds) === JSON.stringify(["to", "sv"])), "voice.queued carries alertIds");
+  await h.until(() => h.events.filter((e) => e.ev === "voice.done").length >= 3);
 }
 
 console.log("\n7. Presenter speak tool");

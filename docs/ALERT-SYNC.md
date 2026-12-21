@@ -178,8 +178,11 @@ message's counties and text).
 
 The hub keeps the latest sheet per event (`lib/alerts/registry.mjs`) for
 Agent Mode `alerts.fact` (by any id), `alerts.recap` (the counter's counts,
-active and recently ended alerts) and `alerts.clock` (the sync clock and
-mode), all read-only, and for the speak guard.
+active and recently ended alerts, and `inEffect`: every alert the sync has in
+effect, from its ticker) and `alerts.clock` (the sync clock and mode), all
+read-only, and for the speak guard. `alerts.synced` (optionally with a radar
+view's `bounds`) returns the sync's alerts in effect from its own published
+data, with those whose polygon is in the view marked (`lib/alerts/in-view.mjs`).
 
 The show runner (docs/SHOW-RUNNER.md) wakes the presenters from these events.
 There is no presenter logic in the sync.
