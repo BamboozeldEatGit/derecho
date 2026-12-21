@@ -11,6 +11,13 @@ import { createVoiceService, silentWav } from "../lib/voice/service.mjs";
 import { createUsageGuard } from "../lib/voice/usage.mjs";
 import { normalizeForSpeech, splitSentences } from "../lib/voice/normalize.mjs";
 import { VOICES, DEFAULT_MODEL_ID, voiceMode } from "../lib/voice/voices.mjs";
+import { guardLine, properPhraseList } from "../lib/voice/guard.mjs";
+import { createSpeakDesk } from "../lib/voice/speak-desk.mjs";
+import { createAlertRegistry } from "../lib/alerts/registry.mjs";
+import { buildFactSheet, templateRead, refreshFactSheet } from "../lib/alerts/fact-sheet.mjs";
+import { mapAlert } from "../lib/weather/alerts.mjs";
+import { factSourceOf } from "../lib/alerts/diff.mjs";
+import { gunzipSync } from "zlib";
 
 const realFetch = globalThis.fetch;
 globalThis.fetch = (url, ...rest) => {
@@ -260,10 +267,130 @@ console.log("\n6. Hub: on-air check, voice.status, voice.stop, voice.level");
 }
 
 // ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// The replay's NWS messages as fact sheets (the speak guard's ground truth).
+const REPLAY = JSON.parse(gunzipSync(readFileSync("test/fixtures/alerts/replay-2026-12-14-southeast/alerts.json.gz")));
+const ALL = Object.values(REPLAY).map((f) => ({ ...mapAlert(f), factSource: factSourceOf(f) }));
+const vtecHas = (a, s) => JSON.stringify(a.factSource.parameters.VTEC ?? []).includes(s);
+const pick = (pred) => ALL.find(pred);
+const coffee = pick((a) => vtecHas(a, "KTAE.TO.W.0066") && a.messageType === "Alert");
+const marion701 = pick((a) => vtecHas(a, "KMRX.TO.W.0012") && a.messageType === "Alert");
+const marion706 = pick((a) => vtecHas(a, "KMRX.TO.W.0012") && Date.parse(a.sent) === Date.parse("2026-12-15T01:06:00Z"));
+const jack23 = pick((a) => vtecHas(a, "KHUN.TO.W.0023") && a.messageType === "Alert");
+const jack22upd = pick((a) => vtecHas(a, "KHUN.TO.W.0022") && Date.parse(a.sent) === Date.parse("2026-12-15T01:00:00Z"));
+const watch728 = pick((a) => vtecHas(a, "KMLB.TO.A.0728") && a.messageType === "Alert" && a.areaDesc.startsWith("Brevard, FL; Lake"));
+const sheetsAt = (iso, alerts) => alerts.map((a) => refreshFactSheet(buildFactSheet(a, { nowMs: Date.parse(iso) }), Date.parse(iso)));
+const guard = (iso, alerts, text, alertId = null, speaker = "cheif") => guardLine({ text, alertId, speaker, sheets: sheetsAt(iso, alerts), nowMs: Date.parse(iso) });
+const rules = (r) => r.blocks.map((b) => b.rule);
+
+console.log("\n8. Speak guard: the first rehearsal's errors are blocked, true lines pass");
+{
+  assert(coffee && marion701 && marion706 && jack23 && jack22upd && watch728, "fixture alerts found");
+  // Error 2 (L1): the issuing office's zone
+  const l1 = guard("2026-12-14T21:35:00Z", [coffee], "Tornado Warning for Coffee, Alabama until 5:15 PM EST. This includes New Brockton and Goodman. Move to an interior room on the lowest floor.", coffee.id);
+  assert(!l1.ok && rules(l1).includes("zone"), "L1: '5:15 PM EST' for Coffee County, AL (Central) is blocked: wrong zone");
+  // Error 1 (L2): an active warning called expired
+  const l2 = guard("2026-12-14T21:39:00Z", [coffee], "The Tornado Warning for Coffee County, Alabama has expired. That warning is now over, there is no live threat at this time.", coffee.id);
+  assert(!l2.ok && rules(l2).includes("ended"), "L2: an active Tornado Warning called expired / over is blocked");
+  // Error 3 (L5): invented places in a watch
+  const l5 = guard("2026-12-14T23:45:00Z", [watch728], "A Tornado Watch is in effect for Brevard, Lake, Orange, Osceola, Seminole and Volusia counties until 1 AM Eastern. This includes the cities of Altamonte Springs, Apopka, Cocoa, Daytona Beach, Kissimmee, Orlando, Sanford and Tavernier.", watch728.id, "gale");
+  const bad5 = l5.blocks.filter((b) => b.rule === "place").map((b) => b.detail.match(/"([^"]+)"/)[1]);
+  assertEq(bad5.sort(), ["Cocoa", "Kissimmee", "Orlando", "Tavernier"], "L5: watch places not in NWS's list are blocked (only those)");
+  // Error 4 (L14): text from a different alert
+  const l14 = guard("2026-12-15T01:12:00Z", [marion706, jack23], "The Tornado Warning for Marion County, Tennessee continues until 7:45 PM Central. Tornadoes are difficult to observe at night.", marion706.id);
+  assert(!l14.ok && rules(l14).includes("other"), "L14: a Jackson County sentence in the Marion warning is blocked");
+  // Error 5 (L13): passed 'will be near' times and stale 'observed'
+  const l13 = guard("2026-12-15T01:21:00Z", [marion706], "The tornado will be near Jasper, South Pittsburg and Kimball around 7:10 PM Central. It has been observed on the ground.", marion706.id);
+  assert(rules(l13).includes("past-near"), "L13: a 'will be near' time that has passed (sync clock 7:21 PM CST) is blocked");
+  assert(rules(l13).includes("detection"), "L13/L11: 'observed' when the current update says radar indicated is blocked");
+  // Gale never reads a warning
+  const gw = guard("2026-12-15T01:02:00Z", [marion701], "A Tornado Warning is in effect for Marion County, Tennessee until 7:45 PM Central. Take cover now.", marion701.id, "gale");
+  assert(rules(gw).includes("gale-warning"), "Gale reading a warning (time, action) is blocked: only Cheif reads warnings");
+  const gr = guard("2026-12-15T01:02:00Z", [marion701, jack23], "Right now there are two Tornado Warnings, in Marion County, Tennessee and Jackson County, Alabama. Cheif has the details.", null, "gale");
+  assert(gr.ok, "Gale's recap with counts and county names passes");
+  // An ended alert read as active
+  const ended = refreshFactSheet(buildFactSheet(coffee, { nowMs: Date.parse("2026-12-14T21:58:00Z"), status: "cancel" }), Date.parse("2026-12-14T21:58:00Z"));
+  const st = guardLine({ text: "A Tornado Warning is in effect for Coffee County, Alabama until 4:15 PM Central.", alertId: coffee.id, sheets: [ended], nowMs: Date.parse("2026-12-14T21:58:00Z") });
+  assert(rules(st).includes("stale-active"), "reading a cancelled warning as in effect is blocked");
+  const ok2 = guardLine({ text: "The National Weather Service has cancelled the Tornado Warning for Coffee County, Alabama.", alertId: coffee.id, sheets: [ended], nowMs: Date.parse("2026-12-14T21:58:00Z") });
+  assert(ok2.ok, "saying the cancelled warning was cancelled passes");
+  // True lines pass
+  const good = guard("2026-12-15T01:02:00Z", [marion701, jack23], "Tornado Warning for southern Marion County, Tennessee, until 7:45 PM Central. A confirmed tornado was near South Pittsburg, moving northeast at 30 miles an hour. It will be near Jasper around 7:10 PM Central and Whitwell around 7:30 PM Central. Take cover now.", marion701.id);
+  assert(good.ok, "a true warning read from the fact sheet passes");
+  const notZone = guard("2026-12-14T21:35:00Z", [coffee], "Tornado Warning for southern Coffee County until 4:15 PM Central, in southeastern Alabama.", coffee.id);
+  assert(notZone.ok, "'southeastern Alabama' (a direction) is not taken for a time zone");
+  for (const [a, iso] of [[coffee, "2026-12-14T21:35:00Z"], [marion706, "2026-12-15T01:08:00Z"], [watch728, "2026-12-14T23:45:00Z"], [jack23, "2026-12-15T01:01:00Z"], [jack22upd, "2026-12-15T01:01:00Z"]]) {
+    const sh = sheetsAt(iso, [a])[0];
+    const r = guardLine({ text: templateRead(sh, Date.parse(iso)), alertId: a.id, sheets: [sh], nowMs: Date.parse(iso) });
+    assert(r.ok, `the safe template for ${a.event} (${a.areaDesc.slice(0, 24)}) passes the guard`);
+  }
+  const quiet = guard("2026-12-15T01:02:00Z", [marion701], "You're watching Derecho. Highs near 55 degrees. One. Two. Three.", null, "gale");
+  assert(quiet.ok, "a line about no alert with ordinary capitalised words passes");
+  const pl = properPhraseList("The storm is near Haletown (guild) and Hicks Gap State Park. TAKE COVER NOW!");
+  assertEq(pl.filter((p) => p.locative).map((p) => p.phrase), ["Haletown", "Hicks Gap State Park"], "place phrases: names after near/and, parentheticals kept, shouting ignored");
+}
+
+console.log("\n9. Voice queue: urgent lines by severity, superseded lines dropped, handoff lines first");
+{
+  const h = harness({ playMs: 40 });
+  h.svc.speak({ speaker: "cheif", text: "Normal line one. Two." });
+  await sleep(5);
+  h.svc.speak({ speaker: "cheif", text: "Severe Thunderstorm Warning read.", priority: "urgent", rank: 131, alertKey: "SV1", alertId: "sv" });
+  h.svc.speak({ speaker: "cheif", text: "Tornado Warning read.", priority: "urgent", rank: 130, alertKey: "TO1", alertId: "to" });
+  h.svc.speak({ speaker: "cheif", text: "Tornado Emergency read.", priority: "urgent", rank: 0, alertKey: "TE1", alertId: "te" });
+  const q = h.svc.status().queue.map((x) => x.alertId);
+  assertEq(q.slice(0, 3), ["te", "to", "sv"], "urgent lines are ordered by severity (emergency > tornado > severe thunderstorm), not arrival");
+  h.svc.speak({ speaker: "cheif", text: "Tornado Warning newer read.", priority: "urgent", rank: 130, alertKey: "TO1", alertId: "to2" });
+  const q2 = h.svc.status().queue.map((x) => x.alertId);
+  assert(!q2.includes("to") && q2.includes("to2"), "a newer line about the same alert replaces the older one that has not started");
+  assert(h.events.some((e) => e.ev === "voice.dropped" && e.reason === "superseded"), "the replaced line is reported (voice.dropped)");
+  const h2 = harness({ playMs: 40 });
+  h2.svc.speak({ speaker: "gale", text: "Long segment one. Two. Three." });
+  h2.svc.speak({ speaker: "gale", text: "Queued segment." });
+  await sleep(5);
+  h2.svc.speak({ speaker: "gale", text: "Cheif has a new warning.", front: true });
+  assertEq(h2.svc.status().queue[0]?.chars, "Cheif has a new warning.".length, "a handoff line goes to the front and cuts the current line at its sentence end");
+  const h3 = harness({ playMs: 5 });
+  let replaced = 0;
+  const svc3 = createVoiceService({ mode: "dry-run", emit: (ev, p) => h3.events.push({ ev, ...p }), play: async () => {}, usage: createUsageGuard({ file: join(tmp, "u3.json"), limit: 1000 }), log: () => {}, beforePlay: (item) => (item.alertId ? (replaced++, { text: "Safe template line." }) : null), dryRunMsPerWord: 1 });
+  svc3.speak({ speaker: "cheif", text: "Stale line.", alertId: "x" });
+  await sleep(50);
+  assert(replaced === 1 && h3.events.some((e) => e.ev === "voice.replaced" && e.original === "Safe template line."), "a queued line that fails the air-time check is replaced before it plays");
+}
+
+console.log("\n10. Speak desk: block, one retry, then the safe template; every block logged");
+{
+  let clock = Date.parse("2026-12-14T21:35:00Z");
+  const reg = createAlertRegistry({ now: () => clock });
+  const sheet = buildFactSheet(coffee, { nowMs: clock, status: "new" });
+  reg.ingest({ type: "alert.new", id: coffee.id, factSheet: sheet });
+  const spoken = [];
+  const logs = [];
+  const desk = createSpeakDesk({ registry: reg, voice: { speak: (r) => (spoken.push(r), { ok: true, id: `v${spoken.length}` }) }, syncNow: () => clock, log: (e) => logs.push(e) });
+  const r1 = desk.speak({ speaker: "cheif", text: "Tornado Warning for Coffee County, Alabama until 5:15 PM EST.", priority: "urgent", alertId: coffee.id });
+  assert(!r1.ok && r1.status === 422 && r1.retry === "once" && r1.factSheet?.expires?.spoken === "4:15 PM Central" && spoken.length === 0, "first block: nothing aired; the reason and the fact sheet go back to the presenter");
+  const r2 = desk.speak({ speaker: "cheif", text: "Tornado Warning for Coffee County, Alabama until 5:15 PM Eastern.", priority: "urgent", alertId: coffee.id });
+  assert(r2.ok && r2.fallback && spoken.length === 1 && spoken[0].template && /4:15 PM Central/.test(spoken[0].text) && spoken[0].priority === "urgent", "the retry is blocked too: the safe template from the fact sheet is read instead");
+  assert(logs.filter((l) => l.blocks?.length).length === 2 && logs.some((l) => l.stage === "template"), "both blocks and the template read are logged");
+  const r3 = desk.speak({ speaker: "cheif", text: "Tornado Warning for Coffee County, Alabama until 4:15 PM Central.", priority: "urgent", alertId: coffee.id });
+  assert(r3.ok && !r3.fallback && spoken.at(-1).alertKey === sheet.key && spoken.at(-1).rank === sheet.rank, "a true line passes and carries the alert's key and severity rank");
+  const r4 = desk.speak({ speaker: "cheif", text: "A Tornado Warning is in effect for Coffee County, Alabama until 4:15 PM Central." });
+  assert(r4.ok && spoken.at(-1).alertId === coffee.id, "a line without alertId is matched to the one alert it reads");
+  clock = Date.parse("2026-12-14T21:58:00Z");
+  reg.ingest({ type: "alert.end", id: coffee.id, key: sheet.key, reason: "cancelled", kind: "cancel", factSheet: buildFactSheet(coffee, { nowMs: clock, status: "cancel" }) });
+  const bp = desk.beforePlay({ alertId: coffee.id, speaker: "cheif", original: "A Tornado Warning is in effect for Coffee County, Alabama until 4:15 PM Central." });
+  assert(bp && /cancelled/.test(bp.text), "a queued line whose warning was cancelled before it aired is replaced by the cancellation");
+  const g1 = desk.speak({ speaker: "gale", text: "A Tornado Warning is in effect for Coffee County until 4:15 PM Central. Take cover.", alertId: coffee.id });
+  const g2 = desk.speak({ speaker: "gale", text: "A Tornado Warning is in effect for Coffee County until 4:15 PM Central. Take cover.", alertId: coffee.id });
+  assert(!g1.ok && !g2.ok && g2.final && !spoken.some((x) => x.speaker === "gale"), "Gale's warning read is never aired, not even as a template");
+}
+
 console.log("\n7. Presenter speak tool");
 for (const a of ["cheif", "gale"]) {
   const src = readFileSync(`agents/${a}-presenter/agent/tools/speak.ts`, "utf8");
   assert(src.includes(`const SPEAKER = "${a}"`) && !/speaker:\s*z\./.test(src), `${a}'s speak tool fixes the speaker (not an input)`);
+  assert(/endsTurn: true/.test(src), `${a}'s speak tool ends the turn: no unheard text reply`);
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

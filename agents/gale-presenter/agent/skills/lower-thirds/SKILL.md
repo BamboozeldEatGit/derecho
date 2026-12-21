@@ -23,6 +23,11 @@ A lower third is the headline strip at the bottom of the screen. It tells a view
 - The screen is crowded and the viewer needs to see the map.
 A stale lower third is a false statement on screen. Hide it before it goes stale, not after.
 
+## Alert names on a lower third
+- The `headline` of a lower third about an alert is the NWS name only, exactly as NWS gives it: "Tornado Warning". Nothing added: no "(Updated)", "Expired", "New" or "Cancelled". The place goes in `details`. `overlay_stage` refuses anything else.
+- When the alert ends, hide the lower third or stage a non-alert one; never relabel the alert name.
+- Take it live with `takeTab` on the `speak` call that talks about it, so it goes live when that line starts.
+
 ## Writing the headline
 1. **Sentence case.** First word capitalised, then lower case, except proper nouns: places and official NWS alert names keep their capitals (Tornado Warning, Flash Flood Emergency).
 2. **Under 60 characters**, spaces included. Count them. Shorter is better.

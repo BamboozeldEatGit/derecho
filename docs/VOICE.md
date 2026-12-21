@@ -18,9 +18,9 @@ Add a Browser source in OBS pointing at `http://localhost:3001/voice` with "Cont
 ## How a line is spoken
 
 1. A presenter calls its `speak { text, priority? }` tool. The speaker is fixed by which agent calls it. The tool sends the hub `voice.speak` with the agent key.
-2. The hub checks the on-air rule: only the presenter on air may speak, otherwise `409`. An urgent line from Gale is refused with `403` ("Only Cheif reads warnings").
+2. The hub checks the on-air rule: only the presenter on air may speak, otherwise `409`. An urgent line from Gale is refused with `403` ("Only Cheif reads warnings"). Then the speak guard checks the line against the NWS fact sheets on the sync clock; a blocked line is `422` with the reasons and nothing is spoken (docs/SHOW-RUNNER.md, "Speak guard").
 3. The text is normalised for speech (units-and-times skill): "4:45 PM CST" → "four forty-five PM Central", "mph" → "miles per hour", "55°F" → "fifty-five degrees", "Ferris Co." → "Ferris County". Both versions are logged.
-4. One FIFO queue, one speaker at a time, so Cheif and Gale never talk over each other. An urgent line (Cheif only) cuts the current line at its next sentence end and goes first; the rest of the cut line is dropped and reported as `voice.cut`.
+4. One FIFO queue, one speaker at a time, so Cheif and Gale never talk over each other. An urgent line (Cheif only) cuts the current line at its next sentence end and goes first; the rest of the cut line is dropped and reported as `voice.cut`. Urgent lines are ordered by the severity of their alert (`alertId` gives the fact sheet's rank: tornado emergency, tornado warning, severe thunderstorm warning...), then by arrival. A newer line about the same alert replaces an older one that has not started (`voice.dropped`). A handoff line from the show runner (admin) goes to the front. Just before a line about an alert plays, the guard checks it again on the sync clock and the safe template replaces it if it no longer passes (`voice.replaced`).
 5. Each sentence is streamed from ElevenLabs (`POST /v1/text-to-speech/{voice_id}/stream`) and sent to `/voice` as `voice:audio`. `/voice` plays it, runs a Web Audio analyser and sends `voice:level` (0-1, about 30 a second) with the speaker; the hub rebroadcasts it as `voice.level`. When a clip ends, `/voice` sends `voice:played` and the next one starts.
 
 ## Who is on air
@@ -39,7 +39,8 @@ On 401, 429 or 5xx from ElevenLabs the hub logs, emits `voice.error { id, speake
 
 | Command | Who | What |
 |---|---|---|
-| `voice.speak { speaker, text, priority?, id? }` | agent key | Queue a line (200, 400, 403, 409) |
+| `voice.speak { speaker, text, priority?, id?, alertId?, takeTab? }` | agent key | Queue a line after the speak guard (200, 400, 403, 409, 422). `takeTab` takes that tab live when the line starts |
+| `voice.template { alertId, speaker? }` | agent key | Read the safe template built from an alert's fact sheet |
 | `voice.status` | agent key | `{ mode, modeReason, onAir, current, queue, usage }` |
 | `voice.stop` | admin key | Stop now and clear the queue |
 | `voice.onAir { speaker }` | admin key | Set who is on air |

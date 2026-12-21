@@ -19,7 +19,7 @@ import * as F from "../lib/overlays/format.mjs";
 import { buildOverlayData, boxItem, areasTimeZone } from "../lib/alerts/overlay-data.mjs";
 import { loadReplaySet, snapshotBody } from "../lib/alerts/feed.mjs";
 import { createAlertTracker } from "../lib/alerts/diff.mjs";
-import { isDataOverlay, extraDataIds, overlayList, overlayStage } from "../lib/show-runner/overlays.mjs";
+import { isDataOverlay, extraDataIds, overlayList, overlayStage, headlineProblem } from "../lib/show-runner/overlays.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const REPLAY_DIR = join(ROOT, "test/fixtures/alerts/replay-2026-12-14-southeast");
@@ -263,6 +263,14 @@ console.log("\n8. Presenter overlay tools");
     const r = await overlayStage(ctx, { tab: "blue", overlayId: id });
     check(`overlay_stage refuses the data overlay ${id}`, r.ok === false && r.refused === true && r.status === 403, r);
   }
+  // Headlines use the NWS name only.
+  for (const headline of ["Tornado Warning (Updated)", "Tornado Warning Expired", "Tornado Warning Update", "New Tornado Warning", "Tornado Warning Cancelled"]) {
+    const r = await overlayStage(ctx, { tab: "red", overlayId: "lower-third", props: { headline, details: "Jackson, AL", alertType: "Tornado Warning" } });
+    check(`overlay_stage refuses the headline "${headline}" (NWS name only)`, r.ok === false && r.refused && /NWS/.test(r.error), r);
+  }
+  const good = await overlayStage(ctx, { tab: "red", overlayId: "lower-third", props: { headline: "Tornado Warning", details: "Jackson, AL", alertType: "Tornado Warning" } });
+  check("overlay_stage accepts the exact NWS name", good.ok === true, good);
+  check("headlineProblem: a name other than the alertType is refused; non-alert headlines are free", !!headlineProblem({ headline: "Severe Thunderstorm Warning", alertType: "Tornado Warning" }) && headlineProblem({ headline: "Tonight's storms" }) === null && headlineProblem({ headline: "Tornado Emergency", alertType: "Tornado Warning" }) === null);
 }
 
 rmSync(tmp, { recursive: true, force: true });

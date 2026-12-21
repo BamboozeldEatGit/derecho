@@ -132,6 +132,10 @@ async function main() {
       OBS_URL: `ws://127.0.0.1:${deadPort}`,
       OBS_PASSWORD: "",
       VMIX_URL: `http://127.0.0.1:${deadPort}/api`,
+      VOICE_MODE: "dry-run",
+      VOICE_ON_AIR: "cheif",
+      VOICE_DRY_RUN_MS_PER_WORD: "60",
+      ELEVENLABS_API_KEY: "",
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -400,6 +404,37 @@ async function main() {
   r = await cmd(AGENT_KEY, "tab.go", { tab: "blue" });
   check("tab.go on a tab that mentions nothing -> 400", r.status === 400, r);
 
+
+  // -------------------------------------------------------------------------
+  console.log("\nGraphics follow their line (a take goes live when its line starts)");
+  await sleep(2100);
+  r = await cmd(AGENT_KEY, "tab.stage", { tab: "yellow", overlayId: "Test B" });
+  check("tab.stage yellow / Test B -> 200", r.status === 200, r);
+  const l1 = await cmd(AGENT_KEY, "voice.speak", { speaker: "cheif", text: "First line one two three four five six seven eight." });
+  const l2 = await cmd(AGENT_KEY, "voice.speak", { speaker: "cheif", text: "Second line with the graphic.", takeTab: "yellow" });
+  check("voice.speak with takeTab: the take waits for that line", l1.status === 200 && l2.status === 200 && l2.body.take?.deferred === true, l2.body);
+  r = await cmd(AGENT_KEY, "state.get");
+  check("the graphic is not live while the earlier line plays", !(r.body.live || []).some((o) => o.id === "Test B"), r.body.live);
+  const tStart = Date.now();
+  while (!events.some((e) => e.type === "voice.started" && e.id === l2.body.id) && Date.now() - tStart < 8000) await sleep(50);
+  const startedAt = events.find((e) => e.type === "voice.started" && e.id === l2.body.id)?.at;
+  await sleep(300);
+  r = await cmd(AGENT_KEY, "state.get");
+  const played = events.find((e) => e.type === "take.played" && e.lineId === l2.body.id);
+  check("when the line starts, the tab is taken live", (r.body.live || []).some((o) => o.id === "Test B") && played?.ok && played.at >= startedAt, { live: r.body.live, played });
+  await sleep(2100);
+  r = await cmd(AGENT_KEY, "tab.stage", { tab: "purple", overlayId: "Test A", props: { title: "x" } });
+  const l3 = await cmd(AGENT_KEY, "voice.speak", { speaker: "cheif", text: "Third line one two three four five six seven." });
+  const l4 = await cmd(AGENT_KEY, "voice.speak", { speaker: "cheif", text: "Fourth line." });
+  const tg = await cmd(AGENT_KEY, "tab.go", { tab: "purple", afterLine: "cheif" });
+  check("tab.go afterLine: deferred until the presenter's latest line starts", tg.status === 200 && tg.body.deferred === true && tg.body.waitingForLine === l4.body.id, tg.body);
+  const t2 = Date.now();
+  while (!events.some((e) => e.type === "take.played" && e.lineId === l4.body.id) && Date.now() - t2 < 8000) await sleep(50);
+  check("and goes live when it starts", events.some((e) => e.type === "take.played" && e.lineId === l4.body.id && e.ok), events.filter((e) => e.type === "take.played"));
+  const clk = await cmd(AGENT_KEY, "alerts.clock");
+  check("alerts.clock with no sync: live mode, the real clock", clk.status === 200 && clk.body.mode === "live" && Math.abs(Date.parse(clk.body.syncClock) - Date.now()) < 5000, clk.body);
+  await cmd(ADMIN_KEY, "voice.stop");
+  await sleep(2100);
   // -------------------------------------------------------------------------
   console.log("\nstate:update null");
   ui.emit("state:update", null);

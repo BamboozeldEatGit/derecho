@@ -15,6 +15,7 @@ scripts/alert-sync.mjs  (lib/alerts/*)
 Hub (socket-server.mjs)
       ├─ data:update  → browsers (overlays: lib/alerts/useAlertData.ts)
       ├─ alert.new    → browsers, /agent (agent.event), AGENT_CALLBACK_URL
+      ├─ alert.update, alert.end → /agent (agent.event), for the show runner
       └─ alerts.get   → Agent Mode command (read-only)
 ```
 
@@ -143,6 +144,42 @@ plus `kind: "update"`, `replaces` (the ids it replaced) and
 with `type: "alert.update"`); browsers and the webhook are unchanged. The show
 runner uses it to re-announce an update only when severity rises or the NWS
 tags change.
+
+## `alert.end`
+
+One event for every alert in effect that ends after the baseline, `/agent`
+only (`agent.event` with `type: "alert.end"`):
+
+- `kind: "cancel"`: an NWS `Cancel` message or VTEC `CAN` (`reason: "cancelled"`);
+- `kind: "expire"`: an NWS VTEC `EXP` message ("will be allowed to expire",
+  `reason: "cancelled"`), or its time passed (`reason: "ended"`);
+- `reason: "dropped"`: it left the feed without either (the runner ignores it).
+
+Fields: `id` (the alert that ended), `endedBy` (the NWS message that ended
+it), `key`, `event`, `emergencyLabel`, `tier`, `areas`, `endedAreas` (the
+counties the cancel names; a cancel for some counties leaves the rest in
+effect), `until`, `sent`, `senderName`, `mode`, `at`, `factSheet`.
+
+## Fact sheets
+
+`alert.new`, `alert.update` and `alert.end` carry `factSheet`
+(`lib/alerts/fact-sheet.mjs`), built in code from the NWS message on the
+sync clock: `event`, `status` (`new` | `update` | `cancel` | `expire`),
+`state`, `counties` (with state), `areaText`, `places` (the exact list from
+the alert text, in order: "Locations impacted include", the "will be near"
+lines, "Other locations"; for a watch, its "THIS INCLUDES THE CITIES OF"
+list), `timeZone` (the county's local zone: the state table, else the zone
+NWS wrote in the text times; never the headline's office zone), `expires`
+(`local` "4:15 PM CST", `spoken` "4:15 PM Central"), `hazard`, `source`,
+`impact`, `location` and `motion` as NWS states them, `detection` (observed
+or radar indicated, this message), `willBeNear` (passed times removed),
+`instruction`, `rank` (severity order) and, for an end, `end` (the ending
+message's counties and text).
+
+The hub keeps the latest sheet per event (`lib/alerts/registry.mjs`) for
+Agent Mode `alerts.fact` (by any id), `alerts.recap` (the counter's counts,
+active and recently ended alerts) and `alerts.clock` (the sync clock and
+mode), all read-only, and for the speak guard.
 
 The show runner (docs/SHOW-RUNNER.md) wakes the presenters from these events.
 There is no presenter logic in the sync.
