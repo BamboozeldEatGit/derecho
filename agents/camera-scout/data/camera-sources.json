@@ -9,12 +9,12 @@
       "homepage": "https://apps.usgs.gov/hivis/",
       "termsUrl": "https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits",
       "termsFinalUrl": "https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits",
-      "verdict": "unclear",
+      "verdict": "allowed_with_attribution",
       "quote": "USGS-authored or produced data and information are considered to be in the U.S. Public Domain.",
-      "attribution": "Image: U.S. Geological Survey (USGS)",
+      "attribution": "USGS",
       "reasoning": "The NIMS cameras are managed by USGS and their images are USGS-produced data, which USGS states are public domain; USGS asks for credit.",
-      "checkedAt": "2026-12-20T03:17:20.202Z",
-      "expiresAt": "2027-01-19T03:17:20.202Z",
+      "checkedAt": "2026-12-21T20:22:09.744Z",
+      "expiresAt": "2027-01-20T20:22:09.744Z",
       "termsSha256": "34bb7c682c71024927aa821aae7f69ee73870fd82c84d8a33dfb18cee7f63e4f",
       "feed": {
         "type": "usgs-nims",
@@ -29,7 +29,12 @@
       "restrictiveLanguage": [
         "se applied, their likeness, or voice, the person may have publicity rights. For commercial use of that multimedia, permission may be required. When using information from USGS information products, publications, or websi"
       ],
-      "checkedBy": "camera-scout"
+      "checkedBy": "camera-scout",
+      "reviewedBy": "Hussain",
+      "reviewedAt": "2026-12-21T20:22:09.744Z",
+      "reviewedVerdict": "allowed_with_attribution",
+      "reviewedTermsSha256": "34bb7c682c71024927aa821aae7f69ee73870fd82c84d8a33dfb18cee7f63e4f",
+      "reviewNote": "Approved by Hussain 2026-12-21 2:21 PM CST, accepting the 'permission may be required' line"
     },
     {
       "id": "odot-tripcheck",

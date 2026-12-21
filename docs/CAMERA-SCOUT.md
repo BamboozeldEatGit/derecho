@@ -111,8 +111,10 @@ run on 2026-12-19:
 | `usgs-nims` | unclear (the agent's read was allowed_with_attribution) | USGS says "USGS-authored or produced data and information are considered to be in the U.S. Public Domain." The same page says "For commercial use of that multimedia, permission may be required" (about USGS staff's likeness), so the code saved it as unclear for review. 1,221 cameras listed. |
 | `odot-tripcheck` | unclear | The TripCheck API page grants no reuse licence for the images ("Copyright © 2026. All Rights Reserved. Oregon Department of Transportation."). |
 
-So **no camera is usable on air until Hussain reviews `usgs-nims`** (or the
-agent finds and records another allowed source).
+Hussain reviewed `usgs-nims` on 2026-12-21 and set it to
+`allowed_with_attribution` (credit "USGS"), accepting the "permission may be
+required" line. USGS cameras are usable on air with the credit shown, as long
+as the terms page text is unchanged.
 
 ## Recommendations
 
