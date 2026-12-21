@@ -24,6 +24,10 @@ import { isWarningClass, mergeOverlapping, alertFacts, createAnnouncementLog, pa
 import { createFifo } from "../lib/show-runner/queue.mjs";
 import { createEveLink } from "../lib/show-runner/eve-client.mjs";
 import { createShowRunner, cameraScoutMessage } from "../lib/show-runner/runner.mjs";
+import { createFileStateStore, createMemoryStateStore } from "../lib/show-runner/state-store.mjs";
+import { createAlertRegistry } from "../lib/alerts/registry.mjs";
+import { mkdtempSync, writeFileSync, readFileSync as readFile, existsSync, readdirSync as listDir } from "node:fs";
+import { tmpdir } from "node:os";
 import { hubCommand } from "../lib/show-runner/hub-command.mjs";
 import { overlayList, overlayStage, overlayTake, isDataOverlay } from "../lib/show-runner/overlays.mjs";
 
@@ -662,6 +666,7 @@ async function endToEnd() {
       SHOW_RUNNER_GALE_URL: gale.url,
       SHOW_RUNNER_MERGE_MS: "300",
       SHOW_RUNNER_POLL_MS: "100",
+      SHOW_RUNNER_STATE_FILE: join(mkdtempSync(join(tmpdir(), "derecho-runner-e2e-")), "state.json"),
     });
     const up = await waitFor(async () => outs.runner.includes("connected to hub") && outs.runner.includes("show runner on"), 8000);
     check("show-runner.mjs starts and connects to the hub /agent namespace", up, outs.runner);
@@ -900,6 +905,172 @@ console.log("\n6. Cheif's queue: severity order, one line per warning, ends, spo
     const live = cameraScoutMessage({ event: "Tornado Warning", place: "Coffee, AL", id: "urn:x" }, "live");
     check("a live ask does not mention replay", !/REPLAY/.test(live) && /camera_recommend/.test(live));
   }
+}
+
+
+// ---------------------------------------------------------------------------
+console.log("\n7. Restarts: the runner keeps what it announced (rehearsal v2: 4 warning ends lost after a restart)");
+{
+  // Rehearsal v2: everything restarted at replay 7:33:30 PM CST. The alert sync started again from a
+  // new baseline there (no alert.new for warnings already in effect), and the fresh runner's in-memory
+  // announcement log was empty, so it skipped as "not announced" the ends of the Marion, TN Severe
+  // Thunderstorm and Tornado Warnings, the Van Buren cancel and the Cumberland/White expiry. Only
+  // Bledsoe's (issued after the restart) was read. Same replay, same restart point, real sync events.
+  const RESTART = Date.parse("Mon 2026-12-14 7:33 PM CST (UTC-06:00)") + 30_000;
+  async function syncEvents(fromMs, toMs) {
+    let t = fromMs;
+    const feed = createReplayFeed({ set, clock: { now: () => t } });
+    const out = [];
+    let cur = [];
+    const sync = createAlertSync({ feed, area: parseArea("CONUS"), now: () => t, publish() {}, emit: (e, p) => cur.push(clone({ ...p, type: e })) });
+    for (; t <= toMs; t += 60_000) {
+      await sync.tick();
+      if (cur.length) out.push(cur);
+      cur = [];
+    }
+    return out;
+  }
+  const part1 = await syncEvents(set.snapshots[0].ms, RESTART - 1);
+  const part2 = await syncEvents(RESTART, Date.parse("Mon 2026-12-14 9:00 PM CST (UTC-06:00)") + 60_000);
+  // What the hub held at the restart (its registry outlives the runner): for alerts.recap.
+  const reg = createAlertRegistry({ now: () => RESTART });
+  for (const e of part1.flat()) reg.ingest(e);
+  const recapBody = (clockMs = RESTART) => {
+    const all = reg.all({ includeEnded: true });
+    const brief = (x) => ({ id: x.latestId ?? x.id, key: x.key, event: x.emergencyLabel ?? x.event, state: x.state, counties: x.counties.map((c) => c.label) });
+    return { ok: true, mode: "replay", syncClock: new Date(clockMs).toISOString(), active: all.filter((x) => x.state === "active" || x.state === "expiring").map(brief), recentlyEnded: all.filter((x) => x.state === "cancelled" || x.state === "expired").map(brief), inEffect: [] };
+  };
+
+  let wall = 5_000_000;
+  const link = (name) => ({ name, sent: [], send: async function (m) { this.sent.push(m); return { ok: true }; }, poll: async () => ({ ok: true }), isIdle: () => true, status: () => ({}) });
+  const makeRunner = (store, recap = recapBody) => {
+    const r = createShowRunner({
+      eve: { cheif: link("cheif"), gale: link("gale") },
+      now: () => wall,
+      mergeMs: 5,
+      handback: false,
+      segments: false,
+      store,
+      log: () => {},
+      switchOnAir: async (sp) => ({ ok: true, onAir: sp }),
+      hub: async (command) => {
+        if (command === "alerts.recap") return { ok: true, status: 200, body: recap() };
+        return { ok: true, status: 200, body: { ok: true } };
+      },
+    });
+    r.setOnAir("cheif");
+    return r;
+  };
+  // Cheif reads everything it is sent: a line with the item's key covers it.
+  async function play(runner, tickList) {
+    const acked = new Set();
+    const ack = () => {
+      for (const h of runner.history()) if (h.kind === "sent" && h.target === "cheif" && h.key && !acked.has(h.at + h.key)) {
+        acked.add(h.at + h.key);
+        runner.onAlertEvent({ type: "voice.queued", speaker: "cheif", alertKey: h.key, alertId: null });
+      }
+    };
+    for (const tk of tickList) {
+      for (const e of tk) runner.onAlertEvent(clone(e));
+      await runner.flushBatch();
+      for (let i = 0; i < 12; i++) {
+        wall += 2000;
+        ack();
+        await runner.tick();
+      }
+    }
+  }
+  const sentTo = (runner, type) => runner.history().filter((h) => h.kind === "sent" && h.target === "cheif" && h.itemType === type && !/^reminder/.test(h.label));
+  const LOST = ["KMRX.SV.W.0190", "KMRX.TO.W.0012", "KOHX.SV.W.0149"];
+
+  const store = createMemoryStateStore();
+  const A = makeRunner(store);
+  await play(A, part1);
+  const aWarnings = sentTo(A, "warning").map((h) => h.key);
+  check("before the restart Cheif was sent the Marion, TN warnings and the Cumberland/Van Buren/White warning", LOST.every((k) => aWarnings.includes(k)), aWarnings);
+  const saved = store.peek();
+  check("the state is saved as it changes, keyed by mode (replay only here)", saved?.version === 1 && saved.modes.replay && !saved.modes.live && LOST.every((k) => saved.modes.replay.announced.keys.some(([kk]) => kk === k)), saved && Object.keys(saved.modes));
+
+  // The bug, reproduced: a runner with no saved state skips those ends.
+  const C = makeRunner(undefined);
+  await C.reconcile();
+  await play(C, part2);
+  const cEnds = sentTo(C, "end").map((h) => h.key);
+  const cSkipped = C.history().filter((h) => h.kind === "skipped-end").map((h) => h.id);
+  check("without the state file (the v2 behaviour): only Bledsoe's end reaches Cheif after the restart", JSON.stringify([...new Set(cEnds)]) === JSON.stringify(["KMRX.SV.W.0191"]) && cSkipped.length >= 4, { cEnds, cSkipped: cSkipped.length });
+
+  // The fix: the restarted runner reloads the state and lines it up with the hub.
+  wall += 60_000;
+  const B = makeRunner(store);
+  const rec = await B.reconcile();
+  check("reconcile: the warnings active on the hub that the state shows are treated as announced", rec.ok && rec.mode === "replay" && !rec.rewound && ["KMRX.SV.W.0190", "KMRX.TO.W.0012", "KOHX.SV.W.0149"].every((k) => rec.announced.includes(k)) && rec.notInState.length === 0, rec);
+  await play(B, part2);
+  const bEnds = sentTo(B, "end");
+  const endOf = (key, kind) => bEnds.find((h) => h.key === key && h.label.startsWith(kind));
+  check("after the restart Cheif gets the Marion, TN Severe Thunderstorm Warning expiry (7:38 PM)", !!endOf("KMRX.SV.W.0190", "expire"), bEnds.map((h) => h.label + " " + h.key));
+  check("the Marion, TN Tornado Warning expiry (7:40 PM)", !!endOf("KMRX.TO.W.0012", "expire"));
+  check("the Van Buren, TN cancel (7:54 PM), which says Cumberland and White remain", !!endOf("KOHX.SV.W.0149", "cancel") && /remains in effect for Cumberland, TN; White, TN/.test(B.history().find((h) => h.kind === "sent" && h.key === "KOHX.SV.W.0149" && h.itemType === "end" && /cancel/.test(h.label))?.message ?? ""));
+  check("and the Cumberland/White expiry (8:10 PM)", !!endOf("KOHX.SV.W.0149", "expire"));
+  check("Bledsoe's warning (new after the restart) is read and its end too", sentTo(B, "warning").some((h) => h.key === "KMRX.SV.W.0191") && !!endOf("KMRX.SV.W.0191", "expire"));
+  const bNew = sentTo(B, "warning").map((h) => h.key);
+  check("no warning read before the restart is read again as new after it", !bNew.some((k) => aWarnings.includes(k)), bNew);
+
+  // Never re-read: the same alert.new again after a restart is a duplicate.
+  const D = makeRunner(store);
+  const marionNew = clone(part1.flat().find((e) => e.type === "alert.new" && e.key === "KMRX.TO.W.0012"));
+  D.onAlertEvent(marionNew);
+  await D.flushBatch();
+  check("a warning already read, sent again after a restart (a reconnect, a replay loop), is not re-read", sentTo(D, "warning").length === 0 && D.history().some((h) => h.kind === "skipped" && h.reason === "duplicate-id"));
+  const e1 = clone(part2.flat().find((e) => e.type === "alert.end" && e.key === "KMRX.TO.W.0012"));
+  D.onAlertEvent(e1);
+  await D.flushBatch();
+  await D.tick();
+  check("an end already handled before the restart is not handled again", sentTo(D, "end").length === 0);
+  // Replay and live never mix.
+  D.onAlertEvent({ ...clone(marionNew), mode: "live" });
+  await D.flushBatch();
+  check("the replay's state does not mute a live alert with the same id (state is keyed by mode)", sentTo(D, "warning").length === 1 && store.peek().modes.live);
+
+  // A replay started over: its saved state is dropped so the rehearsal is read again (live state kept).
+  const E = makeRunner(store, () => ({ ...recapBody(set.snapshots[0].ms + 60_000), active: [] }));
+  const r2 = await E.reconcile();
+  check("a replay started over (sync clock behind the saved state): saved replay state dropped", r2.rewound === true && store.peek().modes.replay.announced.keys.length === 0 && store.peek().modes.live.announced.keys.length > 0, r2);
+  E.onAlertEvent(clone(marionNew));
+  await E.flushBatch();
+  check("and the replay's warnings are read again", sentTo(E, "warning").length === 1);
+
+  // Hub warnings the state does not show are not treated as read (nothing proves they were).
+  const F = makeRunner(createMemoryStateStore());
+  const r3 = await F.reconcile();
+  check("reconcile with no saved state: active hub warnings are reported as not in the state, not marked read", r3.ok && r3.announced.length === 0 && LOST.every((k) => r3.notInState.includes(k)));
+  const r4 = await createShowRunner({ eve: { cheif: link("c"), gale: link("g") }, now: () => wall, store, switchOnAir: async () => ({ ok: true }), hub: async () => ({ ok: false, status: 502, body: { error: "Hub unreachable" } }) }).reconcile();
+  check("reconcile with the hub unreachable keeps the saved state as it is", r4.ok === false && store.peek().modes.live.announced.keys.length > 0);
+
+  // TTL: entries older than the dedupe window are pruned on load.
+  wall += 13 * 3600_000;
+  const H = makeRunner(store);
+  check("after the dedupe TTL (12 h) the saved entries are pruned", H.status().announced === 0);
+
+  // The file store: atomic writes, reload, a broken file is not trusted.
+  const dir = mkdtempSync(join(tmpdir(), "derecho-runner-state-"));
+  const file = join(dir, "state.json");
+  const fs1 = createFileStateStore({ file });
+  check("file store: nothing saved yet loads as null", fs1.load() === null);
+  wall = 9_000_000;
+  const I = makeRunner(fs1);
+  I.onAlertEvent(clone(marionNew));
+  await I.flushBatch();
+  const onDisk = JSON.parse(readFile(file, "utf8"));
+  check("file store: the state is on disk after a change, with no temp file left", onDisk.modes.replay.announced.keys.some(([k]) => k === "KMRX.TO.W.0012") && listDir(dir).every((f) => !f.endsWith(".tmp")), listDir(dir));
+  const J = makeRunner(createFileStateStore({ file }));
+  J.onAlertEvent(clone(marionNew));
+  await J.flushBatch();
+  check("file store: a new process reloads it (the same warning is not re-read)", sentTo(J, "warning").length === 0);
+  writeFileSync(file, "{ not json");
+  const logs = [];
+  check("file store: a broken file is ignored and kept aside as .bad", createFileStateStore({ file, log: (m) => logs.push(m) }).load() === null && existsSync(`${file}.bad`) && logs.some((m) => /not valid/.test(m)));
+  const gi = readFile(join(ROOT, ".gitignore"), "utf8");
+  check("the default state file is gitignored", /^\.show-runner-state\.json$/m.test(gi));
 }
 
 // ---------------------------------------------------------------------------

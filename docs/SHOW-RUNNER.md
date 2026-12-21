@@ -127,14 +127,69 @@ Rules:
   share an area or an event key become one entry. Warnings are never merged.
 - **De-duplication**: an alert id, or the same content under a new id, is
   never announced twice (for `SHOW_RUNNER_DEDUPE_HOURS`, 12 h); the same end
-  is never forwarded twice. With `dev:replay --loop`, the second pass is
-  therefore quiet: restart the runner for another pass.
+  is never forwarded twice. This survives a restart (see Restarts below).
+  With `dev:replay --loop`, the second pass is therefore quiet; a replay that
+  is started over from its first snapshot (a new `dev:replay`) is read again,
+  because the runner sees the sync clock went back.
+- **Parts of one event**: a watch issued in parts by several offices (or a
+  warning in zone segments) is one event. A part another office adds later
+  comes as an `alert.update` marked `segmentAdded`; the runner never re-reads
+  it. One part's cancel or expiry while others stay in effect is an end with
+  `partial: true`: the end message names only that part's counties and says
+  the rest remains in effect (`end.remainingAreas`).
 - **Updates** are re-announced only when severity rises (tier, NWS severity,
   or an emergency label appears) or the NWS tags change (for example
   `Radar indicated` to `Observed`, or `PDS`). The entry says what changed
   (`changes.tagsAdded`, `tagsRemoved`, `severity`, `emergencyLabel`).
 - **Frozen**: while the operator's kill switch is on, the runner wakes nobody
   and switches nothing. An alert that arrives then is not replayed later.
+
+### Restarts
+
+The runner keeps what it announced and which ends it handled in a small state
+file, so a restart (the process, the machine) neither re-reads a warning Cheif
+already read nor skips the end of one it read before the restart. In rehearsal
+v2 the sandbox restarted at replay 7:33 PM; the new runner's log of what it had
+announced was empty (it lived only in memory), so it dropped as "not
+announced" the ends of the Marion, TN Severe Thunderstorm and Tornado
+Warnings, the Van Buren, TN cancel and the Cumberland/White, TN expiry. Only
+Bledsoe's end, a warning issued after the restart, was read.
+
+- **What is kept**: the announcement log (alert ids, content signatures, and
+  per event key the tier, severity, emergency label and tags last announced)
+  and the ends already handled, each with the time it was recorded, plus the
+  latest sync clock seen. Kept separately for `live` and `replay`, so a
+  rehearsal never mutes (or unlocks) a live alert and the other way round.
+- **Where**: `.show-runner-state.json` in the repo root (gitignored),
+  `SHOW_RUNNER_STATE_FILE` to move it, `SHOW_RUNNER_STATE=off` to keep it in
+  memory only (the old behaviour). `lib/show-runner/state-store.mjs`.
+- **How**: written after every change, atomically (a temp file in the same
+  folder, fsync, rename), so a crash mid-write leaves the previous file whole.
+  Entries older than `SHOW_RUNNER_DEDUPE_HOURS` are pruned on load and save.
+  A file that does not parse is moved aside to `.show-runner-state.json.bad`
+  and the runner starts without it (logged).
+- **Reconcile**: on every (re)connect to the hub the runner asks
+  `alerts.recap` for the hub's mode, sync clock and the alerts it holds (each
+  with its event `key`), then:
+  - a warning **active on the hub that the state shows as announced** stays
+    announced: its updates and its end reach Cheif as usual, and it is never
+    read again as new;
+  - a warning active on the hub that the state does **not** show is **not**
+    treated as read (nothing proves it was). It is not read as new either:
+    the alert sync sends no `alert.new` for alerts already in effect when it
+    starts. Its end is skipped as before. Both lists are logged and recorded
+    (`history` entry `reconciled`). This is the safe side: Cheif never
+    announces the end of a warning viewers may not have heard, and never
+    reads a warning twice;
+  - a **replay that started over** (the hub's sync clock more than 10 minutes
+    behind the latest replay time in the state) drops the saved replay state,
+    so a new rehearsal pass is read in full. Live state is never dropped here;
+  - the hub unreachable: the saved state stands as loaded.
+- Not kept: Cheif's queue and the turn in flight. A warning still waiting in
+  Cheif's queue when the runner died is counted as announced and is not sent
+  again after the restart (known gap: it stays on the ticker and in Gale's
+  recaps, but Cheif does not read it). A warning sent to Cheif but not yet
+  read gets no reminder or template after the restart.
 
 ### The message
 
@@ -199,8 +254,37 @@ replay clock in a replay). A line is **blocked** when it:
 - uses text from a different alert;
 - is Gale reading a warning (an end time or an action with a warning name).
 
+It is also **blocked** when it gets the geography wrong:
+
+- `state`: it gives a county a state the county does not have in the fact
+  sheets ("Severe Thunderstorm Warnings for Hillsborough and Marion Counties
+  Tennessee", v2 L64: Hillsborough is in Florida). Only county lists that end
+  in a state name are read ("X County, State", "X and Y Counties State",
+  "X Counties in State", "X, State"), only counties the alerts name are
+  judged, and a county named with that state in what the presenter was given
+  (a briefing about a county no alert covers) passes;
+- `no-state`: it reads a warning (a line with `alertId` / `alertIds` naming a
+  warning or emergency) and names the warning's county without its state
+  anywhere in the line, while the alerts in effect span more than one state
+  or the county name is in more than one state ("Severe Thunderstorm Warning
+  for Bledsoe County." with alerts in Tennessee and Florida, v2 L70 and L77).
+  With every alert in one state and one county of that name it passes; lines
+  that read no warning (no `alertId`) are not held to it.
+
 It is **flagged** (logged, not blocked) when it gives a time that is in no
-fact sheet or repeats a place. On a block the presenter gets `422` with the
+fact sheet or repeats a place, and when:
+
+- `md-area`: a line about SPC mesoscale discussions describes an MD's area
+  but leaves out a region the MD names ("southern Middle Tennessee" for MD
+  2544's "southern Middle into southeast TN", v2 L22/L26/L35). The MD's
+  areas come from `spc_discussions_summary`, which registers each MD's
+  "Areas affected..." with `guard.context`; with no MD areas known nothing is
+  judged. The sentence is matched to the MD it shares most states and
+  direction words with; "peninsula" and "coastal" are not required;
+- `watch-subset`: a sentence about a watch names some of its counties (two or
+  more) but not all, as if complete ("The active Tornado Watch covers Brevard,
+  Orange, Osceola and Seminole Counties in Florida", v2 L80, 4 of watch 728's
+  12). Sentences that say "includes", "such as", "among" or "parts of" pass. On a block the presenter gets `422` with the
 reasons and the fact sheet, and may say it again once. If the retry is
 blocked too, the hub reads a safe template built from the fact sheet
 (`templateRead`), or, for Gale or a line about no single alert, airs nothing.
@@ -305,7 +389,9 @@ speaker is fixed by the agent.
 | `SHOW_RUNNER_MERGE_MS` | `1500` | merge window |
 | `SHOW_RUNNER_QUEUE_CAP` | `20` | FIFO cap |
 | `SHOW_RUNNER_QUEUE_TTL_SECONDS` | `600` | FIFO expiry |
-| `SHOW_RUNNER_DEDUPE_HOURS` | `12` | how long an announced alert stays announced |
+| `SHOW_RUNNER_DEDUPE_HOURS` | `12` | how long an announced alert stays announced (in memory and in the state file) |
+| `SHOW_RUNNER_STATE_FILE` | `.show-runner-state.json` (repo root, gitignored) | what was announced and which ends were handled, across restarts |
+| `SHOW_RUNNER_STATE` | `on` | `off` keeps that state in memory only |
 | `SHOW_RUNNER_POLL_MS` | `1000` | session poll |
 | `SHOW_RUNNER_HANDBACK` / `SHOW_RUNNER_HANDBACK_SECONDS` | `on` / `20` | the air back to Gale when Cheif's queue is empty |
 | `SHOW_RUNNER_GALE_SEGMENTS` / `SHOW_RUNNER_GALE_SEGMENT_SECONDS` | `on` / `60` | Gale's segment cues between warnings |
@@ -431,10 +517,21 @@ of `npm run dev:replay` and set `VOICE_MODE` as you like.
   the switch, the handback with Cheif's line, Gale's rotating segments and the
   meteorologist ask, a newer update replacing a queued one;
 - agent folders: presenter tools present (speak ends the turn; Gale has no
-  urgent priority), no meteorologist `instructions.md` or skill changed.
+  urgent priority), no meteorologist `instructions.md` or skill changed;
+- restarts, on the real replay split at the v2 restart point (7:33:30 PM):
+  without the state file only Bledsoe's end reaches Cheif (the v2 bug); with
+  it the four lost ends do, nothing read before is read again as new, an end
+  already handled is not handled again, replay and live state stay apart, a
+  replay started over is read again, reconcile with no state marks nothing as
+  read, TTL pruning, and the file store (atomic write, reload in a new
+  runner, a broken file set aside).
 
 `npm run test:voice` covers the guard on the first rehearsal's errors (each is
-blocked), the templates (each passes), the speak desk (block, one retry,
+blocked), the geography rules on all 80 v2 lines
+(`test/fixtures/voice/rehearsal-v2-lines.json`, checked against the registry
+built from the replay at each line's replay time: only L64, L70 and L77 are
+blocked; L22/L26/L35 get `md-area`, L80 `watch-subset`) and on the same lines
+said correctly (each passes), the templates (each passes), the speak desk (block, one retry,
 template, logging, air-time replacement) and the voice queue (severity order,
 superseded lines, handoff lines first). `npm run test:alerts` covers the fact
 sheets, `alert.end` and the hub's `alerts.fact` / `alerts.recap` /
