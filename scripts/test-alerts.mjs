@@ -25,6 +25,8 @@ import { outerRings } from "../lib/alerts/polygons.mjs";
 import { buildFactSheet, refreshFactSheet, localTimeZone, statusOf, templateRead, splitPlaceList } from "../lib/alerts/fact-sheet.mjs";
 import { createAlertRegistry } from "../lib/alerts/registry.mjs";
 import { factSourceOf } from "../lib/alerts/diff.mjs";
+import { mergeSegmentSheets } from "../lib/alerts/segments.mjs";
+import { endMessage } from "../lib/show-runner/policy.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const REPLAY_DIR = join(ROOT, "test/fixtures/alerts/replay-2026-12-14-southeast");
@@ -398,6 +400,85 @@ console.log("\n6b. Fact sheets (built in code from the NWS text) and alert.end")
   check("registry: Van Buren cancelled but Cumberland and White continue -> not ended by the partial cancel", ["active", "expiring"].includes(sv?.state) && sv.counties.every((c) => c.county !== "Van Buren") && sv.partialEnds.length === 1, sv && { state: sv.state, counties: sv.counties.map((c) => c.county), partial: sv.partialEnds });
   check("registry: Coffee is cancelled", reg.get(coffee.id).state === "cancelled");
   check("template read for a cancelled warning says it was cancelled", /has cancelled the Tornado Warning for Coffee County, Alabama/.test(templateRead(reg.get(coffee.id))));
+}
+
+
+// ---------------------------------------------------------------------------
+console.log("\n6c. Events issued in parts by several offices (Tornado Watch 728: NWS Melbourne + NWS Tampa Bay)");
+{
+  // The real Dec 14 replay. NWS Melbourne issued its part of watch 728 at 5:44 PM CST (Brevard, Lake,
+  // Orange, Osceola, Seminole, Volusia), NWS Tampa Bay its part at 5:46 PM (Hardee, Hillsborough,
+  // Manatee, Pasco, Pinellas, Polk + DeSoto, Sarasota). At 8:00 PM Melbourne cancelled Lake and Volusia
+  // and continued the rest; Tampa Bay changed nothing. Rehearsal v2's hub then held only Melbourne's four.
+  let t = set.snapshots[0].ms;
+  const clock = { now: () => t };
+  const feed = createReplayFeed({ set, clock });
+  const events = [];
+  const sync = createAlertSync({ feed, area: parseArea("CONUS"), now: clock.now, publish: () => {}, emit: (e, p) => events.push({ e, ...clone(p) }) });
+  let now = set.snapshots[0].ms;
+  const reg = createAlertRegistry({ now: () => now });
+  const ticker = new Map();
+  const W = "TO.A.0728";
+  const countiesAt = async (iso) => {
+    for (; t <= Date.parse(iso); t += 30_000) {
+      const n0 = events.length;
+      const { data } = await sync.tick();
+      for (const x of events.slice(n0)) {
+        now = Date.parse(x.at);
+        reg.ingest({ ...x, type: x.e });
+      }
+      ticker.set(iso, data.ticker.items.find((i) => i.key === W));
+    }
+    now = Date.parse(iso);
+    const g = reg.get(W);
+    return g ? g.counties.map((c) => c.county).sort() : null;
+  };
+  const MLB = ["Brevard", "Lake", "Orange", "Osceola", "Seminole", "Volusia"];
+  const TBW = ["DeSoto", "Hardee", "Hillsborough", "Manatee", "Pasco", "Pinellas", "Polk", "Sarasota"];
+  const MLB_AFTER = ["Brevard", "Orange", "Osceola", "Seminole"];
+  const at545 = await countiesAt("Mon 2026-12-14 5:45 PM CST (UTC-06:00)");
+  check("5:45 PM: the hub holds NWS Melbourne's part (6 counties)", JSON.stringify(at545) === JSON.stringify(MLB), at545);
+  const at550 = await countiesAt("Mon 2026-12-14 5:50 PM CST (UTC-06:00)");
+  check("5:50 PM: NWS Tampa Bay's part is added: the hub holds the union (14 counties)", JSON.stringify(at550) === JSON.stringify([...MLB, ...TBW].sort()), at550);
+  const added = events.find((x) => x.e === "alert.update" && x.key === W && x.segmentAdded);
+  check("the added part goes out as one alert.update marked segmentAdded, not as a new alert", !!added && events.filter((x) => x.e === "alert.new" && x.key === W).length === 1 && added.senderName === "NWS Tampa Bay Ruskin FL", added && { sender: added.senderName, areas: added.areas });
+  check("its fact sheet lists each office's part", (added?.factSheet.segments ?? []).map((g) => g.senderName).includes("NWS Melbourne FL") && added.factSheet.segments.map((g) => g.senderName).includes("NWS Tampa Bay Ruskin FL"), added?.factSheet.segments);
+  check("the union keeps each part's NWS city list (Tampa Bay's cities added to Melbourne's 34)", added.factSheet.places.length > 34 && added.factSheet.places.includes("Winter Springs") && added.factSheet.places.some((p) => /Tampa|Lakeland|Sarasota|Bradenton|Clearwater/.test(p)), added.factSheet.places.length);
+  check("another office's marine zones are not added as counties", added.factSheet.counties.every((c) => c.state === "FL"));
+  const at805 = await countiesAt("Mon 2026-12-14 8:05 PM CST (UTC-06:00)");
+  check("8:05 PM: Melbourne's update changes only Melbourne's counties; Tampa Bay's 8 stay (12 counties)", JSON.stringify(at805) === JSON.stringify([...MLB_AFTER, ...TBW].sort()), at805);
+  check("8:05 PM: the watch is still active on the hub", reg.get(W).state === "active");
+  const upd800 = events.find((x) => x.e === "alert.update" && x.key === W && !x.segmentAdded && Date.parse(x.sent) === Date.parse("Mon 2026-12-14 8:00 PM CST (UTC-06:00)"));
+  check("the 8:00 PM update's own fact sheet is the union too (Melbourne's 4 + Tampa Bay's 8)", JSON.stringify(upd800?.factSheet.counties.map((c) => c.county).sort()) === JSON.stringify([...MLB_AFTER, ...TBW].sort()), upd800?.factSheet.counties.map((c) => c.county));
+  const end800 = events.find((x) => x.e === "alert.end" && x.key === W);
+  check("Melbourne's cancel of Lake and Volusia is a partial end: only those counties, the rest stays", end800?.kind === "cancel" && JSON.stringify(end800.endedAreas) === JSON.stringify(["Lake, FL", "Volusia, FL"]) && end800.partial === true && end800.remainingAreas.includes("Hillsborough, FL") && end800.remainingAreas.includes("Brevard, FL") && !end800.remainingAreas.includes("Lake, FL"), end800 && { ended: end800.endedAreas, partial: end800.partial, remaining: end800.remainingAreas });
+  check("the registry records it as a partial end of the watch", reg.get(W).partialEnds.some((p) => p.counties.map((c) => c.county).join() === "Lake,Volusia"));
+  const tk = ticker.get("Mon 2026-12-14 8:05 PM CST (UTC-06:00)");
+  check("the ticker shows the same union (it always grouped every part)", tk && ["Brevard, FL", "Hillsborough, FL", "Sarasota, FL"].every((a) => tk.areas.includes(a)) && !tk.areas.includes("Lake, FL"), tk?.areas);
+  const endMsg = endMessage({ evt: end800, factSheet: end800.factSheet, onAir: "gale" });
+  check("the runner's end message says the watch remains in effect for the other counties", /remains in effect for .*Hillsborough, FL/.test(endMsg) && /cancelled the Tornado Watch for Lake, FL; Volusia, FL/.test(endMsg), endMsg.slice(-400));
+
+  // Same-office partial cancel still works (KOHX.SV.W.0149: Van Buren cancelled, Cumberland and White continue).
+  for (; t <= feed.endMs + 60_000; t += 30_000) {
+    const n0 = events.length;
+    await sync.tick();
+    for (const x of events.slice(n0)) {
+      now = Date.parse(x.at);
+      reg.ingest({ ...x, type: x.e });
+    }
+  }
+  const vb = events.find((x) => x.e === "alert.end" && x.key === "KOHX.SV.W.0149" && x.kind === "cancel");
+  check("Van Buren's cancel is partial (Cumberland and White remain)", vb?.partial === true && JSON.stringify(vb.remainingAreas) === JSON.stringify(["Cumberland, TN", "White, TN"]), vb && { partial: vb.partial, remaining: vb.remainingAreas });
+  const vbEnd = events.find((x) => x.e === "alert.end" && x.key === "KOHX.SV.W.0149" && x.kind === "expire");
+  check("the last part's expiry is a whole end (nothing remains)", vbEnd?.partial === false && vbEnd.remainingAreas.length === 0);
+  const single = events.filter((x) => x.e === "alert.new" && /Warning$/.test(x.event));
+  check("a warning issued in one message is unchanged (its sheet has one segment)", single.length > 5 && single.every((x) => x.factSheet.segments?.length >= 1 && x.factSheet.id === x.id));
+
+  // mergeSegmentSheets on its own: the primary leads, other parts add counties once.
+  const a = { id: "a", status: "update", counties: [{ area: "Brevard, FL", county: "Brevard", state: "FL", label: "Brevard County, Florida" }], places: ["Cocoa"], text: "A" };
+  const b = { id: "b", status: "new", counties: [{ area: "Polk, FL", county: "Polk", state: "FL", label: "Polk County, Florida" }, { area: "Brevard, FL", county: "Brevard", state: "FL", label: "Brevard County, Florida" }, { area: "Tampa Bay waters", county: "Tampa Bay waters", state: null, label: "Tampa Bay waters" }], places: ["Lakeland", "cocoa"], text: "B" };
+  const m = mergeSegmentSheets(a, [b]);
+  check("mergeSegmentSheets: union of counties (no repeats, no other part's marine zone), primary's id and status", m.id === "a" && m.status === "update" && m.counties.map((c) => c.county).join() === "Brevard,Polk" && m.places.join() === "Cocoa,Lakeland" && m.segments.length === 2);
 }
 
 // ---------------------------------------------------------------------------

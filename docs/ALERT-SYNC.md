@@ -135,12 +135,47 @@ Each event also carries `key`: one key per real event (VTEC
 `office.phenomenon.significance.etn`; watches share one number across
 offices), stable across updates.
 
+## Events issued in parts
+
+A watch is issued in parts: each office whose counties it covers sends its own
+message with the same watch number (Tornado Watch 728 on Dec 14: NWS Melbourne
+at 5:44 PM CST for Brevard, Lake, Orange, Osceola, Seminole and Volusia; NWS
+Tampa Bay at 5:46 PM for Hardee, Hillsborough, Manatee, Pasco, Pinellas, Polk,
+DeSoto and Sarasota). A warning can come in zone segments the same way. They
+share one event `key`, but each office updates and cancels only its own part.
+
+The event is the union of every part still in effect
+(`lib/alerts/segments.mjs`):
+
+- every `alert.new` / `alert.update` fact sheet for the event lists the
+  counties (and the NWS place lists) of all its active parts, with
+  `segments` (each part's id, office, status and counties). The message that
+  changed leads: its id, status, times and text. Another part's marine zones
+  are not added as counties;
+- a part that arrives after the event is on air (Tampa Bay's, two minutes
+  after Melbourne's) is sent as an `alert.update` with `segmentAdded: true`
+  and the union sheet, so the hub holds every county. It raises no box and
+  the show runner does not re-read it;
+- one office's update replaces only that office's part (Melbourne's 8:00 PM
+  update: Brevard, Orange, Osceola, Seminole), so the event keeps the other
+  offices' counties;
+- one part's cancel or expiry while others stay in effect is an `alert.end`
+  with `partial: true`, `remainingAreas` and `remainingIds`; the hub's
+  registry then removes only that part's counties (Melbourne's cancel of
+  Lake and Volusia leaves the watch active for the other 12).
+
+Before this, the sync dropped a part added later (Tampa Bay's) and the hub's
+registry replaced the event's sheet with whichever office's message came last,
+so after Melbourne's 8:00 PM update the hub held only Melbourne's four counties
+(rehearsal v2, L80). The ticker and counter always grouped every part.
+
 ## `alert.update`
 
 One event for every update (NWS `Update` message, or one that references an
 alert in effect) after the baseline, with the same fields as `alert.new`
 plus `kind: "update"`, `replaces` (the ids it replaced) and
-`upgradedToEmergency`. It goes to the `/agent` namespace only (`agent.event`
+`upgradedToEmergency`, and `segmentAdded: true` for another part of an event
+already on air (above). It goes to the `/agent` namespace only (`agent.event`
 with `type: "alert.update"`); browsers and the webhook are unchanged. The show
 runner uses it to re-announce an update only when severity rises or the NWS
 tags change.
@@ -158,7 +193,9 @@ only (`agent.event` with `type: "alert.end"`):
 Fields: `id` (the alert that ended), `endedBy` (the NWS message that ended
 it), `key`, `event`, `emergencyLabel`, `tier`, `areas`, `endedAreas` (the
 counties the cancel names; a cancel for some counties leaves the rest in
-effect), `until`, `sent`, `senderName`, `mode`, `at`, `factSheet`.
+effect), `until`, `sent`, `senderName`, `mode`, `at`, `factSheet`, and
+`partial`, `remainingAreas`, `remainingIds` (other parts of the event still in
+effect; `partial: false` when nothing remains).
 
 ## Fact sheets
 
@@ -178,8 +215,8 @@ message's counties and text).
 
 The hub keeps the latest sheet per event (`lib/alerts/registry.mjs`) for
 Agent Mode `alerts.fact` (by any id), `alerts.recap` (the counter's counts,
-active and recently ended alerts, and `inEffect`: every alert the sync has in
-effect, from its ticker) and `alerts.clock` (the sync clock and mode), all
+active and recently ended alerts, each with its event `key`, and `inEffect`:
+every alert the sync has in effect, from its ticker, with its `key`) and `alerts.clock` (the sync clock and mode), all
 read-only, and for the speak guard. `alerts.synced` (optionally with a radar
 view's `bounds`) returns the sync's alerts in effect from its own published
 data, with those whose polygon is in the view marked (`lib/alerts/in-view.mjs`).

@@ -563,7 +563,7 @@ async function handleAgentCommand(command, args, role) {
       // Read-only: counts exactly as the alert sync publishes them, plus what is active and what ended lately.
       const endedWithinMs = Math.min(Math.max(Number(args.endedWithinMinutes ?? 30), 0), 240) * 60_000;
       const sheets = alertRegistry.all({ includeEnded: true, endedWithinMs });
-      const brief = (x) => ({ id: x.latestId ?? x.id, event: x.emergencyLabel ?? x.event, state: x.state, counties: (x.counties ?? []).map((c) => c.label), until: x.expires?.spoken ?? null, detection: x.detection ?? null, watchNumber: x.watchNumber ?? null });
+      const brief = (x) => ({ id: x.latestId ?? x.id, key: x.key ?? null, event: x.emergencyLabel ?? x.event, state: x.state, counties: (x.counties ?? []).map((c) => c.label), until: x.expires?.spoken ?? null, detection: x.detection ?? null, watchNumber: x.watchNumber ?? null });
       return {
         ok: true,
         mode: syncMode(),

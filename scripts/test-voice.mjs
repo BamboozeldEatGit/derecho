@@ -11,7 +11,10 @@ import { createVoiceService, silentWav } from "../lib/voice/service.mjs";
 import { createUsageGuard } from "../lib/voice/usage.mjs";
 import { normalizeForSpeech, splitSentences } from "../lib/voice/normalize.mjs";
 import { VOICES, DEFAULT_MODEL_ID, voiceMode } from "../lib/voice/voices.mjs";
-import { guardLine, properPhraseList } from "../lib/voice/guard.mjs";
+import { guardLine, properPhraseList, countyStateLists, mdRegions, mdAreasFromContext } from "../lib/voice/guard.mjs";
+import { createReplayFeed, loadReplaySet } from "../lib/alerts/feed.mjs";
+import { createAlertSync } from "../lib/alerts/sync.mjs";
+import { parseArea } from "../lib/alerts/area.mjs";
 import { createSpeakDesk } from "../lib/voice/speak-desk.mjs";
 import { createAlertRegistry } from "../lib/alerts/registry.mjs";
 import { buildFactSheet, templateRead, refreshFactSheet } from "../lib/alerts/fact-sheet.mjs";
@@ -488,6 +491,99 @@ console.log("\n11. Speak guard v2 rehearsal fixes: wrap-ups over several alerts,
   assert(!h.events.some((e) => e.ev === "voice.dropped"), "a wrap-up does not drop the queued read of one of its alerts");
   assert(qd.some((e) => JSON.stringify(e.alertIds) === JSON.stringify(["to", "sv"])), "voice.queued carries alertIds");
   await h.until(() => h.events.filter((e) => e.ev === "voice.done").length >= 3);
+}
+
+
+console.log("\n12. Speak guard geography (v2 rehearsal): states, missing states, SPC MD areas, watch county lists");
+{
+  // Ground truth as the hub holds it: the real Dec 14 replay through the alert sync into the registry,
+  // read at the replay time of each v2 line (test/fixtures/voice/rehearsal-v2-lines.json, every line passed to speak).
+  const set = loadReplaySet("test/fixtures/alerts/replay-2026-12-14-southeast");
+  let t = set.snapshots[0].ms;
+  const feed = createReplayFeed({ set, clock: { now: () => t } });
+  const events = [];
+  const sync = createAlertSync({ feed, area: parseArea("CONUS"), now: () => t, publish: () => {}, emit: (e, p) => events.push({ e, ...JSON.parse(JSON.stringify(p)) }) });
+  for (; t <= feed.endMs + 60_000; t += 30_000) await sync.tick();
+  const V2 = JSON.parse(readFileSync("test/fixtures/voice/rehearsal-v2-lines.json", "utf8")).lines;
+  // What spc_discussions_summary registers with guard.context (SPC's own "Areas affected" for MDs 2544-2546).
+  const MD_CONTEXT = [
+    "Mesoscale Discussion 2544 Areas affected...central into northern AL...southern Middle into southeast TN...far northwest GA\nConcerning...Severe potential...Watch possible",
+    "Mesoscale Discussion 2545 Areas affected...Central Florida\nConcerning...Tornado Watch 727",
+    "Mesoscale Discussion 2546 Areas affected...Southeast Alabama and adjacent portions of southwest Georgia and the Florida Panhandle\nConcerning...Severe potential...Watch unlikely",
+  ];
+  let now = 0;
+  const reg = createAlertRegistry({ now: () => now });
+  let ei = 0;
+  const at = (ms) => {
+    for (; ei < events.length && Date.parse(events[ei].at) <= ms; ei++) {
+      now = Date.parse(events[ei].at);
+      reg.ingest({ ...events[ei], type: events[ei].e });
+    }
+    now = ms;
+  };
+  const check = (L, text = L.text) => {
+    at(L.replayTs * 1000);
+    return guardLine({ text, speaker: L.speaker, alertId: L.alertId, alertIds: L.alertIds ?? [], sheets: reg.all({ includeEnded: true }), get: (id) => reg.get(id), context: /mesoscale/i.test(text) ? MD_CONTEXT : [], nowMs: L.replayTs * 1000 });
+  };
+  const NEW_BLOCKS = ["state", "no-state"];
+  const NEW_FLAGS = ["md-area", "watch-subset"];
+  const hits = {};
+  for (const L of V2) {
+    const r = check(L);
+    const b = r.blocks.filter((x) => NEW_BLOCKS.includes(x.rule)).map((x) => x.rule);
+    const f = r.flags.filter((x) => NEW_FLAGS.includes(x.rule)).map((x) => x.rule);
+    if (b.length || f.length) hits[L.n] = { b, f, r };
+  }
+  const blocked = Object.keys(hits).filter((n) => hits[n].b.length).map(Number);
+  assertEq(blocked, [64, 70, 77], "of all 80 v2 lines, the new geography rules block exactly L64, L70 and L77 (no false blocks)");
+  assert(hits[64]?.r.blocks.some((x) => x.rule === "state" && /"Hillsborough" is in Florida/.test(x.detail) && /not Tennessee/.test(x.detail)) && !hits[64].r.blocks.some((x) => x.rule === "state" && /"Marion"/.test(x.detail)), "L64: 'Hillsborough and Marion Counties Tennessee' is blocked for Hillsborough (Florida) only", hits[64]?.r.blocks);
+  assert(hits[70]?.r.blocks.some((x) => x.rule === "no-state" && /Bledsoe County, Tennessee/.test(x.detail)), "L70: Cheif's read of 'Bledsoe County' without Tennessee is blocked (alerts in effect in Tennessee and Florida)", hits[70]?.r.blocks);
+  assert(hits[77]?.r.blocks.some((x) => x.rule === "no-state"), "L77: the Bledsoe expiry without its state is blocked");
+  const mdFlagged = Object.keys(hits).filter((n) => hits[n].f.includes("md-area")).map(Number);
+  assertEq(mdFlagged, [22, 26, 35], "the MD area flag fires on L22, L26 and L35 only");
+  assert(hits[22].r.flags.some((x) => x.rule === "md-area" && /southeast Tennessee/.test(x.detail) && /2544/.test(x.detail)) && hits[22].r.flags.filter((x) => x.rule === "md-area").length === 1, "L22: flagged for leaving out southeast Tennessee (MD 2544); its Central Florida and Florida Panhandle sentences are not", hits[22].r.flags);
+  assert(hits[22].r.ok && hits[26].r.ok && hits[35].r.ok, "MD lines are flagged, not blocked");
+  const watchFlagged = Object.keys(hits).filter((n) => hits[n].f.includes("watch-subset")).map(Number);
+  assert(watchFlagged.includes(80) && watchFlagged.includes(34) && watchFlagged.every((n) => [34, 45, 64, 80].includes(n)), "watch-subset flags L80 (and L34/L45/L64, which listed only NWS Melbourne's part), nothing else", watchFlagged);
+  assert(hits[80].r.flags.some((x) => x.rule === "watch-subset" && /4 of the 12 counties/.test(x.detail) && /Hardee/.test(x.detail) && /Sarasota/.test(x.detail)) && hits[80].r.ok, "L80: 'Brevard, Orange, Osceola and Seminole' is 4 of Watch 728's 12 counties: flagged, naming the Tampa Bay ones", hits[80]?.r.flags);
+
+  // The same lines said right pass the new rules.
+  const byN = Object.fromEntries(V2.map((L) => [L.n, L]));
+  const newRules = (r) => [...r.blocks.filter((x) => NEW_BLOCKS.includes(x.rule)), ...r.flags.filter((x) => NEW_FLAGS.includes(x.rule))];
+  const fixes = [
+    [64, "Tornado Warnings for Jackson County Alabama have expired and been cancelled. The Tornado Warning for Marion County Tennessee, Severe Thunderstorm Warnings for Hillsborough County Florida and Marion County Tennessee, and the Tornado Watch for 12 Florida counties remain in effect."],
+    [64, "Severe Thunderstorm Warnings remain in effect for Hillsborough County, Florida and Marion County, Tennessee."],
+    [70, "Severe Thunderstorm Warning for Bledsoe County, Tennessee. Until 8:15 PM Central. Melvine, Mount Crest, Fall Creek Falls State Park. Move to an interior room on the lowest floor."],
+    [77, "The National Weather Service says the Severe Thunderstorm Warning for Bledsoe County, Tennessee will expire at 8:15 PM Central."],
+    [22, "SPC mesoscale discussions: central into northern Alabama, southern Middle into southeast Tennessee and far northwest Georgia - severe potential, watch possible at 40% probability. Central Florida - some threat for severe winds and tornadoes persisting. Southeast Alabama, southwest Georgia and Florida Panhandle - severe potential but watch unlikely at 5% probability."],
+    [80, "The active Tornado Watch covers Brevard, Orange, Osceola, Seminole, Hardee, Hillsborough, Manatee, Pasco, Pinellas, Polk, DeSoto and Sarasota Counties in Florida."],
+    [80, "The Tornado Watch includes Brevard and Orange Counties in Florida, among others."],
+  ];
+  for (const [n, text] of fixes) {
+    const r = check(byN[n], text);
+    assert(newRules(r).length === 0, `correct form of L${n} passes: "${text.slice(0, 70)}..."`, newRules(r));
+  }
+
+  // Careful cases that must not block.
+  const L70 = byN[70];
+  assert(!newRules(check(L70, "Severe Thunderstorm Warning for Bledsoe County, Tennessee, until 8:15 PM Central. Bledsoe County, move indoors now.")).length, "the county again later in the line is fine once its state was said");
+  assert(!check(L70, "Severe Thunderstorm Warning in Tennessee for Bledsoe County until 8:15 PM Central.").blocks.some((x) => x.rule === "no-state"), "the state anywhere in the line counts");
+  at(Date.parse("Mon 2026-12-14 3:35 PM CST (UTC-06:00)"));
+  const onlyAl = guardLine({ text: "Tornado Warning for Coffee County until 4:15 PM Central.", alertId: coffee.id, sheets: sheetsAt("Mon 2026-12-14 3:35 PM CST (UTC-06:00)", [coffee]), nowMs: Date.parse("Mon 2026-12-14 3:35 PM CST (UTC-06:00)") });
+  assert(!onlyAl.blocks.some((x) => x.rule === "no-state"), "no state is fine when every alert in effect is in one state and the county name is in one state");
+  const gale = guardLine({ text: "Storms are moving through Bledsoe County right now.", speaker: "gale", sheets: reg.all({ includeEnded: true }), get: (id) => reg.get(id), nowMs: L70.replayTs * 1000 });
+  assert(!gale.blocks.some((x) => x.rule === "no-state"), "a line that reads no warning (no alertId) is not held to the state rule");
+  const brief = guardLine({ text: "Radar shows a strong storm over Jackson County, Mississippi.", speaker: "gale", sheets: reg.all({ includeEnded: true }), get: (id) => reg.get(id), context: ["Strong storm over Jackson County, Mississippi, moving east."], nowMs: L70.replayTs * 1000 });
+  assert(!brief.blocks.some((x) => x.rule === "state"), "a county named with another state in what the presenter was given is not blocked (Jackson County, Mississippi from a briefing)");
+
+  // The parsers on their own.
+  assertEq(mdRegions("central into northern AL...southern Middle into southeast TN...far northwest GA").map((r) => [r.state, [...r.dirs].sort()]), [["alabama", ["central", "north"]], ["tennessee", ["middle", "south", "southeast"]], ["georgia", ["northwest"]]], "mdRegions: MD 2544's areas by state with SPC's direction words");
+  assertEq(mdRegions("Southeast Alabama and adjacent portions of southwest Georgia and the Florida Panhandle").map((r) => [r.state, [...r.dirs]]), [["alabama", ["southeast"]], ["georgia", ["southwest"]], ["florida", ["panhandle"]]], "mdRegions: MD 2546 ('and adjacent portions of', 'the Florida Panhandle')");
+  assertEq(mdAreasFromContext(MD_CONTEXT).map((d) => d.number), [2544, 2545, 2546], "mdAreasFromContext reads the MDs the tool registered");
+  const idx = new Map([["hillsborough", new Set(["florida"])], ["marion", new Set(["tennessee"])], ["van buren", new Set(["tennessee"])]]);
+  assertEq(countyStateLists("Severe Thunderstorm Warnings for Hillsborough and Marion Counties Tennessee, and more.", idx).map((g) => [g.state, g.counties]), [["tennessee", ["hillsborough", "marion"]]], "countyStateLists: 'Hillsborough and Marion Counties Tennessee'");
+  assertEq(countyStateLists("For Van Buren County, Tennessee and Hillsborough County in Florida.", idx).map((g) => [g.state, g.counties]), [["tennessee", ["van buren"]], ["florida", ["hillsborough"]]], "countyStateLists: multi-word names, 'in Florida'");
+  assertEq(countyStateLists("Storms near Marion move toward Tennessee.", idx), [], "countyStateLists: a name not in a county list is not read as one");
 }
 
 console.log("\n7. Presenter speak tool");
