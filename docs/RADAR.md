@@ -162,8 +162,8 @@ Below 5 dBZ is transparent. Colours and breakpoints live in one file, `lib/radar
 
 - **Overlay id:** `radar`, priority `0` (lowest — bug, lower thirds and alerts sit on top).
 - **Component:** `user/overlays/radar/RadarOverlay.tsx`.
-- **Map:** dark style built from radar tokens — background `#080E0C`, state lines `#1D2522`, county lines fainter, labels `#9EA7A4`. Public-domain boundaries only: US Census cartographic boundary state and county lines via the `us-atlas` package (counties drawn on regional and metro views). No third-party tile service, no API keys.
-- **Radar layer:** WebGL/canvas layer sampling the dBZ texture through the palette lookup (no colour blending between steps).
+- **Map:** MapLibre GL JS with an OpenFreeMap vector basemap (towns, roads, water, borders) in a dark Derecho style, Web Mercator. See [Basemap](#basemap-openfreemap). If the tiles fail, the radar keeps drawing over plain US Census borders; without WebGL the overlay draws the v1 2D radar (Census borders, plate carrée).
+- **Radar layer:** the archived/live MRMS texture redrawn for the view in Web Mercator rows (`mercatorRowPlan`, nearest sampling, no blending between palette steps), shown as a MapLibre image layer with `raster-resampling: nearest` and no fade. Each loop frame is prepared once per view, so the loop only swaps images.
 - **Warning polygons:** from the alert sync (`useAlertData()` / hub `data:update`, `warnings.items`, docs/ALERT-SYNC.md), the same source as the other data overlays. The browser never fetches api.weather.gov, so `npm run dev:replay` shows only the replay's warnings and `npm run dev` the sync's live ones. Outlined in alert-tier colour, most severe on top. Zone-based alerts without NWS geometry are not drawn. Data states as the other data overlays: no sync data yet, no polygons; stale sync data, the last real polygons dimmed; an alert past its "until" on the sync clock is dropped. Toggle with the `warnings` prop. Logic in `lib/radar/warnings.mjs`.
 - **Loop:** 12 frames × 0.4 s each, hold the last frame 1.5 s, linear, no easing, no flashing.
 - **Updated label:** always shows `Updated <local time> <zone>` using the newest frame's valid time and the time zone of the view's centre.
@@ -181,6 +181,110 @@ Below 5 dBZ is transparent. Colours and breakpoints live in one file, `lib/radar
 ### Presets (`lib/radar/presets.ts`)
 
 Fixed bounds only — no free-form coordinates. Metro presets: `okc`, `dfw`, `austin`.
+The map fits the whole preset on the 1920×1080 frame (Web Mercator keeps true
+shapes, so one axis shows a little more than the preset, e.g. the southeast
+view shows about 18° of longitude for its 12°×9° box). The snapshot `bounds`
+stay the preset's bounds.
+
+## Basemap (OpenFreeMap)
+
+Under the radar: OpenFreeMap vector tiles (https://openfreemap.org), the
+OpenMapTiles schema with OpenStreetMap data, drawn by MapLibre GL JS in a
+Derecho style. The public instance is free, needs no key or account, allows
+commercial use and has no request limits; it also has no SLA, so the radar
+never depends on it (fallback below). Terms: https://openfreemap.org/tos/ (no
+bulk/automated tile collection; the map only loads the tiles on screen).
+
+**Code:** `lib/radar/basemap.mjs` (style, config, health/fallback, credit,
+Mercator rows), `user/overlays/radar/RadarOverlay.tsx` (the map),
+`app/api/radar/maplibre-worker/route.ts` (MapLibre's worker, served
+same-origin from node_modules), `public/radar/glyphs/` (label font).
+
+**Layer order, bottom to top:**
+
+| Group | Layers | Notes |
+|---|---|---|
+| basemap | `land`, `water`, `waterway`, `road-minor`, `road-major` | land forest/950 `#011B16`, water neutral/950 `#080E0C`, interstates `#343D3A` from z4, trunk/primary `#1D2522` from z6 |
+| radar | `radar` | MRMS reflectivity, the only colour on the map besides warnings |
+| lines | `county-census` (below z9), `county-osm` (z9+), `state-osm`, `nation-osm` (+ `state-census`, `nation-census` in fallback) | counties neutral/800 `#262D2B` 0.6–0.9 px; states neutral/600 `#5A6360` 1–2.2 px; nation neutral/500 `#79837F`. Thin reference lines over the echoes, as v1 drew them. OpenMapTiles has county lines only from z9, so regional views use the Census counties |
+| warnings | `warnings` | NWS polygons from the alert sync, tier colour from the data, most severe on top, dimmed when stale |
+| labels | `label-state` (z3–6.5), `label-village` (z8.5+), `label-town` (z6+), `label-city` (z3+) | Geist; cities neutral/100 SemiBold 14–24 px, towns neutral/300 Regular 14–19 px, villages neutral/400 13–16 px, state names neutral/500 caps. 2 px neutral/950 halo on every label so it reads over any radar colour. Density by zoom: OpenMapTiles ranks, `symbol-sort-key` by rank, larger `text-padding` when zoomed out |
+
+**Colour rules:** forest/neutral only on the map. No mint, no radar colour and
+no alert colour in the style (`test:radar` checks every colour, and that each
+is a muted neutral with OKLCH chroma ≤ 0.06). Weather colours appear only in
+the radar layer and the warning outlines.
+
+**Font:** place names use Geist (Regular, SemiBold), self-hosted as MapLibre
+SDF glyph ranges in `public/radar/glyphs/<Geist Regular|Geist SemiBold>/<start>-<end>.pbf`
+(all 256 ranges; SIL OFL, licence in `public/radar/glyphs/OFL.txt`). They are
+generated from the Geist TTFs by `scripts/radar-glyphs.py` (freetype-py,
+numpy, scipy; see the script header). No font CDN.
+
+**Credit on air:** bottom right, 16 px in (y ≈ 1038–1064 on the 1920×1080
+frame), 13 px Geist in neutral/300 on an 85 % neutral/950 chip (map labels and echoes never show through it), always on screen while
+the radar is up:
+
+    OpenFreeMap © OpenMapTiles Data from OpenStreetMap · Radar: NOAA MRMS
+
+(OpenFreeMap's required line for video; the OpenMapTiles and OpenStreetMap
+parts are required by their licences, and NOAA asks for attribution for MRMS.)
+In the fallback it reads `Borders: US Census Bureau · Radar: NOAA MRMS`. It
+sits below the lower third (which ends at y 1016) and right of the bug and the
+Updated label (bottom left); the counter and alert box are at the top.
+MapLibre's own attribution button is off.
+
+### Public instance or self-hosted PMTiles
+
+Set in `.env` (read when Next.js starts):
+
+| Variable | Values | Default |
+|---|---|---|
+| `NEXT_PUBLIC_RADAR_BASEMAP` | `openfreemap`, `pmtiles`, `off` | `openfreemap` |
+| `NEXT_PUBLIC_RADAR_BASEMAP_URL` | openfreemap: a TileJSON URL; pmtiles: a `.pmtiles` URL or path | `https://tiles.openfreemap.org/planet`; `/radar/basemap/us.pmtiles` |
+
+`off` draws no tiles at all: land, radar, Census borders, warnings, no place
+names (the same as the fallback).
+
+**Self-hosting a US extract** (OpenMapTiles schema, so the same style works;
+Protomaps' own builds use a different schema and will not):
+
+1. Get the `pmtiles` CLI (https://github.com/protomaps/go-pmtiles/releases,
+   one file for Windows/macOS/Linux).
+2. Pick the newest planet run from OpenFreeMap's weekly downloads
+   (https://btrfs.openfreemap.com/dirs.txt lists `areas/planet/<version>`;
+   e.g. `20261214_190122_pt`).
+3. Extract the US straight from the planet file (only the needed byte ranges
+   are downloaded; the planet is ~88 GB, the US to z14 is several GB, to z10
+   a few hundred MB, which is plenty for the radar's views):
+
+   ```bash
+   pmtiles extract https://btrfs.openfreemap.com/areas/planet/20261214_190122_pt/tiles.pmtiles public/radar/basemap/us.pmtiles --bbox=-130,20,-60,55 --maxzoom=12
+   ```
+
+   (Alternative: Planetiler's default OpenMapTiles profile,
+   `java -jar planetiler.jar --area=us --download --output=us.pmtiles`.)
+4. Serve it. Simplest: leave it in `public/radar/basemap/us.pmtiles`; Next.js
+   serves it with range requests at `/radar/basemap/us.pmtiles` (the folder is
+   gitignored). Or any static server that answers `Range` requests with CORS,
+   e.g. `npx http-server <folder> -p 8078 --cors` and
+   `NEXT_PUBLIC_RADAR_BASEMAP_URL=http://localhost:8078/us.pmtiles`.
+5. `.env`: `NEXT_PUBLIC_RADAR_BASEMAP=pmtiles`, restart `npm run dev` (or
+   rebuild for `npm run start`).
+
+Glyphs are always local, so a self-hosted PMTiles basemap works with no
+internet at all. The tiles keep the OpenMapTiles/OpenStreetMap credit.
+
+### When tiles fail
+
+`basemapHealth` (lib/radar/basemap.mjs) watches the map's tile events. It
+falls back to plain borders when the TileJSON/PMTiles header fails, when 4
+tiles fail before any loads, or when no tile has loaded after 12 s. The
+fallback hides every OpenFreeMap layer and shows the Census state, national and
+county lines (the v1 borders); the radar, warnings, loop, label and snapshots
+carry on. It stays on the fallback until the overlay is reloaded (no flapping
+on air). A few failed tiles after others loaded keep the basemap. No WebGL (or
+MapLibre fails to start): the overlay draws the v1 2D radar instead.
 
 ## The AI can see the radar
 
@@ -214,11 +318,12 @@ Both read the hub URL and `AGENT_API_KEY` from env (`RADAR_HUB_URL`, `AGENT_API_
 - Checks staleness: 9 min normal, 11 min delayed, 31 min hidden.
 - Starts the hub with `AGENT_API_KEY=k AGENT_ADMIN_KEY=a` and Agent Mode on, posts a fake snapshot, checks `radar.status`/`radar.snapshot` return 200/503/401 as expected.
 - Checks `overlays.list` includes radar with its props, and `live.patch view` is accepted when allowed and refused (403) when not.
+- Basemap: the OpenFreeMap/PMTiles/off style passes MapLibre style-spec validation; the credit line is exact, always rendered and placed clear of the lower third, bug and Updated label; layer order basemap < radar < lines < warnings < labels; no mint, radar or alert colour (and nothing vivid) in the style; Geist glyph ranges present; the fallback (TileJSON error, tile errors, timeout) hides the OpenFreeMap layers and shows the Census borders while the radar and warnings stay; Mercator row plan.
 - Replay mode: frame selection by the replay clock (JS and `radar_core.select_replay_frames` agree), no live fetch in replay (`radarFramesUrl`, live answers and live frame URLs refused), the label is the frame's valid time and its age is on the replay clock, a missing archived frame gives the unavailable state, the real ingester's `/radar/replay.json` (Flask test client, needs `pip install -r radar/ingester/requirements.txt` or `RADAR_PYTHON`) never serves a live frame, and the snapshot route refuses the other mode's snapshot.
 
 ## .gitignore
 
-`.env`, downloaded MRMS data, frame files (live and `radar/ingester/replay/`) and eve build artifacts (`.eve/`, `.output/`) are gitignored.
+`.env`, downloaded MRMS data, frame files (live and `radar/ingester/replay/`), self-hosted basemap tiles (`public/radar/basemap/*.pmtiles`) and eve build artifacts (`.eve/`, `.output/`) are gitignored.
 
 ## Out of scope (v1)
 

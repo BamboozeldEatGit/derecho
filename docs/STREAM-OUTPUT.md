@@ -13,13 +13,32 @@ registered in `user/overlays/registry.ts`. Positions are Figma pixels on the
 
 | id | Kind | What it is | Where |
 |---|---|---|---|
-| `radar` | data | Derecho radar (docs/RADAR.md) | full frame, lowest |
+| `radar` | data | Derecho radar (docs/RADAR.md): MRMS reflectivity over an OpenFreeMap basemap (towns, roads, borders), warning polygons, "Updated" label bottom left, map credit bottom right | full frame, lowest |
 | `bug` | data | Stream bug: the Derecho mark, then a text slot that rolls between the wordmark and the local time where the most severe weather is (4 s each, 0.5 s roll). Mark only while the lower third is up. Prop `variant`: Default, White (busy footage), Ink (bright skies, snow, daylight), Mark only. | x 96, bottom y 1004 |
 | `alert-counter` | data | The 3 most severe active alert types nationwide, in alert-colour chips with black text ("1 Tornado Warning", "4 Flash Flood Warnings"). Hidden when nothing is active. | x 96, y 54 |
 | `alert-box` | data | New alert box: drops in from the top when a new Tornado / Severe Thunderstorm / Flash Flood Warning (or an emergency) is issued. Alert name, place, until time and one NWS tag. One at a time, most severe first. Drops below the counter if the counter reaches under it. | top centre, y 54 |
 | `lower-third` | editorial | One-line story bar: topic tile, headline, place and local time. Props `headline`, `details` (place), `alertType` (NWS name; the tile takes the alert colour only while that alert type is active), `icon`, `timeZone`, `showTime`. | x 152–1824, y 952 |
 
 There is no ticker yet: it has no Figma design.
+
+**Corners of the frame** (1920×1080), so nothing collides:
+
+| Where | What |
+|---|---|
+| top left, x 96, y 54–86 | alert counter |
+| top centre, from y 54 (or below the counter) | new alert box |
+| bottom left, x 96, y 964–1004 | stream bug |
+| bottom left, x 16, y ≈ 1035–1064 | radar "Updated" label (radar only) |
+| x 136–1824, y 952–1016 | lower third |
+| bottom right, 16 px in, y ≈ 1038–1064 | radar map credit (radar only) |
+
+**Map credit.** While the radar is on air its credit line is always on screen,
+bottom right: `OpenFreeMap © OpenMapTiles Data from OpenStreetMap · Radar: NOAA MRMS`
+(`Borders: US Census Bureau · Radar: NOAA MRMS` when the basemap has fallen
+back to plain borders). OpenFreeMap requires that line on video; the
+OpenMapTiles and OpenStreetMap parts are required by their licences. Do not
+crop, cover or key it out in OBS: keep anything placed over the radar scene
+away from the bottom-right corner below y 1030.
 
 **Data overlays** read the alert sync (`useAlertData()`, docs/ALERT-SYNC.md).
 They never show a made-up value: with no data (the sync has never had a good
@@ -110,6 +129,14 @@ is lighter on the PC.
    (right click → Transform → Reset Transform). The output canvas should be
    1920×1080 too (Settings → Video: Base and Output 1920×1080, 30 FPS).
 4. If the page ever looks stale, right click the source → **Refresh**.
+5. The radar map is WebGL (MapLibre): keep OBS → Settings → Advanced →
+   **Enable Browser Source Hardware Acceleration** on (the default). Without
+   WebGL the radar still draws, as the plain-border v1 map.
+6. The basemap loads tiles from `tiles.openfreemap.org`, so the show PC needs
+   internet for towns and roads (the radar ingester needs it anyway). If the
+   tiles cannot load within 12 s, or for an offline show, the radar falls back
+   to plain borders by itself; for a fully local basemap use a PMTiles extract
+   (docs/RADAR.md, "Public instance or self-hosted PMTiles").
 
 `/previewout` is the same page for what is staged in the selected preview tab
 (useful as a second source in Studio Mode). `/voice` is the audio source.

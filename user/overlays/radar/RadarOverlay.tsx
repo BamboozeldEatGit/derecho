@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import type { Topology, GeometryCollection } from "topojson-specification";
 import type { MultiLineString } from "geojson";
 import { mesh } from "topojson-client";
@@ -20,6 +20,25 @@ import { loopFrames, loopStep } from "@/lib/radar/loop.mjs";
 import { radarWarnings, drawOrder, STALE_ALPHA } from "@/lib/radar/warnings.mjs";
 import { radarMode, replayClockMs, radarFramesUrl, acceptReplayFrames, REPLAY_POLL_MS } from "@/lib/radar/replay.mjs";
 import { useNow, useOverlayData } from "@/lib/overlays/useOverlayData";
+import {
+  basemapConfig,
+  buildRadarStyle,
+  basemapHealth,
+  initialBasemapHealth,
+  fallbackChanges,
+  attributionText,
+  mercatorRowPlan,
+  boundsToCoords,
+  warningsGeoJSON,
+  BASEMAP_SOURCE,
+  BASEMAP_TIMEOUT_MS,
+  CENSUS_SOURCES,
+  RADAR_SOURCE,
+  RADAR_LAYER,
+  WARNINGS_SOURCE,
+} from "@/lib/radar/basemap.mjs";
+import type { Map as MapLibreMap, ImageSource, GeoJSONSource } from "maplibre-gl";
+import "maplibre-gl/dist/maplibre-gl.css";
 
 // ---------------------------------------------------------------------------
 // Configuration
@@ -36,6 +55,15 @@ const RADAR_MODE = radarMode(process.env.NEXT_PUBLIC_RADAR_MODE);
 const SNAPSHOT_ROUTE = "/api/radar/snapshot";
 const SNAPSHOT_INTERVAL_MS = 30_000;
 const LATEST_POLL_MS = 15_000;
+
+// Basemap under the radar: OpenFreeMap public instance (default), a self-hosted
+// PMTiles extract, or off (plain Census borders). docs/RADAR.md, "Basemap".
+const BASEMAP_CONFIG = basemapConfig(process.env.NEXT_PUBLIC_RADAR_BASEMAP, process.env.NEXT_PUBLIC_RADAR_BASEMAP_URL);
+// Credit chip: neutral/300 on neutral/950 at 85 %, so map labels and echoes never show through it.
+const ATTRIBUTION_TEXT = "#C5CCCA";
+const ATTRIBUTION_BG = "rgba(8, 14, 12, 0.85)";
+// MapLibre's web worker, served from node_modules by app/api/radar/maplibre-worker.
+const MAPLIBRE_WORKER_URL = "/api/radar/maplibre-worker";
 
 const CANVAS_W = 1920;
 const CANVAS_H = 1080;
@@ -82,6 +110,55 @@ function loadBasemap(): Promise<Basemap> {
   return basemapPromise;
 }
 
+const asFeatureCollection = (geometry: MultiLineString) => ({
+  type: "FeatureCollection" as const,
+  features: [{ type: "Feature" as const, properties: {}, geometry }],
+});
+
+// MapLibre loads once per page; the PMTiles protocol is registered once.
+let maplibrePromise: Promise<typeof import("maplibre-gl")> | null = null;
+let pmtilesRegistered = false;
+
+function hasWebGL(): boolean {
+  try {
+    const c = document.createElement("canvas");
+    return !!(c.getContext("webgl2") || c.getContext("webgl"));
+  } catch {
+    return false;
+  }
+}
+
+async function loadMapLibre() {
+  if (!maplibrePromise) {
+    maplibrePromise = import("maplibre-gl").then((m) => {
+      m.setWorkerUrl(MAPLIBRE_WORKER_URL);
+      return m;
+    });
+    maplibrePromise.catch(() => {
+      maplibrePromise = null;
+    });
+  }
+  const m = await maplibrePromise;
+  if (BASEMAP_CONFIG.mode === "pmtiles" && !pmtilesRegistered) {
+    const { Protocol } = await import("pmtiles");
+    m.addProtocol("pmtiles", new Protocol().tile);
+    pmtilesRegistered = true;
+  }
+  return m;
+}
+
+/** Scale of the 1920x1080 map frame to the page (1:1 in OBS at 1920x1080). */
+function useStageScale() {
+  const [scale, setScale] = useState(1);
+  useEffect(() => {
+    const update = () => setScale(Math.min(window.innerWidth / CANVAS_W, window.innerHeight / CANVAS_H) || 1);
+    update();
+    window.addEventListener("resize", update);
+    return () => window.removeEventListener("resize", update);
+  }, []);
+  return scale;
+}
+
 // ---------------------------------------------------------------------------
 // Component
 // ---------------------------------------------------------------------------
@@ -125,6 +202,21 @@ export default function RadarOverlay({
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const texturesRef = useRef<Map<string, HTMLImageElement>>(new Map());
+
+  // Renderer: MapLibre with the basemap ("map"), or the plain 2D canvas when
+  // WebGL / MapLibre is unavailable ("2d", the borders-only radar of v1).
+  const [renderer, setRenderer] = useState<"pending" | "map" | "2d">("pending");
+  const mapBoxRef = useRef<HTMLDivElement | null>(null);
+  const mapRef = useRef<MapLibreMap | null>(null);
+  const [mapReady, setMapReady] = useState(false);
+  const [health, dispatchHealth] = useReducer(basemapHealth, BASEMAP_CONFIG, initialBasemapHealth);
+  // The map's real visible bounds after fitting the view (Web Mercator keeps
+  // the whole preset on screen, so one axis shows a little more than it).
+  const [viewBox, setViewBox] = useState<Bounds | null>(null);
+  // Radar frames redrawn for the current view in Mercator rows: blob URLs by frame.
+  const radarImagesRef = useRef<{ key: string; urls: Map<string, Promise<string>> }>({ key: "", urls: new Map() });
+  const stageScale = useStageScale();
+  const shownRadarRef = useRef<string>("");
 
   // Frames to play: newest 12, oldest first. Never interpolated.
   const frames = useMemo(() => loopFrames(latest?.frames ?? []) as RadarFrameInfo[], [latest]);
@@ -245,6 +337,7 @@ export default function RadarOverlay({
   // Draw: background, radar cropped to the view, county + state lines, warnings
   // -------------------------------------------------------------------------
   useEffect(() => {
+    if (renderer !== "2d") return;
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext("2d");
     if (!canvas || !ctx) return;
@@ -263,7 +356,182 @@ export default function RadarOverlay({
     }
     if (basemap) drawBasemap(ctx, basemap, bounds, cw, ch);
     if (!hidden && warnings) drawWarnings(ctx, alerts, bounds, cw, ch, warningsStale);
-  }, [currentFrame, bounds, basemap, alerts, warnings, warningsStale, hidden, loadedCount]);
+  }, [renderer, currentFrame, bounds, basemap, alerts, warnings, warningsStale, hidden, loadedCount]);
+
+  // -------------------------------------------------------------------------
+  // MapLibre: the map, its basemap health, the view, the radar and warnings
+  // -------------------------------------------------------------------------
+  useEffect(() => {
+    let cancelled = false;
+    let map: MapLibreMap | null = null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    (async () => {
+      if (!hasWebGL()) {
+        setRenderer("2d");
+        return;
+      }
+      try {
+        const maplibre = await loadMapLibre();
+        if (cancelled || !mapBoxRef.current) return;
+        map = new maplibre.Map({
+          container: mapBoxRef.current,
+          style: buildRadarStyle({ config: BASEMAP_CONFIG, origin: window.location.origin }) as never,
+          bounds: CONUS_BOUNDS,
+          interactive: false,
+          attributionControl: false, // the credit is drawn by the overlay, always on screen
+          fadeDuration: 0,
+          renderWorldCopies: false,
+          pixelRatio: 1, // the broadcast frame is 1920x1080
+          canvasContextAttributes: { preserveDrawingBuffer: true, antialias: true }, // snapshots read the canvas
+        });
+        mapRef.current = map;
+        setRenderer("map");
+        map.on("data", (e) => {
+          const ev = e as unknown as { dataType?: string; sourceId?: string; tile?: unknown };
+          if (ev.dataType === "source" && ev.sourceId === BASEMAP_SOURCE && ev.tile) dispatchHealth({ type: "tile" });
+        });
+        map.on("error", (e) => {
+          const ev = e as unknown as { sourceId?: string; tile?: unknown; error?: Error };
+          if (ev.sourceId === BASEMAP_SOURCE) dispatchHealth({ type: "error", tile: !!ev.tile });
+          else if (ev.sourceId !== RADAR_SOURCE) console.warn("[radar] map:", ev.error?.message ?? e);
+        });
+        timer = setTimeout(() => dispatchHealth({ type: "timeout" }), BASEMAP_TIMEOUT_MS);
+        map.once("load", () => !cancelled && setMapReady(true));
+        // For tests and capture scripts: "idle" once every tile and frame is drawn.
+        map.on("idle", () => mapBoxRef.current?.setAttribute("data-radar-idle", "true"));
+        map.on("dataloading", () => mapBoxRef.current?.setAttribute("data-radar-idle", "false"));
+        // Whatever moved the map (the view, a resize), redraw the radar for what is on screen.
+        map.on("moveend", () => {
+          const b = map?.getBounds();
+          if (b && !cancelled) setViewBox([b.getWest(), b.getSouth(), b.getEast(), b.getNorth()]);
+        });
+        // Dev only: capture scripts reach the map (never in a production build).
+        if (process.env.NODE_ENV !== "production") (window as unknown as { __derechoRadarMap?: MapLibreMap }).__derechoRadarMap = map;
+      } catch (err) {
+        console.warn("[radar] MapLibre unavailable, drawing the plain 2D radar:", err);
+        if (!cancelled) setRenderer("2d");
+      }
+    })();
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      mapRef.current = null;
+      if (process.env.NODE_ENV !== "production") delete (window as unknown as { __derechoRadarMap?: MapLibreMap }).__derechoRadarMap;
+      map?.remove();
+      for (const p of radarImagesRef.current.urls.values()) p.then((u) => URL.revokeObjectURL(u)).catch(() => {});
+      radarImagesRef.current = { key: "", urls: new Map() };
+    };
+  }, []);
+
+  // Census lines (counties below z9, and the fallback borders) once both are ready.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady || !basemap) return;
+    (map.getSource(CENSUS_SOURCES.counties) as GeoJSONSource | undefined)?.setData(asFeatureCollection(basemap.counties));
+    (map.getSource(CENSUS_SOURCES.states) as GeoJSONSource | undefined)?.setData(asFeatureCollection(basemap.states));
+    (map.getSource(CENSUS_SOURCES.nation) as GeoJSONSource | undefined)?.setData(asFeatureCollection(basemap.nation));
+  }, [mapReady, basemap]);
+
+  // Basemap tiles failed: plain borders, the radar keeps drawing.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady || health.status !== "fallback") return;
+    console.warn(`[radar] ${health.reason}: plain border fallback`);
+    const style = buildRadarStyle({ config: BASEMAP_CONFIG, origin: window.location.origin });
+    for (const [id, prop, value] of fallbackChanges(style)) {
+      if (!map.getLayer(id as string)) continue;
+      if (prop === "maxzoom") map.setLayerZoomRange(id as string, map.getLayer(id as string)?.minzoom ?? 0, value as number);
+      else map.setLayoutProperty(id as string, prop as never, value as never);
+    }
+  }, [mapReady, health.status, health.reason]);
+
+  // The view: fit the preset, remember what is really on screen.
+  const boundsKey = bounds.join(",");
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    map.resize();
+    map.fitBounds(bounds, { padding: 0, animate: false });
+    const b = map.getBounds();
+    setViewBox([b.getWest(), b.getSouth(), b.getEast(), b.getNorth()]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mapReady, boundsKey]);
+
+  // Radar frames for this view, redrawn in Mercator rows (nearest, no blending).
+  const viewKey = viewBox ? viewBox.map((v) => v.toFixed(5)).join(",") : "";
+  const radarImage = (frame: RadarFrameInfo): Promise<string> | null => {
+    const box = viewBox;
+    const img = texturesRef.current.get(frame.textureUrl);
+    if (!box || !frame.bounds || !img || !img.complete || img.naturalWidth === 0) return null;
+    const cache = radarImagesRef.current;
+    if (cache.key !== viewKey) {
+      for (const p of cache.urls.values()) p.then((u) => URL.revokeObjectURL(u)).catch(() => {});
+      radarImagesRef.current = { key: viewKey, urls: new Map() };
+    }
+    const urls = radarImagesRef.current.urls;
+    const hit = urls.get(frame.textureUrl);
+    if (hit) return hit;
+    const p = new Promise<string>((resolve, reject) => {
+      const out = document.createElement("canvas");
+      out.width = CANVAS_W;
+      out.height = CANVAS_H;
+      const ctx = out.getContext("2d");
+      if (!ctx) return reject(new Error("no 2d context"));
+      const plan = mercatorRowPlan(frame.bounds, box, CANVAS_W, CANVAS_H, img.naturalWidth, img.naturalHeight);
+      ctx.imageSmoothingEnabled = false; // keep palette steps exact
+      if (plan.dw > 0) {
+        for (let j = 0; j < plan.rows.length; j++) {
+          const sy = plan.rows[j];
+          if (sy >= 0) ctx.drawImage(img, plan.sx, sy, plan.sw, 1, plan.dx, j, plan.dw, 1);
+        }
+      }
+      out.toBlob((blob) => (blob ? resolve(URL.createObjectURL(blob)) : reject(new Error("radar frame encode failed"))), "image/png");
+    });
+    urls.set(frame.textureUrl, p);
+    p.catch(() => urls.delete(frame.textureUrl));
+    return p;
+  };
+
+  // Prepare every loaded frame for the loop in the background.
+  useEffect(() => {
+    if (renderer !== "map" || !viewBox) return;
+    for (const f of frames) radarImage(f);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [renderer, viewKey, frameKey, loadedCount]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady || !viewBox || !map.getLayer(RADAR_LAYER)) return;
+    if (hidden || !currentFrame) {
+      map.setLayoutProperty(RADAR_LAYER, "visibility", "none");
+      shownRadarRef.current = "";
+      return;
+    }
+    const p = radarImage(currentFrame);
+    if (!p) return;
+    let stale = false;
+    p.then((url) => {
+      if (stale || mapRef.current !== map) return;
+      const shown = `${url}|${viewKey}`;
+      if (shownRadarRef.current !== shown) {
+        (map.getSource(RADAR_SOURCE) as ImageSource | undefined)?.updateImage({ url, coordinates: boundsToCoords(viewBox) as never });
+        shownRadarRef.current = shown;
+      }
+      map.setLayoutProperty(RADAR_LAYER, "visibility", "visible");
+    }).catch(() => {});
+    return () => {
+      stale = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mapReady, viewKey, currentFrame, hidden, loadedCount]);
+
+  // Warning polygons: most severe on top, dimmed when the sync is stale.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    const shown = !hidden && warnings ? (drawOrder(alerts) as NwsAlert[]) : [];
+    (map.getSource(WARNINGS_SOURCE) as GeoJSONSource | undefined)?.setData(warningsGeoJSON(shown, alertTierColour, warningsStale, STALE_ALPHA) as never);
+  }, [mapReady, alerts, warnings, warningsStale, hidden]);
 
   // -------------------------------------------------------------------------
   // Snapshot every 30 s (and on view change) through the server-side route.
@@ -279,7 +547,7 @@ export default function RadarOverlay({
   useEffect(() => {
     const capture = async () => {
       const s = snapRef.current;
-      const canvas = canvasRef.current;
+      const canvas = mapRef.current ? mapRef.current.getCanvas() : canvasRef.current;
       if (!canvas) return;
       let image: string;
       try {
@@ -323,13 +591,29 @@ export default function RadarOverlay({
 
   return (
     <div className="absolute inset-0 overflow-hidden" style={{ background: RADAR_PALETTE.background, zIndex: 0 }}>
-      <canvas
-        ref={canvasRef}
-        className="absolute inset-0"
-        width={CANVAS_W}
-        height={CANVAS_H}
-        style={{ width: "100%", height: "100%", display: "block" }}
-      />
+      {renderer === "2d" ? (
+        <canvas
+          ref={canvasRef}
+          className="absolute inset-0"
+          width={CANVAS_W}
+          height={CANVAS_H}
+          style={{ width: "100%", height: "100%", display: "block" }}
+        />
+      ) : (
+        <div
+          className="absolute left-0 top-0"
+          style={{ width: CANVAS_W, height: CANVAS_H, transform: `scale(${stageScale})`, transformOrigin: "0 0" }}
+        >
+          <div ref={mapBoxRef} data-radar-map={health.status} style={{ position: "absolute", inset: 0 }} />
+        </div>
+      )}
+      <div
+        data-radar-attribution
+        className="absolute bottom-4 right-4 px-2 py-1 rounded text-[13px] leading-[18px] font-sans whitespace-nowrap"
+        style={{ color: ATTRIBUTION_TEXT, background: ATTRIBUTION_BG }}
+      >
+        {attributionText(renderer === "2d" ? "2d" : health.status)}
+      </div>
       {label && (
         <div className="absolute bottom-4 left-4 flex items-center gap-2 text-[14px] font-mono">
           <span className="px-2 py-1 rounded bg-black/40" style={{ color: RADAR_PALETTE.labels }}>
