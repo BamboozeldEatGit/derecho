@@ -57,7 +57,7 @@ Agent Mode and the freeze switch: `voice:get-status`, `voice:set-on-air`
 (`null` = nobody on air, which mutes the presenters) and `voice:stop-all`
 (same as `voice.stop`: stop now and clear the queue).
 
-Events (default namespace and `/agent` as `agent.event`): `voice.queued`, `voice.started`, `voice.done`, `voice.cut`, `voice.error`, `voice.warning`, `voice.mode`, `voice.stopped`, `voice.onAir`; `voice.level` on both namespaces.
+Events (default namespace and `/agent` as `agent.event`): `voice.queued`, `voice.started`, `voice.done`, `voice.cut`, `voice.error`, `voice.warning`, `voice.mode`, `voice.stopped`, `voice.onAir`; `voice.level` on both namespaces. `voice.queued` carries `words` and `estMs` (a speech-length estimate), and `voice.sentence` (`id`, `index`, `of`, `durationMs` of the sentence about to play, `restEstMs` for the rest of the line) feeds the show runner's look-ahead buffer (docs/SHOW-RUNNER.md, "Continuous talk"). Two `handoff` (front) lines keep their order: Gale's handoff line, then Cheif's bridge.
 
 ## Ring
 

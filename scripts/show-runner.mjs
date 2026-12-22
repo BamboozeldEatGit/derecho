@@ -13,8 +13,13 @@
 // SHOW_RUNNER_HOST (127.0.0.1), SHOW_RUNNER_CHEIF_URL (http://127.0.0.1:2101),
 // SHOW_RUNNER_GALE_URL (http://127.0.0.1:2102), SHOW_RUNNER_MERGE_MS (1500),
 // SHOW_RUNNER_QUEUE_CAP (20), SHOW_RUNNER_QUEUE_TTL_SECONDS (600),
-// SHOW_RUNNER_DEDUPE_HOURS (12), SHOW_RUNNER_POLL_MS (1000),
-// SHOW_RUNNER_HANDBACK (on), SHOW_RUNNER_HANDBACK_SECONDS (20),
+// SHOW_RUNNER_DEDUPE_HOURS (12),
+// SHOW_RUNNER_HANDBACK (on), SHOW_RUNNER_HANDBACK_SECONDS (3),
+// SHOW_RUNNER_BRIDGES (on), SHOW_RUNNER_STALL_SECONDS (25), SHOW_RUNNER_TURN_TIMEOUT_SECONDS (45),
+// SHOW_RUNNER_SILENCE_LOG_SECONDS (5), SHOW_RUNNER_LOOKAHEAD (on), SHOW_RUNNER_LOOKAHEAD_SECONDS (40),
+// SHOW_RUNNER_CUE_TIMEOUT_SECONDS (60), SHOW_RUNNER_BRIDGE_POOL (on), SHOW_RUNNER_BRIDGE_AT_SECONDS (3),
+// SHOW_RUNNER_BRIDGE_NO_REPEAT_MINUTES (5), SHOW_RUNNER_MS_PER_WORD (400), SHOW_RUNNER_POLL_MS (500)
+// (continuous talk and handoffs without dead air, docs/SHOW-RUNNER.md),
 // SHOW_RUNNER_GALE_SEGMENTS (on), SHOW_RUNNER_GALE_SEGMENT_SECONDS (60),
 // SHOW_RUNNER_ASK_METEOROLOGIST (on), SHOW_RUNNER_GALE_MET_URL (http://127.0.0.1:2104),
 // SHOW_RUNNER_ASK_CAMERA_SCOUT (on), SHOW_RUNNER_CAMERA_SCOUT_URL (http://127.0.0.1:2105);
@@ -69,7 +74,20 @@ if ((env.SHOW_RUNNER || "").toLowerCase() === "off") {
     camerasAuto: () => autoState({ env }).enabled,
     handback: (env.SHOW_RUNNER_HANDBACK || "on").toLowerCase() !== "off",
     segments: (env.SHOW_RUNNER_GALE_SEGMENTS || "on").toLowerCase() !== "off",
-    handbackMs: num(env.SHOW_RUNNER_HANDBACK_SECONDS, 20) * 1000,
+    handbackMs: num(env.SHOW_RUNNER_HANDBACK_SECONDS, 3) * 1000,
+    // Handoffs without dead air (docs/SHOW-RUNNER.md): bridge lines, stalled turns, silence log.
+    bridges: (env.SHOW_RUNNER_BRIDGES || "on").toLowerCase() !== "off",
+    stallMs: num(env.SHOW_RUNNER_STALL_SECONDS, 25) * 1000,
+    turnTimeoutMs: num(env.SHOW_RUNNER_TURN_TIMEOUT_SECONDS, 45) * 1000,
+    silenceLogMs: num(env.SHOW_RUNNER_SILENCE_LOG_SECONDS, 5) * 1000,
+    // Continuous talk (docs/SHOW-RUNNER.md): look-ahead cues and the instant bridge pool.
+    lookahead: (env.SHOW_RUNNER_LOOKAHEAD || "on").toLowerCase() !== "off",
+    lookaheadMs: num(env.SHOW_RUNNER_LOOKAHEAD_SECONDS, 40) * 1000,
+    cueTimeoutMs: num(env.SHOW_RUNNER_CUE_TIMEOUT_SECONDS, 60) * 1000,
+    bridgePool: (env.SHOW_RUNNER_BRIDGE_POOL || "on").toLowerCase() !== "off",
+    bridgeAtMs: num(env.SHOW_RUNNER_BRIDGE_AT_SECONDS, 3) * 1000,
+    bridgeNoRepeatMs: num(env.SHOW_RUNNER_BRIDGE_NO_REPEAT_MINUTES, 5) * 60_000,
+    msPerWord: num(env.SHOW_RUNNER_MS_PER_WORD, 400),
     galeSegmentMs: num(env.SHOW_RUNNER_GALE_SEGMENT_SECONDS, 60) * 1000,
     // No dead air (docs/SHOW-RUNNER.md, "No dead air").
     fillers: (env.SHOW_RUNNER_FILLERS || "on").toLowerCase() !== "off",
@@ -99,6 +117,9 @@ if ((env.SHOW_RUNNER || "").toLowerCase() === "off") {
       return hubCommand({ url: hubUrl, key: k, command, args });
     },
     mergeMs: num(env.SHOW_RUNNER_MERGE_MS, 1500),
+    // Scene policy (lib/show-runner/scene-policy.mjs).
+    scenePolicy: (env.SCENE_POLICY || "on").toLowerCase() === "off" ? "off" : "on",
+    sceneMinSeconds: num(env.SCENE_MIN_SECONDS, 20),
     queueCap: num(env.SHOW_RUNNER_QUEUE_CAP, 20),
     queueTtlMs: num(env.SHOW_RUNNER_QUEUE_TTL_SECONDS, 600) * 1000,
     dedupeTtlMs: num(env.SHOW_RUNNER_DEDUPE_HOURS, 12) * 3600_000,
@@ -121,7 +142,14 @@ if ((env.SHOW_RUNNER || "").toLowerCase() === "off") {
     onConnect: () => void runner.reconcile(),
   });
 
-  const timer = setInterval(() => void runner.tick(), num(env.SHOW_RUNNER_POLL_MS, 1000));
+  // 500 ms: the bridge pool must see the buffer run low within a second (continuous talk). A tick
+  // still running when the next is due is skipped, never stacked.
+  let ticking = false;
+  const timer = setInterval(() => {
+    if (ticking) return;
+    ticking = true;
+    void runner.tick().finally(() => (ticking = false));
+  }, num(env.SHOW_RUNNER_POLL_MS, 500));
 
   const server = createServer(async (req, res) => {
     const send = (status, body) => {

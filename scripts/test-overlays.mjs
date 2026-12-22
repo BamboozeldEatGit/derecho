@@ -345,61 +345,92 @@ console.log("\n8. Presenter overlay tools");
   check("headlineProblem: a name other than the alertType is refused; non-alert headlines are free", !!headlineProblem({ headline: "Severe Thunderstorm Warning", alertType: "Tornado Warning" }) && headlineProblem({ headline: "Tonight's storms" }) === null && headlineProblem({ headline: "Tornado Emergency", alertType: "Tornado Warning" }) === null);
 }
 
-  // ---------------------------------------------------------------------------
-  // 9. Alert box auto-hide (ALERT_BOX_SECONDS)
-  console.log("\n9. Alert box auto-hide (ALERT_BOX_SECONDS)");
-  {
-    // Create a minimal alert object (like from NWS feed)
-    const mockAlert = {
-      id: "test-alert-1",
-      event: "Tornado Warning",
-      areaDesc: "Test, ST",
-      headline: "Test warning",
-      sent: new Date().toISOString(),
-      effective: new Date().toISOString(),
-      expires: new Date(Date.now() + 3600000).toISOString(),
-      urgency: "Immediate",
-      severity: "Extreme",
-      certainty: "Observed",
-      urgency: "Immediate",
-      areas: ["Test, ST"],
-      vtec: [],
-      impactTags: {},
-      _text: ""
+// ---------------------------------------------------------------------------
+// 9. Alert box auto-hide (ALERT_BOX_SECONDS), through the real alert sync
+console.log("\n9. Alert box auto-hide (ALERT_BOX_SECONDS)");
+{
+  const { createAlertSync, DEFAULTS: SYNC_DEFAULTS } = await import("../lib/alerts/sync.mjs");
+  const { parseArea } = await import("../lib/alerts/area.mjs");
+  const feats = snapshotBody(set, coffeeSnap).features;
+  const tor = feats.find((f) => f.properties.event === "Tornado Warning" && /Coffee/.test(f.properties.areaDesc));
+  const baseline = feats.filter((f) => f !== tor);
+  /** A sync on a test clock: poll 1 is the baseline (no Coffee warning), poll 2 brings it. */
+  function makeSync(alertBoxSeconds) {
+    let t = coffeeSnap.ms - 60_000;
+    let features = baseline;
+    const timers = [];
+    const published = [];
+    const events = [];
+    const sync = createAlertSync({
+      feed: { mode: "replay", source: "test", fetch: async () => ({ status: 200, features }) },
+      area: parseArea("ALL"),
+      now: () => t,
+      publish: (d) => published.push(d),
+      emit: (e, p) => events.push({ e, p }),
+      alertBoxSeconds,
+      setTimer: (fn, ms) => (timers.push({ fn, ms }), timers.length),
+      clearTimer: (id) => timers[id - 1] && (timers[id - 1].fn = null),
+    });
+    return {
+      sync, published, events, timers,
+      at: (ms) => (t = ms),
+      bring: () => (features = feats),
+      fireBoxTimer: () => {
+        const tm = [...timers].reverse().find((x) => x.fn && x.ms < 45_000);
+        if (!tm) return false;
+        const fn = tm.fn;
+        tm.fn = null;
+        fn();
+        return true;
+      },
     };
-
-    const startMs = Date.now();
-    const box = boxItem(mockAlert, { timeZone: "America/Chicago", kind: "new" });
-    box.addedAtMs = startMs - 1000; // 1 second ago
-
-    // Test: box item added to queue
-    let boxQueue = [box];
-    const alertBoxMs = 5000; // 5 seconds
-
-    // Simulate time passing: 3 seconds (should still be in queue)
-    let nowMs = startMs + 3000;
-    let filtered = boxQueue.filter((b) => nowMs - b.addedAtMs < 5000);
-    check("box item stays in queue at 3s (less than 5s)", filtered.length === 1);
-
-    // Simulate time passing: 6 seconds (should be removed)
-    nowMs = startMs + 6000;
-    filtered = boxQueue.filter((b) => nowMs - b.addedAtMs < 5000);
-    check("box item removed after 6s (more than 5s)", filtered.length === 0);
-
-    // Test ALERT_BOX_SECONDS=0 disables auto-hide
-    const alertBoxMsZero = 0;
-    boxQueue = [box];
-    boxQueue[0].addedAtMs = nowMs - 10000; // 10 seconds ago
-    // When alertBoxSeconds=0, no filtering happens (items stay in queue)
-    filtered = boxQueue; // No filtering when alertBoxSeconds=0
-    check("ALERT_BOX_SECONDS=0 disables auto-hide (0 means no limit)", filtered.length === 1);
-
-    // Test ALERT_BOX_SECONDS from env
-    process.env.ALERT_BOX_SECONDS = "3";
-    const alertBoxMsEnv = (Number(process.env.ALERT_BOX_SECONDS) || 5) * 1000;
-    check("ALERT_BOX_SECONDS env var is read correctly", alertBoxMsEnv === 3000);
-    delete process.env.ALERT_BOX_SECONDS;
   }
+  check("default ALERT_BOX_SECONDS is 5", SYNC_DEFAULTS.alertBoxSeconds === 5);
+  {
+    const s = makeSync(undefined);
+    await s.sync.tick();
+    s.bring();
+    s.at(coffeeSnap.ms);
+    const d1 = (await s.sync.tick()).data;
+    check("a new warning raises the box", d1.box.queue.some((b) => /Coffee/.test((b.areas ?? []).join(" "))), d1.box.queue);
+    s.at(coffeeSnap.ms + 3000);
+    check("still in the box at 3 s (poll on the same feed)", (await s.sync.tick()).data.box.queue.length === 1);
+    s.at(coffeeSnap.ms + 5000);
+    check("out of the box at 5 s", (await s.sync.tick()).data.box.queue.length === 0);
+    check("only alert.new / alert.update / alert.end events (no box event; nothing reads one)", s.events.every((x) => ["alert.new", "alert.update", "alert.end"].includes(x.e)), [...new Set(s.events.map((x) => x.e))]);
+  }
+  {
+    // Between polls (30-60 s apart) the running sync republishes when the box time is up.
+    const s = makeSync(5);
+    await s.sync.tick();
+    s.bring();
+    s.at(coffeeSnap.ms);
+    s.sync.start();
+    await new Promise((r) => setImmediate(r));
+    const shown = s.published.at(-1);
+    check("running sync: the box is up after the poll", shown.box.queue.length === 1);
+    const boxTimer = s.timers.find((x) => x.fn && x.ms === 5000);
+    check("running sync: a box timer is set for 5 s (real time at speed 1)", !!boxTimer, s.timers.map((x) => x.ms));
+    s.at(coffeeSnap.ms + 5000);
+    const n = s.published.length;
+    check("box timer fires", s.fireBoxTimer());
+    check("... and republishes with the box empty, before the next poll", s.published.length === n + 1 && s.published.at(-1).box.queue.length === 0 && s.published.at(-1).counter.totals.all === shown.counter.totals.all);
+    s.sync.stop();
+  }
+  {
+    const s = makeSync(0);
+    await s.sync.tick();
+    s.bring();
+    s.at(coffeeSnap.ms);
+    await s.sync.tick();
+    s.at(coffeeSnap.ms + 9 * 60_000);
+    check("ALERT_BOX_SECONDS=0: the old 10-minute window (still up at 9 min)", (await s.sync.tick()).data.box.queue.length === 1);
+    s.at(coffeeSnap.ms + 10 * 60_000);
+    check("ALERT_BOX_SECONDS=0: gone at 10 min", (await s.sync.tick()).data.box.queue.length === 0);
+  }
+  const src = (await import("node:fs")).readFileSync(join(ROOT, "scripts/alert-sync.mjs"), "utf8");
+  check("scripts/alert-sync.mjs passes ALERT_BOX_SECONDS to the sync", /alertBoxSeconds:\s*process\.env\.ALERT_BOX_SECONDS/.test(src));
+}
 
 rmSync(tmp, { recursive: true, force: true });
 console.log(`\n${passed} passed, ${failed} failed`);
