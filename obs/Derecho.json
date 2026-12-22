@@ -1,0 +1,1428 @@
+{
+  "name": "Derecho",
+  "current_scene": "Radar Wide",
+  "current_program_scene": "Radar Wide",
+  "scene_order": [
+    {
+      "name": "Radar Wide"
+    },
+    {
+      "name": "Warning Focus"
+    },
+    {
+      "name": "Split View"
+    },
+    {
+      "name": "Multi-Cam"
+    },
+    {
+      "name": "Outlook"
+    },
+    {
+      "name": "Quiet Weather"
+    },
+    {
+      "name": "Standby"
+    }
+  ],
+  "sources": [
+    {
+      "name": "Radar Wide",
+      "uuid": "77b5c328-ff27-4b5f-980f-d60473259dea",
+      "id": "scene",
+      "versioned_id": "scene",
+      "enabled": true,
+      "mixers": 0,
+      "muted": false,
+      "volume": 1.0,
+      "balance": 0.5,
+      "sync": 0,
+      "flags": 0,
+      "monitoring_type": 0,
+      "push-to-mute": false,
+      "push-to-talk": false,
+      "private_settings": {},
+      "hotkeys": {},
+      "settings": {
+        "custom_size": false,
+        "id_counter": 3,
+        "items": [
+          {
+            "name": "Derecho overlays",
+            "source_uuid": "b9297cc4-5562-48a6-b60c-d6a4f3a15908",
+            "visible": true,
+            "locked": true,
+            "rot": 0.0,
+            "scale_ref": {
+              "x": 1920.0,
+              "y": 1080.0
+            },
+            "align": 5,
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "bounds_crop": false,
+            "crop_left": 0,
+            "crop_top": 0,
+            "crop_right": 0,
+            "crop_bottom": 0,
+            "id": 1,
+            "group_item_backup": false,
+            "pos": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "pos_rel": {
+              "x": -1.7777777,
+              "y": -1.0
+            },
+            "scale": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "scale_rel": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "bounds": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "bounds_rel": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "scale_filter": "disable",
+            "blend_method": "default",
+            "blend_type": "normal",
+            "show_transition": {
+              "duration": 0
+            },
+            "hide_transition": {
+              "duration": 0
+            },
+            "private_settings": {}
+          },
+          {
+            "name": "Derecho voice",
+            "source_uuid": "50b80c5c-1c0f-476f-85bc-8617c04db3a1",
+            "visible": true,
+            "locked": true,
+            "rot": 0.0,
+            "scale_ref": {
+              "x": 1920.0,
+              "y": 1080.0
+            },
+            "align": 5,
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "bounds_crop": false,
+            "crop_left": 0,
+            "crop_top": 0,
+            "crop_right": 0,
+            "crop_bottom": 0,
+            "id": 2,
+            "group_item_backup": false,
+            "pos": {
+              "x": 0.0,
+              "y": 1080.0
+            },
+            "pos_rel": {
+              "x": -1.7777777,
+              "y": -1.0
+            },
+            "scale": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "scale_rel": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "bounds": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "bounds_rel": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "scale_filter": "disable",
+            "blend_method": "default",
+            "blend_type": "normal",
+            "show_transition": {
+              "duration": 0
+            },
+            "hide_transition": {
+              "duration": 0
+            },
+            "private_settings": {}
+          }
+        ]
+      },
+      "filters": [],
+      "deinterlace_mode": 0,
+      "deinterlace_field_order": 0,
+      "prev_ver": 503447554
+    },
+    {
+      "name": "Warning Focus",
+      "uuid": "809b1063-77d8-495a-bbff-924ce3682f8e",
+      "id": "scene",
+      "versioned_id": "scene",
+      "enabled": true,
+      "mixers": 0,
+      "muted": false,
+      "volume": 1.0,
+      "balance": 0.5,
+      "sync": 0,
+      "flags": 0,
+      "monitoring_type": 0,
+      "push-to-mute": false,
+      "push-to-talk": false,
+      "private_settings": {},
+      "hotkeys": {},
+      "settings": {
+        "custom_size": false,
+        "id_counter": 3,
+        "items": [
+          {
+            "name": "Derecho overlays",
+            "source_uuid": "b9297cc4-5562-48a6-b60c-d6a4f3a15908",
+            "visible": true,
+            "locked": true,
+            "rot": 0.0,
+            "scale_ref": {
+              "x": 1920.0,
+              "y": 1080.0
+            },
+            "align": 5,
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "bounds_crop": false,
+            "crop_left": 0,
+            "crop_top": 0,
+            "crop_right": 0,
+            "crop_bottom": 0,
+            "id": 1,
+            "group_item_backup": false,
+            "pos": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "pos_rel": {
+              "x": -1.7777777,
+              "y": -1.0
+            },
+            "scale": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "scale_rel": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "bounds": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "bounds_rel": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "scale_filter": "disable",
+            "blend_method": "default",
+            "blend_type": "normal",
+            "show_transition": {
+              "duration": 0
+            },
+            "hide_transition": {
+              "duration": 0
+            },
+            "private_settings": {}
+          },
+          {
+            "name": "Derecho voice",
+            "source_uuid": "50b80c5c-1c0f-476f-85bc-8617c04db3a1",
+            "visible": true,
+            "locked": true,
+            "rot": 0.0,
+            "scale_ref": {
+              "x": 1920.0,
+              "y": 1080.0
+            },
+            "align": 5,
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "bounds_crop": false,
+            "crop_left": 0,
+            "crop_top": 0,
+            "crop_right": 0,
+            "crop_bottom": 0,
+            "id": 2,
+            "group_item_backup": false,
+            "pos": {
+              "x": 0.0,
+              "y": 1080.0
+            },
+            "pos_rel": {
+              "x": -1.7777777,
+              "y": -1.0
+            },
+            "scale": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "scale_rel": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "bounds": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "bounds_rel": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "scale_filter": "disable",
+            "blend_method": "default",
+            "blend_type": "normal",
+            "show_transition": {
+              "duration": 0
+            },
+            "hide_transition": {
+              "duration": 0
+            },
+            "private_settings": {}
+          }
+        ]
+      },
+      "filters": [],
+      "deinterlace_mode": 0,
+      "deinterlace_field_order": 0,
+      "prev_ver": 503447554
+    },
+    {
+      "name": "Split View",
+      "uuid": "2b4240bf-8541-4552-92a7-aafb99e87064",
+      "id": "scene",
+      "versioned_id": "scene",
+      "enabled": true,
+      "mixers": 0,
+      "muted": false,
+      "volume": 1.0,
+      "balance": 0.5,
+      "sync": 0,
+      "flags": 0,
+      "monitoring_type": 0,
+      "push-to-mute": false,
+      "push-to-talk": false,
+      "private_settings": {},
+      "hotkeys": {},
+      "settings": {
+        "custom_size": false,
+        "id_counter": 4,
+        "items": [
+          {
+            "name": "Split View content (PLACEHOLDER)",
+            "source_uuid": "bf9d25a8-55d6-4f23-981e-19eee9ecb126",
+            "visible": true,
+            "locked": true,
+            "rot": 0.0,
+            "scale_ref": {
+              "x": 1920.0,
+              "y": 1080.0
+            },
+            "align": 5,
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "bounds_crop": false,
+            "crop_left": 0,
+            "crop_top": 0,
+            "crop_right": 0,
+            "crop_bottom": 0,
+            "id": 1,
+            "group_item_backup": false,
+            "pos": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "pos_rel": {
+              "x": -1.7777777,
+              "y": -1.0
+            },
+            "scale": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "scale_rel": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "bounds": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "bounds_rel": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "scale_filter": "disable",
+            "blend_method": "default",
+            "blend_type": "normal",
+            "show_transition": {
+              "duration": 0
+            },
+            "hide_transition": {
+              "duration": 0
+            },
+            "private_settings": {}
+          },
+          {
+            "name": "Derecho overlays",
+            "source_uuid": "b9297cc4-5562-48a6-b60c-d6a4f3a15908",
+            "visible": true,
+            "locked": true,
+            "rot": 0.0,
+            "scale_ref": {
+              "x": 1920.0,
+              "y": 1080.0
+            },
+            "align": 5,
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "bounds_crop": false,
+            "crop_left": 0,
+            "crop_top": 0,
+            "crop_right": 0,
+            "crop_bottom": 0,
+            "id": 2,
+            "group_item_backup": false,
+            "pos": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "pos_rel": {
+              "x": -1.7777777,
+              "y": -1.0
+            },
+            "scale": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "scale_rel": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "bounds": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "bounds_rel": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "scale_filter": "disable",
+            "blend_method": "default",
+            "blend_type": "normal",
+            "show_transition": {
+              "duration": 0
+            },
+            "hide_transition": {
+              "duration": 0
+            },
+            "private_settings": {}
+          },
+          {
+            "name": "Derecho voice",
+            "source_uuid": "50b80c5c-1c0f-476f-85bc-8617c04db3a1",
+            "visible": true,
+            "locked": true,
+            "rot": 0.0,
+            "scale_ref": {
+              "x": 1920.0,
+              "y": 1080.0
+            },
+            "align": 5,
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "bounds_crop": false,
+            "crop_left": 0,
+            "crop_top": 0,
+            "crop_right": 0,
+            "crop_bottom": 0,
+            "id": 3,
+            "group_item_backup": false,
+            "pos": {
+              "x": 0.0,
+              "y": 1080.0
+            },
+            "pos_rel": {
+              "x": -1.7777777,
+              "y": -1.0
+            },
+            "scale": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "scale_rel": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "bounds": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "bounds_rel": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "scale_filter": "disable",
+            "blend_method": "default",
+            "blend_type": "normal",
+            "show_transition": {
+              "duration": 0
+            },
+            "hide_transition": {
+              "duration": 0
+            },
+            "private_settings": {}
+          }
+        ]
+      },
+      "filters": [],
+      "deinterlace_mode": 0,
+      "deinterlace_field_order": 0,
+      "prev_ver": 503447554
+    },
+    {
+      "name": "Multi-Cam",
+      "uuid": "a880ade9-0e0f-4b23-a333-4b5b51aff02e",
+      "id": "scene",
+      "versioned_id": "scene",
+      "enabled": true,
+      "mixers": 0,
+      "muted": false,
+      "volume": 1.0,
+      "balance": 0.5,
+      "sync": 0,
+      "flags": 0,
+      "monitoring_type": 0,
+      "push-to-mute": false,
+      "push-to-talk": false,
+      "private_settings": {},
+      "hotkeys": {},
+      "settings": {
+        "custom_size": false,
+        "id_counter": 4,
+        "items": [
+          {
+            "name": "Multi-Cam content (PLACEHOLDER)",
+            "source_uuid": "137ade46-603d-4ae3-a86a-4c1669e35972",
+            "visible": true,
+            "locked": true,
+            "rot": 0.0,
+            "scale_ref": {
+              "x": 1920.0,
+              "y": 1080.0
+            },
+            "align": 5,
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "bounds_crop": false,
+            "crop_left": 0,
+            "crop_top": 0,
+            "crop_right": 0,
+            "crop_bottom": 0,
+            "id": 1,
+            "group_item_backup": false,
+            "pos": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "pos_rel": {
+              "x": -1.7777777,
+              "y": -1.0
+            },
+            "scale": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "scale_rel": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "bounds": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "bounds_rel": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "scale_filter": "disable",
+            "blend_method": "default",
+            "blend_type": "normal",
+            "show_transition": {
+              "duration": 0
+            },
+            "hide_transition": {
+              "duration": 0
+            },
+            "private_settings": {}
+          },
+          {
+            "name": "Derecho overlays",
+            "source_uuid": "b9297cc4-5562-48a6-b60c-d6a4f3a15908",
+            "visible": true,
+            "locked": true,
+            "rot": 0.0,
+            "scale_ref": {
+              "x": 1920.0,
+              "y": 1080.0
+            },
+            "align": 5,
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "bounds_crop": false,
+            "crop_left": 0,
+            "crop_top": 0,
+            "crop_right": 0,
+            "crop_bottom": 0,
+            "id": 2,
+            "group_item_backup": false,
+            "pos": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "pos_rel": {
+              "x": -1.7777777,
+              "y": -1.0
+            },
+            "scale": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "scale_rel": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "bounds": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "bounds_rel": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "scale_filter": "disable",
+            "blend_method": "default",
+            "blend_type": "normal",
+            "show_transition": {
+              "duration": 0
+            },
+            "hide_transition": {
+              "duration": 0
+            },
+            "private_settings": {}
+          },
+          {
+            "name": "Derecho voice",
+            "source_uuid": "50b80c5c-1c0f-476f-85bc-8617c04db3a1",
+            "visible": true,
+            "locked": true,
+            "rot": 0.0,
+            "scale_ref": {
+              "x": 1920.0,
+              "y": 1080.0
+            },
+            "align": 5,
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "bounds_crop": false,
+            "crop_left": 0,
+            "crop_top": 0,
+            "crop_right": 0,
+            "crop_bottom": 0,
+            "id": 3,
+            "group_item_backup": false,
+            "pos": {
+              "x": 0.0,
+              "y": 1080.0
+            },
+            "pos_rel": {
+              "x": -1.7777777,
+              "y": -1.0
+            },
+            "scale": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "scale_rel": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "bounds": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "bounds_rel": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "scale_filter": "disable",
+            "blend_method": "default",
+            "blend_type": "normal",
+            "show_transition": {
+              "duration": 0
+            },
+            "hide_transition": {
+              "duration": 0
+            },
+            "private_settings": {}
+          }
+        ]
+      },
+      "filters": [],
+      "deinterlace_mode": 0,
+      "deinterlace_field_order": 0,
+      "prev_ver": 503447554
+    },
+    {
+      "name": "Outlook",
+      "uuid": "5a3d98d3-7bb8-4f3c-a896-44bfa663fe1b",
+      "id": "scene",
+      "versioned_id": "scene",
+      "enabled": true,
+      "mixers": 0,
+      "muted": false,
+      "volume": 1.0,
+      "balance": 0.5,
+      "sync": 0,
+      "flags": 0,
+      "monitoring_type": 0,
+      "push-to-mute": false,
+      "push-to-talk": false,
+      "private_settings": {},
+      "hotkeys": {},
+      "settings": {
+        "custom_size": false,
+        "id_counter": 4,
+        "items": [
+          {
+            "name": "Outlook content (PLACEHOLDER)",
+            "source_uuid": "3a6bb727-67d1-4fb5-bc28-a97ae6383a2b",
+            "visible": true,
+            "locked": true,
+            "rot": 0.0,
+            "scale_ref": {
+              "x": 1920.0,
+              "y": 1080.0
+            },
+            "align": 5,
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "bounds_crop": false,
+            "crop_left": 0,
+            "crop_top": 0,
+            "crop_right": 0,
+            "crop_bottom": 0,
+            "id": 1,
+            "group_item_backup": false,
+            "pos": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "pos_rel": {
+              "x": -1.7777777,
+              "y": -1.0
+            },
+            "scale": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "scale_rel": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "bounds": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "bounds_rel": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "scale_filter": "disable",
+            "blend_method": "default",
+            "blend_type": "normal",
+            "show_transition": {
+              "duration": 0
+            },
+            "hide_transition": {
+              "duration": 0
+            },
+            "private_settings": {}
+          },
+          {
+            "name": "Derecho overlays",
+            "source_uuid": "b9297cc4-5562-48a6-b60c-d6a4f3a15908",
+            "visible": true,
+            "locked": true,
+            "rot": 0.0,
+            "scale_ref": {
+              "x": 1920.0,
+              "y": 1080.0
+            },
+            "align": 5,
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "bounds_crop": false,
+            "crop_left": 0,
+            "crop_top": 0,
+            "crop_right": 0,
+            "crop_bottom": 0,
+            "id": 2,
+            "group_item_backup": false,
+            "pos": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "pos_rel": {
+              "x": -1.7777777,
+              "y": -1.0
+            },
+            "scale": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "scale_rel": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "bounds": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "bounds_rel": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "scale_filter": "disable",
+            "blend_method": "default",
+            "blend_type": "normal",
+            "show_transition": {
+              "duration": 0
+            },
+            "hide_transition": {
+              "duration": 0
+            },
+            "private_settings": {}
+          },
+          {
+            "name": "Derecho voice",
+            "source_uuid": "50b80c5c-1c0f-476f-85bc-8617c04db3a1",
+            "visible": true,
+            "locked": true,
+            "rot": 0.0,
+            "scale_ref": {
+              "x": 1920.0,
+              "y": 1080.0
+            },
+            "align": 5,
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "bounds_crop": false,
+            "crop_left": 0,
+            "crop_top": 0,
+            "crop_right": 0,
+            "crop_bottom": 0,
+            "id": 3,
+            "group_item_backup": false,
+            "pos": {
+              "x": 0.0,
+              "y": 1080.0
+            },
+            "pos_rel": {
+              "x": -1.7777777,
+              "y": -1.0
+            },
+            "scale": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "scale_rel": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "bounds": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "bounds_rel": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "scale_filter": "disable",
+            "blend_method": "default",
+            "blend_type": "normal",
+            "show_transition": {
+              "duration": 0
+            },
+            "hide_transition": {
+              "duration": 0
+            },
+            "private_settings": {}
+          }
+        ]
+      },
+      "filters": [],
+      "deinterlace_mode": 0,
+      "deinterlace_field_order": 0,
+      "prev_ver": 503447554
+    },
+    {
+      "name": "Quiet Weather",
+      "uuid": "91551acf-c113-45ee-938f-050bc25af08c",
+      "id": "scene",
+      "versioned_id": "scene",
+      "enabled": true,
+      "mixers": 0,
+      "muted": false,
+      "volume": 1.0,
+      "balance": 0.5,
+      "sync": 0,
+      "flags": 0,
+      "monitoring_type": 0,
+      "push-to-mute": false,
+      "push-to-talk": false,
+      "private_settings": {},
+      "hotkeys": {},
+      "settings": {
+        "custom_size": false,
+        "id_counter": 4,
+        "items": [
+          {
+            "name": "Quiet Weather content (PLACEHOLDER)",
+            "source_uuid": "d8ff4e26-09c6-4cd1-b056-a75dab65b2a1",
+            "visible": true,
+            "locked": true,
+            "rot": 0.0,
+            "scale_ref": {
+              "x": 1920.0,
+              "y": 1080.0
+            },
+            "align": 5,
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "bounds_crop": false,
+            "crop_left": 0,
+            "crop_top": 0,
+            "crop_right": 0,
+            "crop_bottom": 0,
+            "id": 1,
+            "group_item_backup": false,
+            "pos": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "pos_rel": {
+              "x": -1.7777777,
+              "y": -1.0
+            },
+            "scale": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "scale_rel": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "bounds": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "bounds_rel": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "scale_filter": "disable",
+            "blend_method": "default",
+            "blend_type": "normal",
+            "show_transition": {
+              "duration": 0
+            },
+            "hide_transition": {
+              "duration": 0
+            },
+            "private_settings": {}
+          },
+          {
+            "name": "Derecho overlays",
+            "source_uuid": "b9297cc4-5562-48a6-b60c-d6a4f3a15908",
+            "visible": true,
+            "locked": true,
+            "rot": 0.0,
+            "scale_ref": {
+              "x": 1920.0,
+              "y": 1080.0
+            },
+            "align": 5,
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "bounds_crop": false,
+            "crop_left": 0,
+            "crop_top": 0,
+            "crop_right": 0,
+            "crop_bottom": 0,
+            "id": 2,
+            "group_item_backup": false,
+            "pos": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "pos_rel": {
+              "x": -1.7777777,
+              "y": -1.0
+            },
+            "scale": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "scale_rel": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "bounds": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "bounds_rel": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "scale_filter": "disable",
+            "blend_method": "default",
+            "blend_type": "normal",
+            "show_transition": {
+              "duration": 0
+            },
+            "hide_transition": {
+              "duration": 0
+            },
+            "private_settings": {}
+          },
+          {
+            "name": "Derecho voice",
+            "source_uuid": "50b80c5c-1c0f-476f-85bc-8617c04db3a1",
+            "visible": true,
+            "locked": true,
+            "rot": 0.0,
+            "scale_ref": {
+              "x": 1920.0,
+              "y": 1080.0
+            },
+            "align": 5,
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "bounds_crop": false,
+            "crop_left": 0,
+            "crop_top": 0,
+            "crop_right": 0,
+            "crop_bottom": 0,
+            "id": 3,
+            "group_item_backup": false,
+            "pos": {
+              "x": 0.0,
+              "y": 1080.0
+            },
+            "pos_rel": {
+              "x": -1.7777777,
+              "y": -1.0
+            },
+            "scale": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "scale_rel": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "bounds": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "bounds_rel": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "scale_filter": "disable",
+            "blend_method": "default",
+            "blend_type": "normal",
+            "show_transition": {
+              "duration": 0
+            },
+            "hide_transition": {
+              "duration": 0
+            },
+            "private_settings": {}
+          }
+        ]
+      },
+      "filters": [],
+      "deinterlace_mode": 0,
+      "deinterlace_field_order": 0,
+      "prev_ver": 503447554
+    },
+    {
+      "name": "Standby",
+      "uuid": "81aa82a9-654d-4b30-9d14-21ab9bb7fce1",
+      "id": "scene",
+      "versioned_id": "scene",
+      "enabled": true,
+      "mixers": 0,
+      "muted": false,
+      "volume": 1.0,
+      "balance": 0.5,
+      "sync": 0,
+      "flags": 0,
+      "monitoring_type": 0,
+      "push-to-mute": false,
+      "push-to-talk": false,
+      "private_settings": {},
+      "hotkeys": {},
+      "settings": {
+        "custom_size": false,
+        "id_counter": 3,
+        "items": [
+          {
+            "name": "Standby content (PLACEHOLDER)",
+            "source_uuid": "d128d083-8a90-496e-ad9d-c74ba701c4d2",
+            "visible": true,
+            "locked": true,
+            "rot": 0.0,
+            "scale_ref": {
+              "x": 1920.0,
+              "y": 1080.0
+            },
+            "align": 5,
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "bounds_crop": false,
+            "crop_left": 0,
+            "crop_top": 0,
+            "crop_right": 0,
+            "crop_bottom": 0,
+            "id": 1,
+            "group_item_backup": false,
+            "pos": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "pos_rel": {
+              "x": -1.7777777,
+              "y": -1.0
+            },
+            "scale": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "scale_rel": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "bounds": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "bounds_rel": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "scale_filter": "disable",
+            "blend_method": "default",
+            "blend_type": "normal",
+            "show_transition": {
+              "duration": 0
+            },
+            "hide_transition": {
+              "duration": 0
+            },
+            "private_settings": {}
+          },
+          {
+            "name": "Derecho voice",
+            "source_uuid": "50b80c5c-1c0f-476f-85bc-8617c04db3a1",
+            "visible": true,
+            "locked": true,
+            "rot": 0.0,
+            "scale_ref": {
+              "x": 1920.0,
+              "y": 1080.0
+            },
+            "align": 5,
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "bounds_crop": false,
+            "crop_left": 0,
+            "crop_top": 0,
+            "crop_right": 0,
+            "crop_bottom": 0,
+            "id": 2,
+            "group_item_backup": false,
+            "pos": {
+              "x": 0.0,
+              "y": 1080.0
+            },
+            "pos_rel": {
+              "x": -1.7777777,
+              "y": -1.0
+            },
+            "scale": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "scale_rel": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "bounds": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "bounds_rel": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "scale_filter": "disable",
+            "blend_method": "default",
+            "blend_type": "normal",
+            "show_transition": {
+              "duration": 0
+            },
+            "hide_transition": {
+              "duration": 0
+            },
+            "private_settings": {}
+          }
+        ]
+      },
+      "filters": [],
+      "deinterlace_mode": 0,
+      "deinterlace_field_order": 0,
+      "prev_ver": 503447554
+    },
+    {
+      "name": "Derecho overlays",
+      "uuid": "b9297cc4-5562-48a6-b60c-d6a4f3a15908",
+      "id": "browser_source",
+      "versioned_id": "browser_source",
+      "enabled": true,
+      "mixers": 255,
+      "muted": false,
+      "volume": 1.0,
+      "balance": 0.5,
+      "sync": 0,
+      "flags": 0,
+      "monitoring_type": 0,
+      "push-to-mute": false,
+      "push-to-talk": false,
+      "private_settings": {},
+      "hotkeys": {},
+      "settings": {
+        "url": "http://localhost:3001/streamout",
+        "width": 1920,
+        "height": 1080,
+        "fps_custom": true,
+        "fps": 30,
+        "reroute_audio": false,
+        "shutdown": false,
+        "restart_when_active": false,
+        "css": "body { background-color: rgba(0, 0, 0, 0); margin: 0px auto; overflow: hidden; }"
+      },
+      "filters": [],
+      "deinterlace_mode": 0,
+      "deinterlace_field_order": 0,
+      "prev_ver": 503447554
+    },
+    {
+      "name": "Derecho voice",
+      "uuid": "50b80c5c-1c0f-476f-85bc-8617c04db3a1",
+      "id": "browser_source",
+      "versioned_id": "browser_source",
+      "enabled": true,
+      "mixers": 255,
+      "muted": false,
+      "volume": 1.0,
+      "balance": 0.5,
+      "sync": 0,
+      "flags": 0,
+      "monitoring_type": 0,
+      "push-to-mute": false,
+      "push-to-talk": false,
+      "private_settings": {},
+      "hotkeys": {},
+      "settings": {
+        "url": "http://localhost:3001/voice",
+        "width": 300,
+        "height": 60,
+        "fps_custom": true,
+        "fps": 30,
+        "reroute_audio": true,
+        "shutdown": false,
+        "restart_when_active": false,
+        "css": "body { background-color: rgba(0, 0, 0, 0); margin: 0px auto; overflow: hidden; }"
+      },
+      "filters": [],
+      "deinterlace_mode": 0,
+      "deinterlace_field_order": 0,
+      "prev_ver": 503447554
+    },
+    {
+      "name": "Split View content (PLACEHOLDER)",
+      "uuid": "bf9d25a8-55d6-4f23-981e-19eee9ecb126",
+      "id": "image_source",
+      "versioned_id": "image_source",
+      "enabled": true,
+      "mixers": 0,
+      "muted": false,
+      "volume": 1.0,
+      "balance": 0.5,
+      "sync": 0,
+      "flags": 0,
+      "monitoring_type": 0,
+      "push-to-mute": false,
+      "push-to-talk": false,
+      "private_settings": {},
+      "hotkeys": {},
+      "settings": {
+        "file": "__DERECHO_OBS_DIR__/images/split-view.png",
+        "unload": false
+      },
+      "filters": [],
+      "deinterlace_mode": 0,
+      "deinterlace_field_order": 0,
+      "prev_ver": 503447554
+    },
+    {
+      "name": "Multi-Cam content (PLACEHOLDER)",
+      "uuid": "137ade46-603d-4ae3-a86a-4c1669e35972",
+      "id": "image_source",
+      "versioned_id": "image_source",
+      "enabled": true,
+      "mixers": 0,
+      "muted": false,
+      "volume": 1.0,
+      "balance": 0.5,
+      "sync": 0,
+      "flags": 0,
+      "monitoring_type": 0,
+      "push-to-mute": false,
+      "push-to-talk": false,
+      "private_settings": {},
+      "hotkeys": {},
+      "settings": {
+        "file": "__DERECHO_OBS_DIR__/images/multi-cam.png",
+        "unload": false
+      },
+      "filters": [],
+      "deinterlace_mode": 0,
+      "deinterlace_field_order": 0,
+      "prev_ver": 503447554
+    },
+    {
+      "name": "Outlook content (PLACEHOLDER)",
+      "uuid": "3a6bb727-67d1-4fb5-bc28-a97ae6383a2b",
+      "id": "image_source",
+      "versioned_id": "image_source",
+      "enabled": true,
+      "mixers": 0,
+      "muted": false,
+      "volume": 1.0,
+      "balance": 0.5,
+      "sync": 0,
+      "flags": 0,
+      "monitoring_type": 0,
+      "push-to-mute": false,
+      "push-to-talk": false,
+      "private_settings": {},
+      "hotkeys": {},
+      "settings": {
+        "file": "__DERECHO_OBS_DIR__/images/outlook.png",
+        "unload": false
+      },
+      "filters": [],
+      "deinterlace_mode": 0,
+      "deinterlace_field_order": 0,
+      "prev_ver": 503447554
+    },
+    {
+      "name": "Quiet Weather content (PLACEHOLDER)",
+      "uuid": "d8ff4e26-09c6-4cd1-b056-a75dab65b2a1",
+      "id": "image_source",
+      "versioned_id": "image_source",
+      "enabled": true,
+      "mixers": 0,
+      "muted": false,
+      "volume": 1.0,
+      "balance": 0.5,
+      "sync": 0,
+      "flags": 0,
+      "monitoring_type": 0,
+      "push-to-mute": false,
+      "push-to-talk": false,
+      "private_settings": {},
+      "hotkeys": {},
+      "settings": {
+        "file": "__DERECHO_OBS_DIR__/images/quiet-weather.png",
+        "unload": false
+      },
+      "filters": [],
+      "deinterlace_mode": 0,
+      "deinterlace_field_order": 0,
+      "prev_ver": 503447554
+    },
+    {
+      "name": "Standby content (PLACEHOLDER)",
+      "uuid": "d128d083-8a90-496e-ad9d-c74ba701c4d2",
+      "id": "image_source",
+      "versioned_id": "image_source",
+      "enabled": true,
+      "mixers": 0,
+      "muted": false,
+      "volume": 1.0,
+      "balance": 0.5,
+      "sync": 0,
+      "flags": 0,
+      "monitoring_type": 0,
+      "push-to-mute": false,
+      "push-to-talk": false,
+      "private_settings": {},
+      "hotkeys": {},
+      "settings": {
+        "file": "__DERECHO_OBS_DIR__/images/standby.png",
+        "unload": false
+      },
+      "filters": [],
+      "deinterlace_mode": 0,
+      "deinterlace_field_order": 0,
+      "prev_ver": 503447554
+    }
+  ],
+  "groups": [],
+  "quick_transitions": [],
+  "transitions": [],
+  "current_transition": "Fade",
+  "transition_duration": 300,
+  "preview_locked": false,
+  "scaling_enabled": false,
+  "scaling_level": 0,
+  "scaling_off_x": 0.0,
+  "scaling_off_y": 0.0,
+  "modules": {},
+  "resolution": {
+    "x": 1920,
+    "y": 1080
+  },
+  "version": 2
+}
