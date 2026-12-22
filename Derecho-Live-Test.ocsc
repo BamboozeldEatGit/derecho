@@ -1,0 +1,75 @@
+{
+  "name": "Derecho Live Test",
+  "uuid": "derecho-live-test-00000000-0000-0000-0000-000000000001",
+  "sources": [
+    {
+      "name": "Derecho overlays",
+      "type": "browser_source",
+      "settings": {
+        "url": "http://localhost:3001/streamout",
+        "width": 1920,
+        "height": 1080,
+        "fps": 30,
+        "shutdown": false,
+        "refresh": false,
+        "css": "body { background: transparent !important; } .streamout { background: transparent !important; }",
+        "custom_css": true
+      }
+    },
+    {
+      "name": "Derecho voice",
+      "type": "browser_source",
+      "settings": {
+        "url": "http://localhost:3001/voice",
+        "width": 300,
+        "height": 60,
+        "fps": 30,
+        "shutdown": false,
+        "refresh": false,
+        "control_audio_via_obs": true
+      }
+    }
+  ],
+  "scenes": [
+    {
+      "name": "Derecho Live",
+      "uuid": "derecho-live-test-00000000-0000-0000-0000-000000000002",
+      "items": [
+        {
+          "source_name": "Derecho overlays",
+          "source_uuid": "derecho-live-test-00000000-0000-0000-0000-000000000003",
+          "x": 0,
+          "y": 0,
+          "scale": 1.0,
+          "locked": false
+        },
+        {
+          "source_name": "Derecho voice",
+          "source_uuid": "derecho-live-test-00000000-0000-0000-0000-000000000004",
+          "x": 0,
+          "y": 0,
+          "scale": 1.0,
+          "locked": false
+        }
+      ]
+    }
+  ],
+  "transitions": [],
+  "viewports": [
+    {
+      "size": {
+        "width": 1920,
+        "height": 1080
+      },
+      "type": "window",
+      "show": true,
+      "focused": true,
+      "pos": [
+        0,
+        0
+      ],
+      "name": "",
+      "uuid": "derecho-live-test-00000000-0000-0000-0000-000000000005"
+    }
+  ]
+}
