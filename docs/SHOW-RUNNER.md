@@ -308,6 +308,112 @@ data (the counter and ticker), not only the registry, which misses alerts that
 were in effect before the hub saw them announced. It ends the presenter's turn, so there is
 no unheard text reply.
 
+## No dead air (fillers)
+
+Hussain (2026-12-22): "presenters too quiet when quiet, never big silence
+gap, use appropriate fillers". Code: `lib/show-runner/fillers.mjs`, the
+runner's `maybeFiller()`.
+
+- **Silence timer.** The runner folds the hub's voice events (`voice.queued`,
+  `voice.started`, `voice.done`, `voice.cut`, `voice.dropped`,
+  `voice.replaced`, `voice.error`, `voice.stopped`, `voice.mode` on `/agent`)
+  into the time since the last line ended. A line that is queued or playing is
+  never silence. Before cueing, it also asks `voice.status`: nothing current,
+  nothing queued.
+- **Thresholds.** `SHOW_RUNNER_FILLER_SEVERE_SECONDS` (20) while any warning or
+  emergency is in effect (from `alerts.recap`), `SHOW_RUNNER_FILLER_QUIET_SECONDS`
+  (45) otherwise. The presenter on air must also have had no runner message for
+  that long.
+- **Warnings first.** No filler while Cheif has warning work (queue or in
+  flight), the merge batch is open, or the presenter has anything waiting in the
+  FIFO (a routine alert, a briefing, a camera reaction). Fillers use
+  `turnPolicy: "queue"` and `priority: "normal"` lines, so a new warning
+  steers in and its urgent line cuts ahead in the voice queue.
+- **Voice.** No filler while `voice.status` says mode `off` (logged once), and
+  none for `SHOW_RUNNER_FILLER_STOP_HOLD_SECONDS` (300) after the operator's
+  `voice.stop` (`voice.stopped`), or until a line plays again. Frozen: none.
+- **Kinds**, rotated (never the same twice in a row; nothing repeated within
+  the last 4 when another fits), each only when its data exists:
+
+  | Kind | Who | Grounded in |
+  |---|---|---|
+  | `recap` | both | `alerts.recap` counts, totals, active list, in-effect list |
+  | `radar` | both | `radar_walkthrough` (Gale) / `radar_status` (Cheif) |
+  | `safety` | both | NWS national safety lines matched to the events in effect (`SAFETY_LINES`, the presenters' safety-actions skill); the alert's own NWS instruction wins |
+  | `next-hour` | both | alerts whose fact-sheet end time is within the hour, and future "will be near" times, on the sync clock (`alerts.recap` now carries `expiresAt` and `willBeNear`) |
+  | `watches` | Gale | the watch in effect (`alert_facts`) |
+  | `outlook`, `discussions` | Gale | `spc_outlook_summary`, `spc_discussions_summary` (replay: SPC's archive) |
+  | `next-risk` | Gale | SPC's Day 2/3 next risk day from the app's `/api/scenes/next-risk` (`SHOW_RUNNER_APP_URL`, read at most every 30 min); live only, quiet only |
+  | `handoff` | Cheif | Cheif's line "Gale, back to you.", the air to Gale and Gale's recap cue (only with `SHOW_RUNNER_HANDBACK` on) |
+  | `about` | Gale | what the stream is (fixed text); says REPLAY in a replay; quiet only |
+
+  While a warning is in effect Gale gets no `about` or `next-risk`. Cheif's
+  kinds are `recap`, `safety`, `next-hour`, `handoff`. Gale's cues say not to
+  read a warning (no end times, no actions).
+- **The message** (`type: "filler"`): the kind, the silence and threshold, the
+  `data` copied from the hub (nothing computed into new numbers), and a cue:
+  facts only from the data and the presenter's tools, one speak call under 40
+  words. In a replay it is marked REPLAY, and only replay data is used.
+- **Log:** every cue is logged (`[runner] filler <kind> -> <presenter> after N s
+  of silence (threshold T s, live|replay)`) and recorded (`history` kind
+  `filler`); `GET /status` shows `fillers` (silence now, thresholds, last 5).
+- `SHOW_RUNNER_FILLERS=off` turns them off. Gale's 60-second segments still run
+  as before; a segment counts as a cue for the silence rule.
+
+## Camera cut queue
+
+Hussain (2026-12-22): "if scout finds camera showing what is happening, add to
+queue so presenters can cut to camera and react". Code:
+`lib/cameras/camera-queue.mjs`, the hub (`socket-server.mjs`), the runner.
+
+```
+camera-scout camera_recommend ──POST /brief (from camera-scout, cameras: [{sourceId, cameraId, shows?, frameTime?}], alertId?)──▶ runner
+runner ──cameras.enqueue──▶ hub: re-checks each camera ──▶ camera queue ──cameras:queue / agent.event camera.queue──▶ pages, runner
+presenter overlay_take (camera overlay of a queued camera) or obs.scene Split View / Multi-Cam ──▶ hub agent.event camera.cut ──▶ runner ──▶ reaction cue
+```
+
+- **Who gets in.** The hub checks every camera itself, never on the caller's
+  word: not in a replay; cameras on (`CAMERAS_AUTO`, Settings); the camera
+  overlay's own gate (`onAirCheck`: an `allowed` / `allowed_with_attribution`
+  verdict with a verified quote, terms re-checked, the camera in its source's
+  current list, a still image); a credit; a **LIVE** frame probed now; and a
+  warning in effect (Split View's `sceneWarnings`) with the camera inside its
+  polygon or within 40 mi (Multi-Cam's reach). The runner passes the warning it
+  last asked the scout about as a hint.
+- **Entry:** id (`sourceId/cameraId`, de-duplicated: a repeat refreshes it),
+  place, source, credit, the warning (key, id, NWS name, areas, until), inside
+  or distance to the polygon and bearing from its centre, frame time, label,
+  expiry. camera-scout's vision note (`shows`) is kept only with the frame
+  time it describes. Cap 8, nearest first.
+- **Expiry:** the warning ends (gone from the sync's warnings, or its until
+  time passes on the sync clock), the frame goes stale (frame time + the
+  source's stale window), cameras switched off, or a replay. Every
+  `CAMERA_QUEUE_PRUNE_SECONDS` (60) the hub re-checks each entry (licence, list,
+  a fresh frame) and drops what fails.
+- **Commands:** `cameras.queue` (read: `entries`, `auto`, `mode`, a note on how
+  to cut), `cameras.enqueue { cameras, alertId? }` (agent key; returns
+  `added` and `refused` with reasons), `cameras.dismiss { id }` (admin).
+  Events: `cameras:queue` on the default namespace (for /controls), and
+  `agent.event` `camera.queue` / `camera.cut`.
+- **Presenters** see the queue in `overlay_list` (`cameraQueue`) and cut with
+  the existing tools: `overlay_stage` the `camera` overlay with only
+  `sourceId` and `cameraId`, then `overlay_take`. Split View's panel B and
+  Multi-Cam show queued cameras first (`/api/scenes/cameras` reads
+  `cameras.queue`). Multi-Cam still needs 2+ live approved feeds.
+- **Reaction.** When the hub sees a queued camera go on air (a `tab.go` whose
+  `camera` overlay props name a queued camera, or `obs.scene` to Split View /
+  Multi-Cam with queued cameras near the top warning) it emits `camera.cut`.
+  The runner queues a `camera-cut` message for the presenter on air, held
+  while any warning is waiting or in flight, dropped after 2 minutes: the
+  place, credit, warning (NWS name, areas, until as given), where the camera
+  sits, frame time and LIVE label; no description of the picture unless a
+  vision note is attached (then only that, with its frame time). The camera's
+  place and credit are registered with the speak guard (`guard.context`).
+  Never in a replay.
+- `/controls` shows nothing yet: a redesign is in progress on another branch.
+  It can subscribe to `cameras:queue` (or call `cameras.queue`) and offer
+  `cameras.dismiss`.
+
 ## Presenter read-only tools
 
 | Tool | Who | Reads |
@@ -356,6 +462,7 @@ speaker is fixed by the agent.
 | `overlay_list` | `overlays.list`, `state.get` | read-only: editorial overlays (ids, props, animation), data overlay ids, what is live, what each tab holds |
 | `overlay_stage` | `tab.stage` | stage an editorial overlay into a tab |
 | `overlay_take` | `tab.go` | take a tab live, when the presenter's latest line starts (`afterLine`) |
+| `obs_scene` | `obs.scene`, `obs.program` | switch the OBS program scene (the seven Derecho scenes; the stinger plays automatically), or read it; docs/SCENES.md |
 
 - **On air only.** Each call first reads `voice.status`; the presenter who is
   not on air gets a refusal ("gale is not on air (on air: cheif). Only the
@@ -397,6 +504,11 @@ speaker is fixed by the agent.
 | `SHOW_RUNNER_GALE_SEGMENTS` / `SHOW_RUNNER_GALE_SEGMENT_SECONDS` | `on` / `60` | Gale's segment cues between warnings |
 | `SHOW_RUNNER_ASK_METEOROLOGIST` / `SHOW_RUNNER_GALE_MET_URL` | `on` / `http://127.0.0.1:2104` | ask gale-meteorologist for radar briefings |
 | `SHOW_RUNNER_ASK_CAMERA_SCOUT` / `SHOW_RUNNER_CAMERA_SCOUT_URL` | `on` / `http://127.0.0.1:2105` | ask camera-scout for cameras once per warning (skipped while `CAMERAS_AUTO=off` or the Settings toggle is off; docs/CAMERA-SCOUT.md) |
+| `SHOW_RUNNER_FILLERS` | `on` | `off` turns the no-dead-air fillers off |
+| `SHOW_RUNNER_FILLER_SEVERE_SECONDS` / `SHOW_RUNNER_FILLER_QUIET_SECONDS` | `20` / `45` | silence before a filler, with / without a warning in effect |
+| `SHOW_RUNNER_FILLER_STOP_HOLD_SECONDS` | `300` | no filler this long after the operator's `voice.stop` |
+| `SHOW_RUNNER_APP_URL` | `http://localhost:3001` | the app, for SPC's next risk day (`/api/scenes/next-risk`) |
+| `CAMERA_QUEUE_PRUNE_SECONDS` | `60` | (hub) how often queued cameras are re-checked |
 | `DERECHO_DATA_OVERLAYS` | (empty) | extra data overlay ids for the overlay tools |
 
 ## Full dry rehearsal on Hussain's PC (replay)

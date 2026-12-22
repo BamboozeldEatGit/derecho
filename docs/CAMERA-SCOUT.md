@@ -128,6 +128,12 @@ the image URL. With auto-approval on, the text tells the presenter they may put
 one on air with the `camera` overlay (sourceId and cameraId only); with it off,
 it says nothing is on air until the operator puts it there.
 
+The post also carries the cameras' ids (and the vision note with its frame
+time, and an optional `alertId`), so the runner can ask the hub to put them in
+the **camera cut queue**: the hub re-checks each one (licence, a LIVE frame, a
+warning in effect within 40 mi) before the presenters may cut to it
+(docs/SHOW-RUNNER.md, "Camera cut queue").
+
 When the show runner queues a warning for Cheif it asks camera-scout once per
 warning (`SHOW_RUNNER_CAMERA_SCOUT_URL`, default `http://127.0.0.1:2105`;
 `SHOW_RUNNER_ASK_CAMERA_SCOUT=off` to skip; never while auto-approval is off).

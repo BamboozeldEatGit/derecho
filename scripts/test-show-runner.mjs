@@ -619,6 +619,7 @@ async function endToEnd() {
     check("refused calls changed nothing", JSON.stringify(st0.body.tabs.red.overlays) === "[]", st0.body.tabs.red);
     const list = await overlayList(ctx("cheif"));
     check("overlay_list (on air): editorial = registered minus data; data overlays listed read-only", list.ok && list.editorial.map((o) => o.id).join() === "lower-third" && ["radar", "alert-ticker", "alert-counter"].every((id) => list.dataOverlays.includes(id)), list);
+    check("overlay_list shows the camera cut queue with how to cut to it", Array.isArray(list.cameraQueue?.entries) && typeof list.cameraQueue.note === "string", list.cameraQueue);
     const sData = await overlayStage(ctx("cheif"), { tab: "red", overlayId: "alert-counter" });
     const sRadar = await overlayStage(ctx("cheif"), { tab: "red", overlayId: "radar", props: { view: "okc" } });
     check("overlay_stage refuses data overlays (alert counter, radar)", !sData.ok && sData.refused && !sRadar.ok && sRadar.refused, [sData, sRadar]);
@@ -1071,6 +1072,483 @@ console.log("\n7. Restarts: the runner keeps what it announced (rehearsal v2: 4 
   check("file store: a broken file is ignored and kept aside as .bad", createFileStateStore({ file, log: (m) => logs.push(m) }).load() === null && existsSync(`${file}.bad`) && logs.some((m) => /not valid/.test(m)));
   const gi = readFile(join(ROOT, ".gitignore"), "utf8");
   check("the default state file is gitignored", /^\.show-runner-state\.json$/m.test(gi));
+}
+
+// ---------------------------------------------------------------------------
+console.log("\n8. No dead air: silence timer, filler rotation and grounding, warnings first, voice off / stop");
+{
+  const { createSilenceTracker, eligibleFillers, pickFiller, fillerContent, silenceThreshold, safetyFor, nextHour, FILLERS_FOR } = await import("../lib/show-runner/fillers.mjs");
+
+  // a) the silence timer, from the hub's voice events
+  {
+    let t = 0;
+    const s = createSilenceTracker({ now: () => t });
+    t = 5000;
+    check("silence counts from the runner's start before any line", s.silenceMs() === 5000);
+    s.onEvent({ type: "voice.queued", id: "v1", speaker: "gale" });
+    t = 9000;
+    check("a queued line is not silence", s.silenceMs() === 0);
+    s.onEvent({ type: "voice.started", id: "v1", speaker: "gale" });
+    t = 30000;
+    check("a playing line is not silence, however long", s.silenceMs() === 0);
+    s.onEvent({ type: "voice.done", id: "v1", speaker: "gale" });
+    t = 51000;
+    check("silence counts from the end of the last line", s.silenceMs() === 21000, s.silenceMs());
+    s.onEvent({ type: "voice.queued", id: "v2" });
+    s.onEvent({ type: "voice.dropped", id: "v2" });
+    check("a dropped line that never played leaves the silence running", s.silenceMs() > 0);
+    s.onEvent({ type: "voice.stopped" });
+    check("the operator's voice.stop is remembered", s.stoppedAt() === 51000);
+    s.onEvent({ type: "voice.mode", mode: "off" });
+    check("voice.mode is tracked", s.mode() === "off");
+  }
+
+  // b) thresholds, grounding and rotation
+  const quietRecap = { mode: "live", syncClock: "2026-12-14T22:00:00Z", counts: [{ label: "Tornado Watch", count: 1 }], active: [{ id: "tw", event: "Tornado Watch", counties: ["Brevard County, Florida"], until: "9:00 PM Eastern", expiresAt: "2026-12-15T02:00:00Z", willBeNear: [] }], recentlyEnded: [], inEffect: [] };
+  const severeRecap = {
+    mode: "replay",
+    syncClock: "2026-12-14T22:00:00Z",
+    counts: [{ label: "Tornado Warning", count: 1 }, { label: "Tornado Watch", count: 1 }],
+    active: [
+      { id: "w1", event: "Tornado Warning", counties: ["Marion County, Tennessee"], until: "4:45 PM Central", expiresAt: "2026-12-14T22:45:00Z", willBeNear: [{ places: ["Jasper"], at: "2026-12-14T22:20:00Z", spoken: "4:20 PM Central" }, { places: ["Kimball"], at: "2026-12-14T21:50:00Z", spoken: "3:50 PM Central" }] },
+      { id: "tw", event: "Tornado Watch", counties: ["Marion County, Tennessee"], until: "9:00 PM Central", expiresAt: "2026-12-15T03:00:00Z", willBeNear: [] },
+    ],
+    recentlyEnded: [],
+    inEffect: [],
+  };
+  check("threshold: 20 s while a warning is in effect, 45 s when quiet", silenceThreshold(severeRecap) === 20000 && silenceThreshold(quietRecap) === 45000 && silenceThreshold({ active: [] }) === 45000);
+  check("thresholds are configurable", silenceThreshold(severeRecap, { severeSilenceMs: 12000, quietSilenceMs: 90000 }) === 12000 && silenceThreshold(quietRecap, { severeSilenceMs: 12000, quietSilenceMs: 90000 }) === 90000);
+  const nh = nextHour(severeRecap);
+  check("next hour: the warning ending within the hour, and only future 'will be near' times as NWS gave them", nh.endingWithinHour.length === 1 && nh.endingWithinHour[0].until === "4:45 PM Central" && nh.willBeNear.length === 1 && nh.willBeNear[0].time === "4:20 PM Central", nh);
+  const saf = safetyFor(["Tornado Warning", "Tornado Watch", "Flash Flood Warning"]);
+  check("safety lines match the hazards in effect (each hazard once) and carry their NWS source", saf.length === 2 && saf[0].hazard === "tornado" && saf[1].hazard === "flooding" && saf.every((x) => /NWS/.test(x.source)), saf);
+  check("no safety filler without a hazard in effect", !eligibleFillers({ onAir: "gale", recap: { active: [], inEffect: [] } }).includes("safety"));
+  const galeQuiet = eligibleFillers({ onAir: "gale", recap: quietRecap, nextRisk: { status: "risk", label: "Slight Risk", weekday: "Monday", level: 2 }, mode: "live" });
+  check("quiet, live: Gale's fillers include watches, outlook, next risk day and the stream reminder", ["recap", "radar", "safety", "watches", "outlook", "next-risk", "about"].every((x) => galeQuiet.includes(x)), galeQuiet);
+  check("next risk day only with SPC data (none read: not offered)", !eligibleFillers({ onAir: "gale", recap: quietRecap, nextRisk: null }).includes("next-risk"));
+  check("replay: no next risk day (today's SPC Day 2/3 is not the replay's)", !eligibleFillers({ onAir: "gale", recap: quietRecap, nextRisk: { status: "risk" }, mode: "replay" }).includes("next-risk"));
+  const galeSevere = eligibleFillers({ onAir: "gale", recap: severeRecap, nextRisk: { status: "none" }, mode: "live" });
+  check("severe: Gale stays on what matters now (no small talk) and gets next-hour", galeSevere.includes("next-hour") && !galeSevere.includes("about") && !galeSevere.includes("next-risk"), galeSevere);
+  const cheifF = eligibleFillers({ onAir: "cheif", recap: severeRecap });
+  check("Cheif's fillers are only recap, safety, next-hour and the handoff to Gale", cheifF.every((x) => FILLERS_FOR.cheif.includes(x)) && cheifF.includes("handoff") && !cheifF.includes("outlook"), cheifF);
+  const hist = [];
+  for (let i = 0; i < 12; i++) hist.push(pickFiller(galeQuiet, hist));
+  const noRepeat = hist.every((x, i) => i === 0 || x !== hist[i - 1]);
+  const window4 = hist.every((x, i) => !hist.slice(Math.max(0, i - 4), i).includes(x));
+  check("rotation: never the same filler twice in a row, nothing repeated within 4 when there is choice", noRepeat && window4, hist);
+  check("rotation with one choice still picks it", pickFiller(["recap"], ["recap", "recap"]) === "recap");
+  const fc = fillerContent("recap", { onAir: "gale", recap: severeRecap });
+  check("recap filler data are the hub's counts and names exactly", JSON.stringify(fc.data.counts) === JSON.stringify(severeRecap.counts) && fc.data.active.length === 2);
+  check("Gale's filler cue says not to read a warning", /Cheif reads those/.test(fc.cue));
+  const numbersIn = (o) => (JSON.stringify(o).match(/\d+/g) ?? []);
+  const srcNums = new Set(numbersIn(severeRecap));
+  for (const ty of ["recap", "safety", "next-hour", "watches", "radar"]) {
+    const c = fillerContent(ty, { onAir: "gale", recap: severeRecap });
+    const extra = numbersIn(c.data).filter((n) => !srcNums.has(n));
+    check(`${ty} filler: every number in its data is from the hub's recap (nothing invented)`, extra.length === 0, extra);
+  }
+
+  // c) the runner: cues after the threshold, warnings first, voice off / stop
+  const fakeLink = (name) => {
+    const l = { name, sent: [], idle: true, send: async (m, o = {}) => (l.sent.push({ m, o, body: (() => { try { return parseMessage(m).body; } catch { return {}; } })() }), { ok: true }), poll: async () => ({ ok: true }), isIdle: () => l.idle, status: () => ({}) };
+    return l;
+  };
+  const mk = (over = {}, recap = severeRecap, voice = { mode: "dry-run", current: null, queue: [] }) => {
+    let t = 1_000_000;
+    const calls = [];
+    const logs = [];
+    const cheif = fakeLink("cheif");
+    const gale = fakeLink("gale");
+    const v = { ...voice };
+    const runner = createShowRunner({
+      eve: { cheif, gale },
+      now: () => t,
+      mergeMs: 10,
+      log: (m) => logs.push(m),
+      segments: false,
+      switchOnAir: async (sp) => (calls.push(["onAir", sp]), { ok: true, onAir: sp }),
+      hub: async (command, args, o = {}) => {
+        calls.push([command, args, !!o.admin]);
+        if (command === "alerts.recap") return { ok: true, status: 200, body: { ok: true, ...recap } };
+        if (command === "voice.status") return { ok: true, status: 200, body: { ok: true, ...v } };
+        return { ok: true, status: 200, body: { ok: true, id: "v1" } };
+      },
+      ...over,
+    });
+    return { runner, cheif, gale, calls, logs, v, adv: (ms) => (t += ms) };
+  };
+  {
+    const { runner, gale, adv, logs } = mk();
+    runner.setOnAir("gale");
+    adv(15_000);
+    await runner.tick();
+    check("no filler before the threshold (15 s of silence, 20 s threshold while severe)", gale.sent.length === 0);
+    adv(6_000);
+    await runner.tick();
+    const f = gale.sent[0];
+    check("a filler after 20 s of silence while a warning is in effect, queued (never steer)", f?.body.type === "filler" && f.o.turnPolicy === "queue", gale.sent.map((x) => x.body.type));
+    check("the filler message carries its silence and grounding data and is marked REPLAY in a replay", f?.body.silence?.threshold === 20 && f?.body.mode === "replay" && !!f?.body.replay && typeof f?.body.data === "object");
+    check("each filler cue is logged", logs.some((l) => /filler \S+ -> gale after 21 s of silence \(threshold 20 s, replay\)/.test(l)), logs);
+    check("and recorded in history", runner.history().some((h) => h.kind === "filler" && h.target === "gale"));
+    await runner.tick();
+    check("not again right away (the presenter just got a cue)", gale.sent.length === 1);
+    runner.onAlertEvent({ type: "voice.queued", id: "g1", speaker: "gale" });
+    runner.onAlertEvent({ type: "voice.started", id: "g1", speaker: "gale" });
+    adv(30_000);
+    await runner.tick();
+    check("no filler while a line is playing", gale.sent.length === 1);
+    runner.onAlertEvent({ type: "voice.done", id: "g1", speaker: "gale" });
+    adv(21_000);
+    await runner.tick();
+    check("the next filler after the next silence is a different kind", gale.sent.length === 2 && gale.sent[1].body.filler !== gale.sent[0].body.filler, gale.sent.map((x) => x.body.filler));
+  }
+  {
+    const { runner, gale, adv } = mk({}, quietRecap);
+    runner.setOnAir("gale");
+    adv(30_000);
+    await runner.tick();
+    check("quiet (no warning): no filler at 30 s", gale.sent.length === 0);
+    adv(16_000);
+    await runner.tick();
+    check("quiet: a filler at 45 s", gale.sent.length === 1 && gale.sent[0].body.silence.threshold === 45);
+  }
+  {
+    const { runner, cheif, gale, adv } = mk({ handback: false });
+    runner.setOnAir("gale");
+    gale.idle = true;
+    cheif.idle = false;
+    const tor = clone(allEvents.find((e) => e.type === "alert.new" && e.event === "Tornado Warning"));
+    adv(25_000);
+    runner.onAlertEvent(tor); // a warning in the merge window
+    await runner.tick();
+    check("a new warning pre-empts a filler: none while the warning batch is open", gale.sent.length === 0 && cheif.sent.length === 0);
+    await runner.flushBatch();
+    await runner.tick();
+    check("none while Cheif's warning is waiting or in flight", !gale.sent.some((x) => x.body.type === "filler") && !cheif.sent.some((x) => x.body.type === "filler"));
+    cheif.idle = true;
+    await runner.tick();
+    check("the warning goes to Cheif first (steer), never behind a filler", cheif.sent[0]?.body.type === "nws-alert" && cheif.sent[0].o.turnPolicy === "steer" && !cheif.sent.some((x) => x.body.type === "filler"), cheif.sent.map((x) => x.body.type));
+  }
+  {
+    const { runner, gale, adv } = mk();
+    runner.setOnAir("gale");
+    await runner.brief({ from: "gale-meteorologist", presenter: "gale", text: "Radar shows a line near Jasper.", priority: "queued" });
+    gale.idle = false; // the briefing turn runs
+    adv(25_000);
+    await runner.tick();
+    gale.idle = true;
+    const before = gale.sent.length;
+    await runner.tick();
+    check("a queued briefing for the presenter is never overtaken by a filler", gale.sent.slice(before).every((x) => x.body.type !== "filler"));
+  }
+  {
+    const { runner, gale, adv, logs } = mk({}, severeRecap, { mode: "off", current: null, queue: [] });
+    runner.setOnAir("gale");
+    adv(60_000);
+    await runner.tick();
+    check("VOICE_MODE=off: no filler (nothing would be heard), logged once", gale.sent.length === 0 && logs.filter((l) => /VOICE_MODE is off/.test(l)).length === 1);
+  }
+  {
+    const { runner, gale, adv } = mk();
+    runner.setOnAir("gale");
+    runner.onAlertEvent({ type: "voice.stopped", current: null, dropped: [] });
+    adv(120_000);
+    await runner.tick();
+    check("after the operator's voice.stop: no filler during the hold (5 min)", gale.sent.length === 0);
+    adv(181_000);
+    await runner.tick();
+    check("after the hold, fillers resume", gale.sent.length === 1);
+  }
+  {
+    const { runner, gale, adv } = mk({}, severeRecap, { mode: "dry-run", current: { id: "x", speaker: "cheif" }, queue: [] });
+    runner.setOnAir("gale");
+    adv(60_000);
+    await runner.tick();
+    check("no filler while the hub's voice is still playing a line (voice.status current)", gale.sent.length === 0);
+  }
+  {
+    const { runner, gale, adv } = mk({ fillers: false });
+    runner.setOnAir("gale");
+    adv(120_000);
+    await runner.tick();
+    check("SHOW_RUNNER_FILLERS=off: no filler", gale.sent.length === 0);
+  }
+  {
+    const { runner, gale, adv } = mk();
+    runner.setOnAir("gale");
+    runner.setFrozen(true);
+    adv(120_000);
+    await runner.tick();
+    check("frozen (kill switch): no filler", gale.sent.length === 0);
+  }
+  {
+    const { runner, cheif, gale, adv, calls } = mk({}, { ...severeRecap, mode: "live" });
+    runner.setOnAir("cheif");
+    adv(21_000);
+    await runner.tick();
+    const f = cheif.sent[0];
+    check("Cheif on air, quiet: Cheif gets a filler of Cheif's kinds", f?.body.type === "filler" && FILLERS_FOR.cheif.includes(f.body.filler), cheif.sent.map((x) => x.body.filler));
+    for (let i = 0; i < 4; i++) {
+      adv(21_000);
+      await runner.tick();
+    }
+    check("the handoff filler hands the air to Gale with Cheif's line", calls.some((c) => c[0] === "voice.speak" && c[1].speaker === "cheif" && /Gale, back to you/.test(c[1].text)) && calls.some((c) => c[0] === "onAir" && c[1] === "gale") && gale.sent.some((x) => x.body.type === "segment"), cheif.sent.map((x) => x.body.filler));
+  }
+  {
+    const live = mk({ nextRisk: async () => ({ status: "risk", label: "Slight Risk", weekday: "Monday", level: 2, day: 2 }) }, { ...quietRecap, mode: "live" });
+    live.runner.setOnAir("gale");
+    const seen = [];
+    for (let i = 0; i < 10; i++) {
+      live.adv(46_000);
+      await live.runner.tick();
+    }
+    for (const x of live.gale.sent) seen.push(x.body.filler);
+    const nr = live.gale.sent.find((x) => x.body.filler === "next-risk");
+    check("live: the next risk day filler carries SPC's Day 2/3 result exactly", nr?.body.data.nextRisk?.weekday === "Monday" && nr.body.data.nextRisk.level === 2, seen);
+    check("over ten quiet gaps the fillers rotate through at least five kinds", new Set(seen).size >= 5, seen);
+    let asked = 0;
+    const rep = mk({ nextRisk: async () => (asked++, { status: "risk", weekday: "Monday" }) }, { ...quietRecap, mode: "replay" });
+    rep.runner.setOnAir("gale");
+    for (let i = 0; i < 10; i++) {
+      rep.adv(46_000);
+      await rep.runner.tick();
+    }
+    check("replay: SPC's live next risk day is never read or used", asked === 0 && !rep.gale.sent.some((x) => x.body.filler === "next-risk"));
+    check("replay: the stream reminder says REPLAY", rep.gale.sent.filter((x) => x.body.filler === "about").every((x) => /REPLAY rehearsal/.test(x.body.cue)));
+  }
+}
+
+// ---------------------------------------------------------------------------
+console.log("\n9. Camera cut queue: add, dedupe, expire, kill switch, replay, cut and react");
+{
+  const { createCameraQueue, verifyForQueue, relateToWarning, nearestWarning, publicEntry } = await import("../lib/cameras/camera-queue.mjs");
+  const { cameraReactMessage } = await import("../lib/show-runner/policy.mjs");
+  // A square warning polygon around (35.0 N, -85.6 W): Marion County, TN area.
+  const ring = [[-85.7, 34.9], [-85.5, 34.9], [-85.5, 35.1], [-85.7, 35.1], [-85.7, 34.9]];
+  const warnings = [{ key: "KOHX.TO.W.0001", id: "urn:tor", event: "Tornado Warning", areas: ["Marion, TN"], until: "2026-12-22T21:00:00Z", untilText: "Until 3:00 PM CST", rings: [ring] }];
+  const rel = relateToWarning(35.0, -85.6, [ring]);
+  check("a camera inside the polygon is inside, 0 mi", rel.inside && rel.distanceMi === 0);
+  const rel2 = relateToWarning(35.3, -85.6, [ring]);
+  check("a camera north of it: distance to the polygon and bearing from its centre", !rel2.inside && rel2.distanceMi > 10 && rel2.distanceMi < 16 && rel2.bearingFromCentre === "N", rel2);
+  check("a camera 100 mi away is not near any warning", nearestWarning(36.5, -85.6, warnings) === null);
+
+  const NOW = Date.parse("2026-12-22T20:00:00Z");
+  const source = { id: "usgs-nims", name: "USGS NIMS", verdict: "allowed_with_attribution", quote: "USGS-authored or produced data and information are considered to be in the U.S. Public Domain.", attribution: "USGS", termsUrl: "https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits" };
+  const camera = { id: "TN_Jasper", name: "Sequatchie River at Jasper, TN", lat: 35.0, lon: -85.62, imageUrl: "https://example.test/frame.jpg" };
+  const deps = (over = {}) => ({
+    onAirCheck: async (ids) => ({ ok: true, reasons: [], source, camera: { ...camera, id: ids.cameraId } }),
+    probeFrame: async () => ({ ok: true, live: true, label: "LIVE", frameTime: new Date(NOW - 5 * 60_000).toISOString(), staleMinutes: 60 }),
+    ...over,
+  });
+  const st = { mode: "live", warnings, autoEnabled: true };
+  const v = await verifyForQueue({ sourceId: "usgs-nims", cameraId: "TN_Jasper" }, st, deps());
+  check("an approved LIVE camera near a warning passes, with warning id, source, credit, distance and frame time", v.ok && v.entry.warning.id === "urn:tor" && v.entry.credit === "USGS" && v.entry.inside === true && !!v.entry.frameTime, v);
+  const ref = async (c, s, d) => (await verifyForQueue(c, s, d)).reasons.join("; ");
+  check("replay: never queued", /Replay/.test(await ref({ sourceId: "usgs-nims", cameraId: "x" }, { ...st, mode: "replay" }, deps())));
+  check("kill switch (cameras off): never queued", /off/.test(await ref({ sourceId: "usgs-nims", cameraId: "x" }, { ...st, autoEnabled: false }, deps())));
+  check("a source that fails the on-air check (unclear verdict): refused with its reason", /unclear/.test(await ref({ sourceId: "fl511", cameraId: "x" }, st, deps({ onAirCheck: async () => ({ ok: false, reasons: ['verdict "unclear" is not usable'] }) }))));
+  check("a verdict that is not allowed is refused even if a check says ok", /not allowed/.test(await ref({ sourceId: "s", cameraId: "x" }, st, deps({ onAirCheck: async () => ({ ok: true, source: { ...source, verdict: "unclear" }, camera }) }))));
+  check("no verified quote: refused", /quote/.test(await ref({ sourceId: "s", cameraId: "x" }, st, deps({ onAirCheck: async () => ({ ok: true, source: { ...source, quote: "" }, camera }) }))));
+  check("a stale frame (not LIVE): refused", /not live/.test(await ref({ sourceId: "usgs-nims", cameraId: "x" }, st, deps({ probeFrame: async () => ({ ok: true, live: false, label: "Snapshot 1:00 PM CST" }) }))));
+  check("a camera far from every warning: refused", /not within/.test(await ref({ sourceId: "usgs-nims", cameraId: "x" }, st, deps({ onAirCheck: async () => ({ ok: true, source, camera: { ...camera, lat: 37.5 } }) }))));
+  const vs = await verifyForQueue({ sourceId: "usgs-nims", cameraId: "TN_Jasper", shows: "Low cloud over the river", frameTime: "2026-12-22T19:55:00Z" }, st, deps());
+  check("a vision note is kept only with the frame time it describes", vs.entry.shows === "Low cloud over the river" && vs.entry.showsFrameTime === "2026-12-22T19:55:00Z");
+  const vn = await verifyForQueue({ sourceId: "usgs-nims", cameraId: "TN_Jasper", shows: "Rain" }, st, deps());
+  check("a vision note without its frame time is dropped", vn.entry.shows === null);
+
+  let t = NOW;
+  const q = createCameraQueue({ now: () => t, cap: 3 });
+  const r1 = q.add(v.entry);
+  check("added, expiring at the earlier of the frame going stale and the warning's end", r1.added && r1.entry.expiresBecause === "frame-stale" && r1.entry.expiresAt === new Date(NOW + 55 * 60_000).toISOString(), r1.entry);
+  const r2 = q.add({ ...v.entry, frameTime: new Date(NOW).toISOString() });
+  check("the same camera again is de-duplicated (updated, one entry)", r2.updated && !r2.added && q.size() === 1 && r2.entry.addedAt === r1.entry.addedAt);
+  q.add({ ...v.entry, cameraId: "b", distanceMi: 3 });
+  q.add({ ...v.entry, cameraId: "c", distanceMi: 5 });
+  q.add({ ...v.entry, cameraId: "d", distanceMi: 7 });
+  check("capped (oldest dropped first)", q.size() === 3 && !q.find("usgs-nims", "TN_Jasper"));
+  check("listed nearest to the warning first", q.list()[0].cameraId === "b");
+  const keys = new Set(["KOHX.TO.W.0001", "urn:tor"]);
+  check("nothing expires while the warning is in effect and the frame is fresh", q.prune({ warningKeys: keys, syncNowMs: NOW }).length === 0);
+  const ended = q.prune({ warningKeys: new Set(), syncNowMs: NOW });
+  check("the warning ended: its cameras leave the queue", ended.length === 3 && ended.every((x) => x.reason === "warning-ended") && q.size() === 0);
+  q.add(v.entry);
+  check("the warning's until time passed on the sync clock: expired", q.prune({ warningKeys: keys, syncNowMs: Date.parse("2026-12-22T21:00:01Z") })[0]?.reason === "warning-ended");
+  q.add(v.entry);
+  t = NOW + 56 * 60_000;
+  check("the frame went stale: expired", q.prune({ warningKeys: keys, syncNowMs: NOW })[0]?.reason === "frame-stale");
+  t = NOW;
+  q.add(v.entry);
+  check("kill switch: everything leaves the queue", q.prune({ warningKeys: keys, autoEnabled: false })[0]?.reason === "cameras-off" && q.size() === 0);
+  q.add(v.entry);
+  check("replay: everything leaves the queue", q.prune({ warningKeys: keys, mode: "replay" })[0]?.reason === "replay");
+  q.add(v.entry);
+  const cut = q.markCut("usgs-nims/TN_Jasper", "camera overlay");
+  check("a cut is recorded on the entry", cut.cutVia === "camera overlay" && !!cut.cutAt);
+  const pe = publicEntry(cut);
+  check("the public entry has what a presenter needs to cut (sourceId, cameraId, credit, warning)", pe.sourceId === "usgs-nims" && pe.cameraId === "TN_Jasper" && pe.credit === "USGS" && pe.warning.event === "Tornado Warning" && !("lat" in pe));
+
+  // reaction message: grounded, no picture description without a vision note
+  const msg = parseMessage(cameraReactMessage({ entries: [pe], via: "camera overlay", onAir: "gale", mode: "live" })).body;
+  check("reaction cue: place, credit, warning and frame time from the queue only", msg.cameras[0].place === camera.name && msg.cameras[0].credit === "USGS" && msg.cameras[0].warning.event === "Tornado Warning" && msg.cameras[0].where === "inside the warning polygon");
+  check("reaction cue without a vision report forbids describing the picture", msg.rules.some((r) => /No vision tool has described this frame/.test(r)) && !msg.cameras[0].visionNote);
+  check("Gale's reaction cue says not to read the warning", msg.rules.some((r) => /Cheif reads warnings/.test(r)));
+  const pv = publicEntry({ ...cut, shows: "Low cloud over the river", showsFrameTime: "2026-12-22T19:55:00Z" });
+  const msgV = parseMessage(cameraReactMessage({ entries: [pv], via: "camera overlay", onAir: "cheif", mode: "live" })).body;
+  check("with camera-scout's vision note, the cue allows only that note, tied to its frame time", msgV.cameras[0].visionNote?.frameTime === "2026-12-22T19:55:00Z" && msgV.rules.some((r) => /only with the visionNote/.test(r)));
+
+  // runner: camera-scout's suggestion -> hub cameras.enqueue; camera.cut -> reaction after warnings
+  const fakeLink = (name) => {
+    const l = { name, sent: [], idle: true, send: async (m, o = {}) => (l.sent.push({ m, o, body: (() => { try { return parseMessage(m).body; } catch { return {}; } })() }), { ok: true }), poll: async () => ({ ok: true }), isIdle: () => l.idle, status: () => ({}) };
+    return l;
+  };
+  let tt = 2_000_000;
+  const calls = [];
+  let auto = true;
+  const cheif = fakeLink("cheif");
+  const gale = fakeLink("gale");
+  const runner = createShowRunner({
+    eve: { cheif, gale },
+    now: () => tt,
+    mergeMs: 10,
+    segments: false,
+    fillers: false,
+    handback: false,
+    camerasAuto: () => auto,
+    switchOnAir: async (sp) => ({ ok: true, onAir: sp }),
+    hub: async (command, args) => {
+      calls.push([command, args]);
+      if (command === "cameras.enqueue") return { ok: true, status: 200, body: { ok: true, added: [{ id: "usgs-nims/TN_Jasper" }], refused: [] } };
+      if (command === "voice.status") return { ok: true, status: 200, body: { ok: true, current: null, queue: [] } };
+      return { ok: true, status: 200, body: { ok: true } };
+    },
+  });
+  runner.setOnAir("gale");
+  const br = await runner.brief({ from: "camera-scout", presenter: "gale", priority: "queued", text: "Camera suggestions ...", cameras: [{ sourceId: "usgs-nims", cameraId: "TN_Jasper", shows: "x", frameTime: "2026-12-22T19:55:00Z" }, { bogus: true }], alertId: "urn:tor" });
+  const enq = calls.find((c) => c[0] === "cameras.enqueue");
+  check("camera-scout's recommendation asks the hub to queue its cameras (ids only, with the warning hint)", !!enq && enq[1].cameras.length === 1 && enq[1].cameras[0].sourceId === "usgs-nims" && enq[1].alertId === "urn:tor" && br.cameraQueue?.ok === true, enq);
+  check("the briefing itself still reaches the presenter as before", br.ok && br.delivery === "queued");
+  const callsBefore = calls.length;
+  auto = false;
+  await runner.brief({ from: "camera-scout", presenter: "gale", priority: "queued", text: "More cameras", cameras: [{ sourceId: "usgs-nims", cameraId: "TN_Jasper" }] });
+  check("kill switch: nothing is sent to the queue", !calls.slice(callsBefore).some((c) => c[0] === "cameras.enqueue"));
+  auto = true;
+  await runner.brief({ from: "gale-meteorologist", presenter: "gale", priority: "queued", text: "No cameras here", cameras: [{ sourceId: "usgs-nims", cameraId: "TN_Jasper" }] });
+  check("only camera-scout's briefings feed the queue", calls.filter((c) => c[0] === "cameras.enqueue").length === 1);
+  // drain the briefings
+  for (let i = 0; i < 4; i++) await runner.tick();
+  const galeBefore = gale.sent.length;
+  cheif.idle = false;
+  const tor = clone(allEvents.find((e) => e.type === "alert.new" && e.event === "Tornado Warning"));
+  runner.onAlertEvent(tor);
+  await runner.flushBatch();
+  runner.onAlertEvent({ type: "camera.cut", via: "camera overlay", mode: "live", entries: [pe] });
+  await runner.tick();
+  check("a cut while a warning is waiting: the reaction waits (warnings first)", !gale.sent.slice(galeBefore).some((x) => x.body.type === "camera-cut") && !cheif.sent.some((x) => x.body.type === "camera-cut"));
+  cheif.idle = true;
+  await runner.tick(); // Cheif gets the warning
+  check("Cheif reads the warning first", cheif.sent[0]?.body.type === "nws-alert");
+  runner.onAlertEvent({ type: "voice.queued", speaker: "cheif", alertId: tor.id, alertKey: tor.key });
+  await runner.tick(); // covered
+  await runner.tick(); // reaction goes to whoever is on air (Cheif, after the handoff)
+  const react = [...cheif.sent, ...gale.sent].find((x) => x.body.type === "camera-cut");
+  check("then the presenter on air gets the camera reaction cue, queued", !!react && react.o.turnPolicy === "queue" && react.body.cameras[0].credit === "USGS", [...cheif.sent, ...gale.sent].map((x) => x.body.type));
+  check("the camera's place and credit are registered with the speak guard", calls.some((c) => c[0] === "guard.context" && /Sequatchie River at Jasper/.test(c[1].text) && c[1].source === "camera queue"));
+  check("each cut is recorded", runner.history().some((h) => h.kind === "camera-cut"));
+  const n = [...cheif.sent, ...gale.sent].length;
+  runner.onAlertEvent({ type: "camera.cut", via: "scene Split View", mode: "replay", entries: [pe] });
+  await runner.tick();
+  check("a replay cut gets no reaction", [...cheif.sent, ...gale.sent].length === n);
+  runner.onAlertEvent({ type: "camera.cut", via: "camera overlay", mode: "live", entries: [pe] });
+  tt += 3 * 60_000;
+  await runner.tick();
+  check("a reaction not delivered within 2 minutes is dropped (old news)", [...cheif.sent, ...gale.sent].length === n || runner.history().some((h) => h.kind === "expired" && /camera cut/.test(h.label)));
+}
+
+// ---------------------------------------------------------------------------
+console.log("\n10. Hub: cameras.queue / cameras.enqueue / cameras.dismiss with the kill switch on (no network)");
+{
+  const hubPort = await freePort();
+  const deadPort = await freePort();
+  const HUB = `http://127.0.0.1:${hubPort}`;
+  let out = "";
+  const p = spawn(process.execPath, ["socket-server.mjs"], { cwd: ROOT, env: { PATH: process.env.PATH, SOCKET_PORT: String(hubPort), AGENT_API_KEY: "k", AGENT_ADMIN_KEY: "a", AGENT_MODE_ON_START: "on", CAMERAS_AUTO: "off", OBS_URL: `ws://127.0.0.1:${deadPort}`, VMIX_URL: `http://127.0.0.1:${deadPort}/api`, NEXT_PUBLIC_APP_URL: `http://127.0.0.1:${deadPort}`, VOICE_MODE: "off" }, stdio: ["ignore", "pipe", "pipe"] });
+  p.stdout.on("data", (d) => (out += d));
+  p.stderr.on("data", (d) => (out += d));
+  try {
+    if (!(await waitFor(() => out.includes("Hub running"), 10000))) throw new Error(`hub did not start:\n${out}`);
+    const cmd = (command, args, key = "k") => hubCommand({ url: HUB, key, command, args });
+    const q = await cmd("cameras.queue", {});
+    check("cameras.queue answers with an empty queue and says the cameras are off", q.ok && Array.isArray(q.body.entries) && q.body.entries.length === 0 && q.body.auto === false && /off/.test(q.body.note), q.body);
+    await sleep(150);
+    const e = await cmd("cameras.enqueue", { cameras: [{ sourceId: "usgs-nims", cameraId: "x" }] });
+    check("cameras.enqueue with the kill switch on: nothing queued, refused with the reason", e.ok && e.body.added.length === 0 && /auto-approval is off/.test(e.body.refused[0]?.reasons?.[0] ?? ""), e.body);
+    await sleep(150);
+    const bad = await cmd("cameras.enqueue", { cameras: [] });
+    check("cameras.enqueue needs cameras", bad.status === 400);
+    await sleep(150);
+    const d = await cmd("cameras.dismiss", { id: "usgs-nims/x" });
+    check("cameras.dismiss is admin-only", d.status === 403);
+    await sleep(150);
+    const d2 = await cmd("cameras.dismiss", { id: "usgs-nims/x" }, "a");
+    check("cameras.dismiss with the admin key answers", d2.ok && Array.isArray(d2.body.removed));
+    await sleep(150);
+    const r = await cmd("alerts.recap", {});
+    check("alerts.recap now gives each alert's expiresAt and willBeNear (for next-hour fillers)", r.ok && Array.isArray(r.body.active));
+  } finally {
+    p.kill("SIGTERM");
+  }
+}
+
+// ---------------------------------------------------------------------------
+console.log("\n11. Presenter obs_scene tool: on air only, allowed scenes, Multi-Cam fallback, errors that never loop");
+{
+  const { obsScene, PRESENTER_SCENES } = await import("../lib/show-runner/scenes-tool.mjs");
+  const mkCtx = (speaker, { onAir = "gale", program = "Radar Wide", sceneReply = { ok: true, status: 200, body: { ok: true } } } = {}) => {
+    const calls = [];
+    return {
+      calls,
+      ctx: {
+        speaker,
+        command: async (command, args) => {
+          calls.push([command, args]);
+          if (command === "voice.status") return { ok: true, status: 200, body: { ok: true, onAir } };
+          if (command === "obs.program") return { ok: true, status: 200, body: { ok: true, connected: true, scene: program } };
+          if (command === "obs.scene") return sceneReply;
+          return { ok: false, status: 400, body: { error: "unknown" } };
+        },
+      },
+    };
+  };
+  check("the seven Derecho scenes", PRESENTER_SCENES.length === 7 && ["Radar Wide", "Warning Focus", "Split View", "Multi-Cam", "Outlook", "Quiet Weather", "Standby"].every((x) => PRESENTER_SCENES.includes(x)));
+  const rd = mkCtx("cheif", { onAir: "gale" });
+  const read = await obsScene(rd.ctx, {});
+  check("no scene: reads the program scene (allowed off air), sends nothing", read.ok && read.scene === "Radar Wide" && !rd.calls.some((c) => c[0] === "obs.scene"));
+  const off = mkCtx("cheif", { onAir: "gale" });
+  const o = await obsScene(off.ctx, { scene: "Split View" });
+  check("off air: refused, nothing sent, told to keep talking", !o.ok && !off.calls.some((c) => c[0] === "obs.scene") && /Keep talking/.test(o.next));
+  const ok = mkCtx("gale");
+  const r = await obsScene(ok.ctx, { scene: "Split View" });
+  check("on air: obs.scene with the scene name; the stinger is automatic", r.ok && r.switched && ok.calls.some((c) => c[0] === "obs.scene" && c[1].name === "Split View") && /stinger/.test(r.note));
+  const same = mkCtx("gale", { program: "Split View" });
+  const sm = await obsScene(same.ctx, { scene: "Split View" });
+  check("the scene already on program: nothing sent (no second stinger)", sm.ok && !sm.switched && !same.calls.some((c) => c[0] === "obs.scene"));
+  const bad = mkCtx("gale");
+  check("an unknown scene name is refused before the hub", !(await obsScene(bad.ctx, { scene: "Chase Cam" })).ok && !bad.calls.some((c) => c[0] === "obs.scene"));
+  const sb = mkCtx("gale");
+  const sbr = await obsScene(sb.ctx, { scene: "Standby" });
+  check("Standby needs a reason (real problems only)", !sbr.ok && !sb.calls.some((c) => c[0] === "obs.scene"));
+  const sb2 = mkCtx("gale");
+  check("Standby with a reason is sent", (await obsScene(sb2.ctx, { scene: "Standby", reason: "radar picture is frozen" })).ok);
+  const mc = mkCtx("gale", { sceneReply: { ok: false, status: 409, body: { ok: false, error: "Multi-Cam refused: Multi-Cam needs 2 or more live approved camera feeds; only 1 is live now. Use Split View.", fallback: "Split View", liveFeeds: 1 } } });
+  const m = await obsScene(mc.ctx, { scene: "Multi-Cam" });
+  check("Multi-Cam 409: the fallback scene is surfaced, with keep talking and no retry", !m.ok && m.status === 409 && m.fallback === "Split View" && /Use Split View instead/.test(m.suggestion) && /Do not call obs_scene again/.test(m.next));
+  for (const [st, re] of [[403, /not allowed/], [502, /refused/], [503, /not connected/]]) {
+    const c = mkCtx("gale", { sceneReply: { ok: false, status: st, body: { ok: false, error: "x" } } });
+    const x = await obsScene(c.ctx, { scene: "Outlook" });
+    check(`${st}: a clear one-line reason and keep talking`, !x.ok && x.status === st && re.test(x.error) && /Keep talking/.test(x.next), x);
+  }
+  const src = ["cheif-presenter", "gale-presenter"].map((a) => readFile(join(ROOT, "agents", a, "agent", "tools", "obs_scene.ts"), "utf8"));
+  check("both presenters have obs_scene, speaker fixed by the agent, the 7 scenes and the stinger in the description", src.every((x, i) => x.includes(`const SPEAKER = "${i ? "gale" : "cheif"}"`) && /stinger/.test(x) && /Quiet Weather/.test(x) && /Standby/.test(x)));
 }
 
 // ---------------------------------------------------------------------------

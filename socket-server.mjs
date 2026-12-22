@@ -14,6 +14,8 @@ import { syncedAlerts } from "./lib/alerts/in-view.mjs";
 import { sceneWarnings } from "./lib/scenes/warnings.mjs";
 import { MULTICAM_SCENE } from "./lib/scenes/multicam.mjs";
 import { multicamGate } from "./lib/scenes/multicam-server.mjs";
+import { createCameraQueue, verifyForQueue, publicEntry } from "./lib/cameras/camera-queue.mjs";
+import { onAirCheck as cameraOnAirCheck, probeFrame as cameraProbeFrame, autoState as cameraAutoState } from "./lib/cameras/auto.mjs";
 
 const PORT = process.env.SOCKET_PORT ? parseInt(process.env.SOCKET_PORT) : 3002;
 const VMIX_URL = process.env.VMIX_URL || "http://127.0.0.1:8088/api";
@@ -87,6 +89,66 @@ function syncMode() {
 
 // Fact sheets for every alert the sync announced, updated or ended (docs/SHOW-RUNNER.md).
 const alertRegistry = createAlertRegistry({ now: syncNow });
+
+// Camera cut queue (lib/cameras/camera-queue.mjs, docs/SHOW-RUNNER.md "Camera cut queue"):
+// licence-checked LIVE public cameras near a warning in effect, for the presenters to cut to.
+const cameraQueue = createCameraQueue();
+const CAMERA_QUEUE_PRUNE_MS = Number(process.env.CAMERA_QUEUE_PRUNE_SECONDS || 60) * 1000;
+function cameraQueueState() {
+  const auto = cameraAutoState();
+  return {
+    mode: syncMode(),
+    auto: auto.enabled,
+    entries: cameraQueue.list().map(publicEntry),
+    note: syncMode() === "replay"
+      ? "Replay rehearsal: live cameras are never queued."
+      : !auto.enabled
+        ? "Cameras are off (CAMERAS_AUTO=off or the Settings toggle)."
+        : "Licence-checked LIVE public cameras near a warning in effect. To cut: overlay_stage the camera overlay with only its sourceId and cameraId, then overlay_take; or obs_scene Split View (panel B shows the first live queued camera near the warning; with one warning) or Multi-Cam (needs 2+ live feeds).",
+  };
+}
+function broadcastCameraQueue(change) {
+  const st = cameraQueueState();
+  io.emit("cameras:queue", { ...st, change });
+  agentNs.emit("agent.event", { type: "camera.queue", change, entries: st.entries });
+}
+function cameraWarningsNow() {
+  return sceneWarnings(alertData, alertDataAt, Date.now());
+}
+/** Drop entries whose warning ended, whose frame went stale, or all of them when cameras are off or in a replay. */
+async function pruneCameraQueue({ reprobe = false } = {}) {
+  if (!cameraQueue.size()) return [];
+  const sw = cameraWarningsNow();
+  const keys = sw.state === "unknown" ? null : new Set(sw.warnings.flatMap((w) => [w.key, w.id]));
+  const removed = cameraQueue.prune({ warningKeys: keys, autoEnabled: cameraAutoState().enabled, mode: syncMode(), syncNowMs: syncNow() });
+  if (reprobe) {
+    // Re-check each camera that is left (licence, list, a fresh frame): a feed that froze leaves the queue.
+    for (const e of cameraQueue.list()) {
+      try {
+        const v = await verifyForQueue({ sourceId: e.sourceId, cameraId: e.cameraId, alertId: e.warning?.key }, { mode: syncMode(), warnings: sw.warnings, autoEnabled: cameraAutoState().enabled }, { onAirCheck: cameraOnAirCheck, probeFrame: cameraProbeFrame });
+        if (v.ok) cameraQueue.add(v.entry);
+        else removed.push(...cameraQueue.remove(e.id, `recheck: ${v.reasons.join("; ")}`));
+      } catch (err) {
+        removed.push(...cameraQueue.remove(e.id, `recheck failed: ${err?.message ?? err}`));
+      }
+    }
+  }
+  if (removed.length) {
+    console.log(`[cameras] queue: removed ${removed.map((r) => `${r.id} (${r.reason})`).join(", ")}`);
+    broadcastCameraQueue({ removed });
+  }
+  return removed;
+}
+setInterval(() => void pruneCameraQueue({ reprobe: true }).catch(() => {}), CAMERA_QUEUE_PRUNE_MS);
+
+/** A queued camera went on air: tell the show runner so the presenter reacts to it. */
+function noteCameraCut(entries, via) {
+  const cut = entries.filter(Boolean).map((e) => publicEntry(cameraQueue.markCut(e.id, via) ?? e));
+  if (!cut.length) return;
+  console.log(`[cameras] cut to ${cut.map((e) => e.id).join(", ")} via ${via}`);
+  agentNs.emit("agent.event", { type: "camera.cut", via, entries: cut, mode: syncMode() });
+  broadcastCameraQueue({ cut: cut.map((e) => e.id), via });
+}
 
 // Radar snapshot store (latest snapshot per view, in memory only).
 const RADAR_SNAPSHOT_MAX_AGE_MS = 2 * 60 * 1000; // 2 minutes
@@ -592,7 +654,7 @@ async function handleAgentCommand(command, args, role) {
       // Read-only: counts exactly as the alert sync publishes them, plus what is active and what ended lately.
       const endedWithinMs = Math.min(Math.max(Number(args.endedWithinMinutes ?? 30), 0), 240) * 60_000;
       const sheets = alertRegistry.all({ includeEnded: true, endedWithinMs });
-      const brief = (x) => ({ id: x.latestId ?? x.id, key: x.key ?? null, event: x.emergencyLabel ?? x.event, state: x.state, counties: (x.counties ?? []).map((c) => c.label), until: x.expires?.spoken ?? null, detection: x.detection ?? null, watchNumber: x.watchNumber ?? null });
+      const brief = (x) => ({ id: x.latestId ?? x.id, key: x.key ?? null, event: x.emergencyLabel ?? x.event, state: x.state, counties: (x.counties ?? []).map((c) => c.label), until: x.expires?.spoken ?? null, expiresAt: x.expires?.at ?? null, detection: x.detection ?? null, watchNumber: x.watchNumber ?? null, willBeNear: (x.willBeNear ?? []).map((n) => ({ places: n.places, at: n.at ?? null, spoken: n.spoken ?? null, nwsTime: n.nwsTime ?? null })) });
       return {
         ok: true,
         mode: syncMode(),
@@ -628,6 +690,47 @@ async function handleAgentCommand(command, args, role) {
 
     case "voice.status": {
       return { ok: true, ...voiceStatusPayload() };
+    }
+
+    case "cameras.queue": {
+      // Read-only: the camera cut queue (licence-checked LIVE cameras near a warning in effect).
+      await pruneCameraQueue();
+      return { ok: true, ...cameraQueueState() };
+    }
+
+    case "cameras.enqueue": {
+      // camera-scout's suggestions, passed on by the show runner. Each camera is re-checked here
+      // (licence, terms, list, a live frame, a warning in effect nearby); the caller's word counts for nothing.
+      const list = Array.isArray(args.cameras) ? args.cameras.slice(0, 5) : [];
+      if (!list.length) return fail(400, "cameras must be a non-empty array of { sourceId, cameraId }");
+      const sw = cameraWarningsNow();
+      const auto = cameraAutoState().enabled;
+      const added = [];
+      const refused = [];
+      for (const c of list) {
+        try {
+          const v = await verifyForQueue({ ...c, alertId: c?.alertId ?? args.alertId ?? null }, { mode: syncMode(), warnings: sw.warnings, autoEnabled: auto }, { onAirCheck: cameraOnAirCheck, probeFrame: cameraProbeFrame });
+          if (v.ok) {
+            const r = cameraQueue.add(v.entry);
+            added.push({ ...publicEntry(r.entry), added: r.added });
+          } else refused.push({ sourceId: c?.sourceId ?? null, cameraId: c?.cameraId ?? null, reasons: v.reasons });
+        } catch (err) {
+          refused.push({ sourceId: c?.sourceId ?? null, cameraId: c?.cameraId ?? null, reasons: [String(err?.message ?? err)] });
+        }
+      }
+      console.log(`[cameras] enqueue: ${added.length} queued${refused.length ? `, ${refused.length} refused (${refused.map((r) => `${r.sourceId}/${r.cameraId}: ${r.reasons[0]}`).join("; ")})` : ""}`);
+      if (added.length) broadcastCameraQueue({ added: added.map((e) => e.id) });
+      return { ok: true, added, refused, queue: cameraQueueState().entries };
+    }
+
+    case "cameras.dismiss": {
+      // The operator takes a camera out of the queue.
+      if (role !== "admin") return fail(403, "Admin key required");
+      const { id } = args;
+      if (!id || typeof id !== "string") return fail(400, "Missing id");
+      const removed = cameraQueue.remove(id, "dismissed by the operator");
+      if (removed.length) broadcastCameraQueue({ removed });
+      return { ok: true, removed };
     }
 
     case "voice.stop": {
@@ -924,6 +1027,13 @@ async function handleAgentCommand(command, args, role) {
         setTimeout(emitDone, maxTime + 1);
       }
 
+      // A queued camera went on air with the camera overlay: the presenter reacts to it (show runner).
+      if (enabledOverlays.some((o) => o.id === "camera")) {
+        const cp = tabState.overlayProps?.camera ?? {};
+        const hit = cp.sourceId && cp.cameraId ? cameraQueue.find(String(cp.sourceId), String(cp.cameraId)) : null;
+        if (hit) noteCameraCut([hit], "camera overlay");
+      }
+
       return {
         ok: true,
         tab,
@@ -1009,6 +1119,11 @@ async function handleAgentCommand(command, args, role) {
       return { ok: true, overlayId };
     }
 
+    case "obs.program": {
+      // Read-only: the OBS program scene now and the scenes agents may switch to.
+      return { ok: true, connected: !!obsClient?.isConnected, scene: obsState.programSceneName ?? null, allowed: AGENT_ALLOWED_SCENES };
+    }
+
     case "obs.scene": {
       const { name } = args;
       if (!name) return fail(400, "Missing scene name");
@@ -1039,6 +1154,12 @@ async function handleAgentCommand(command, args, role) {
 
       try {
         await obsClient.setCurrentProgramScene(name);
+        // Split View (panel B) and Multi-Cam show queued cameras near the warning when they are live.
+        if ((name === "Split View" || name === MULTICAM_SCENE) && cameraQueue.size()) {
+          const top = cameraWarningsNow().warnings[0];
+          const near = cameraQueue.list().filter((e) => !top || e.warning?.key === top.key);
+          if (near.length) noteCameraCut(name === MULTICAM_SCENE ? near.slice(0, 4) : near.slice(0, 1), `scene ${name}`);
+        }
         return { ok: true, scene: name };
       } catch (err) {
         return fail(502, err?.message ?? "Failed to switch scene");
