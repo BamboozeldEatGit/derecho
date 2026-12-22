@@ -310,6 +310,8 @@ console.log("\n2. Runner on the replay: Cheif-only warnings, Gale handoff, routi
   const gale = await createStubEve("gale", { mode: "auto", turnMs: 5 });
   const onAirCalls = [];
   const runner = createShowRunner({
+      lookahead: false, // these sections test the timer/silence-threshold mode (section 12 tests continuous talk)
+      bridgePool: false,
     eve: { cheif: createEveLink({ name: "cheif-presenter", url: cheif.url }), gale: createEveLink({ name: "gale-presenter", url: gale.url }) },
     switchOnAir: async (s) => {
       onAirCalls.push({ s, at: Date.now(), cheifMsgs: cheif.received.length });
@@ -453,6 +455,8 @@ console.log("\n3. Briefings: urgent vs queued ordering, warning-class to Cheif, 
   const onAirCalls = [];
   const cheifLink = createEveLink({ name: "cheif-presenter", url: cheif.url, now: () => t });
   const runner = createShowRunner({
+      lookahead: false, // these sections test the timer/silence-threshold mode (section 12 tests continuous talk)
+      bridgePool: false,
     eve: { cheif: cheifLink, gale: createEveLink({ name: "gale-presenter", url: gale.url, now: () => t }) },
     switchOnAir: async (s) => (onAirCalls.push(s), { ok: true, onAir: s }),
     now: () => t,
@@ -745,12 +749,15 @@ console.log("\n6. Cheif's queue: severity order, one line per warning, ends, spo
     const met = fakeLink("gale-meteorologist");
     const recap = { mode: "replay", counts: [{ label: "Tornado Warning", count: 1 }], active: [{ id: "w", event: "Tornado Warning", counties: ["Marion County, Tennessee"] }, { id: "tw", event: "Tornado Watch", counties: ["Brevard County, Florida"] }], recentlyEnded: [] };
     const runner = createShowRunner({
+      lookahead: false, // these sections test the timer/silence-threshold mode (section 12 tests continuous talk)
+      bridgePool: false,
       eve: { cheif, gale },
       meteorologists: { gale: met },
       now: () => t,
       mergeMs: 10,
       handbackMs: 20_000,
       galeSegmentMs: 60_000,
+      steerWarnings: false, // this section tests warnings waiting for Cheif's turn (section 12: steer)
       switchOnAir: async (sp) => (calls.push(["onAir", sp]), { ok: true, onAir: sp }),
       hub: async (command, args, o = {}) => {
         calls.push([command, args, !!o.admin]);
@@ -1174,6 +1181,8 @@ console.log("\n8. No dead air: silence timer, filler rotation and grounding, war
     const gale = fakeLink("gale");
     const v = { ...voice };
     const runner = createShowRunner({
+      lookahead: false, // these sections test the timer/silence-threshold mode (section 12 tests continuous talk)
+      bridgePool: false,
       eve: { cheif, gale },
       now: () => t,
       mergeMs: 10,
@@ -1420,6 +1429,8 @@ console.log("\n9. Camera cut queue: add, dedupe, expire, kill switch, replay, cu
   const cheif = fakeLink("cheif");
   const gale = fakeLink("gale");
   const runner = createShowRunner({
+      lookahead: false, // these sections test the timer/silence-threshold mode (section 12 tests continuous talk)
+      bridgePool: false,
     eve: { cheif, gale },
     now: () => tt,
     mergeMs: 10,
@@ -1562,6 +1573,506 @@ console.log("\n11. Presenter obs_scene tool: on air only, allowed scenes, Multi-
   }
   const src = ["cheif-presenter", "gale-presenter"].map((a) => readFile(join(ROOT, "agents", a, "agent", "tools", "obs_scene.ts"), "utf8"));
   check("both presenters have obs_scene, speaker fixed by the agent, the 7 scenes and the stinger in the description", src.every((x, i) => x.includes(`const SPEAKER = "${i ? "gale" : "cheif"}"`) && /stinger/.test(x) && /Quiet Weather/.test(x) && /Standby/.test(x)));
+}
+
+// ---------------------------------------------------------------------------
+console.log("\n12. Continuous talk: bridges at handoffs, stalled turns, look-ahead cues, the bridge pool, silence log, a 20-minute show");
+{
+  const fl = await import("../lib/show-runner/fillers.mjs");
+  const { BRIDGE_LINES } = await import("../lib/show-runner/policy.mjs");
+  const { RUNNER_DEFAULTS } = await import("../lib/show-runner/runner.mjs");
+  const tor = clone(allEvents.find((e) => e.type === "alert.new" && e.event === "Tornado Warning" && e.areas.includes("Marion, TN")));
+  const svr = clone(allEvents.find((e) => e.type === "alert.new" && e.event === "Severe Thunderstorm Warning"));
+  const recap = {
+    mode: "live",
+    syncClock: "Mon 2026-12-14 4:00 PM CST (UTC-06:00)",
+    counts: [{ label: "Tornado Warning", count: 1 }, { label: "Tornado Watch", count: 1 }],
+    active: [
+      { id: "w1", event: "Tornado Warning", counties: ["Marion County, Tennessee"], until: "4:45 PM Central", expiresAt: "Mon 2026-12-14 4:45 PM CST (UTC-06:00)", willBeNear: [] },
+      { id: "tw", event: "Tornado Watch", watchNumber: 612, counties: ["Marion County, Tennessee", "Grundy County, Tennessee"], until: "9:00 PM Central", expiresAt: "Mon 2026-12-14 9:00 PM CST (UTC-06:00)", willBeNear: [] },
+      { id: "a1", event: "Wind Advisory", counties: ["Hamilton County, Tennessee"], until: "6:00 PM Eastern", willBeNear: [] },
+    ],
+    recentlyEnded: [],
+    inEffect: [],
+  };
+  const nextRisk = { status: "risk", label: "Slight Risk", weekday: "Monday", level: 2, day: 2 };
+
+  // a) defaults and settings
+  check("defaults: Cheif turn timeout 45 s (was 120 s), stall 25 s, handback hold 3 s, silence log 5 s, look-ahead 40 s, bridge at 3 s", RUNNER_DEFAULTS.turnTimeoutMs === 45_000 && RUNNER_DEFAULTS.stallMs === 25_000 && RUNNER_DEFAULTS.handbackMs === 3_000 && RUNNER_DEFAULTS.silenceLogMs === 5_000 && RUNNER_DEFAULTS.lookaheadMs === 40_000 && RUNNER_DEFAULTS.bridgeAtMs === 3_000 && RUNNER_DEFAULTS.lookahead && RUNNER_DEFAULTS.bridgePool && RUNNER_DEFAULTS.bridges);
+  const srcRunner = readFile(join(ROOT, "scripts", "show-runner.mjs"), "utf8");
+  check("every new threshold has an env setting in scripts/show-runner.mjs", ["SHOW_RUNNER_STALL_SECONDS", "SHOW_RUNNER_TURN_TIMEOUT_SECONDS", "SHOW_RUNNER_SILENCE_LOG_SECONDS", "SHOW_RUNNER_LOOKAHEAD", "SHOW_RUNNER_LOOKAHEAD_SECONDS", "SHOW_RUNNER_CUE_TIMEOUT_SECONDS", "SHOW_RUNNER_BRIDGE_POOL", "SHOW_RUNNER_BRIDGE_AT_SECONDS", "SHOW_RUNNER_BRIDGE_NO_REPEAT_MINUTES", "SHOW_RUNNER_BRIDGES", "SHOW_RUNNER_MS_PER_WORD"].every((k) => srcRunner.includes(k)));
+
+  // b) the bridge pool: grounded, warnings never read, Gale gets no warning action
+  const poolG = fl.bridgePool({ speaker: "gale", recap, nextRisk, mode: "live", cameraCredits: ["TDOT SmartWay"] });
+  const poolC = fl.bridgePool({ speaker: "cheif", recap, nextRisk, mode: "live" });
+  const allNums = new Set(JSON.stringify({ recap, nextRisk }).match(/\d+/g));
+  const invented = poolG.concat(poolC).flatMap((l) => (l.text.match(/\d+/g) ?? []).filter((n) => !allNums.has(n) && n !== "24" && n !== "7" && n !== "2" && n !== "3"));
+  check("pool: every number is from the hub's recap or SPC's next-risk result (nothing invented)", invented.length === 0, invented);
+  check("pool: counts, watch number and NWS end time, watch area with 'includes', other alerts, next risk day, camera credit, what the stream is", ["counts", "watch", "watch-area", "other-alert", "next-risk", "credit", "about", "source"].every((k) => poolG.some((l) => l.kind === k)), poolG.map((l) => l.kind));
+  check("pool: the watch line is the NWS name, number and end time exactly", poolG.some((l) => l.text === "The Tornado Watch number 612 is in effect until 9:00 PM Central."));
+  check("pool: no warning's text in any bridge (no warning end time, no warning-only county)", poolG.concat(poolC).every((l) => !/4:45/.test(l.text) && !(/Tornado Warning/.test(l.text) && /until|includes/.test(l.text))));
+  check("pool: Gale never gets a warning's safety action; Cheif may", !poolG.some((l) => /Get to your safe place now/.test(l.text)) && poolC.some((l) => /Get to your safe place now/.test(l.text)));
+  const rp = fl.bridgePool({ speaker: "gale", recap: { ...recap, mode: "replay" }, nextRisk, mode: "replay" });
+  check("pool in a replay: no live next-risk day, and it says replay", !rp.some((l) => l.kind === "next-risk") && rp.some((l) => /replay/i.test(l.text)));
+  const said = new Map();
+  let tt = 0;
+  const seq = [];
+  for (let i = 0; i < 30; i++) {
+    const l = fl.pickBridge(poolG, said, { now: tt, noRepeatMs: 600_000, lastKind: seq.at(-1)?.kind });
+    if (!l) break;
+    said.set(l.text, tt);
+    seq.push(l);
+    tt += 5_000;
+  }
+  check("pool rotation: never the same line twice within the no-repeat window; then it is exhausted (null), not repeated", new Set(seq.map((l) => l.text)).size === seq.length && seq.length === poolG.length && fl.pickBridge(poolG, said, { now: tt, noRepeatMs: 600_000 }) === null);
+  check("pool rotation: a line comes back after the window", !!fl.pickBridge(poolG, said, { now: tt + 600_000, noRepeatMs: 600_000 }));
+
+  // c) the audio buffer
+  {
+    let t = 0;
+    const b = fl.createAudioBuffer({ now: () => t });
+    b.onEvent({ type: "voice.queued", id: "a", speaker: "gale", estMs: 10_000 });
+    b.onEvent({ type: "voice.queued", id: "b", speaker: "gale", estMs: 6_000 });
+    check("buffer: queued lines add up", b.aheadMs() === 16_000 && b.queuedCount() === 2);
+    b.onEvent({ type: "voice.started", id: "a", speaker: "gale" });
+    b.onEvent({ type: "voice.sentence", id: "a", index: 0, of: 2, durationMs: 4_000, restEstMs: 5_000 });
+    t += 1_000;
+    check("buffer: a playing line counts its real sentence length left plus the rest", b.aheadMs() === 3_000 + 5_000 + 6_000);
+    b.onEvent({ type: "voice.done", id: "a" });
+    b.onEvent({ type: "voice.queued", id: "runner-bridge-1", speaker: "gale", estMs: 3_000 });
+    check("buffer: the runner's own lines are told apart from the presenter's", b.busy("gale", { presenterOnly: true }) && !b.busy("cheif"));
+    b.onEvent({ type: "voice.stopped" });
+    check("buffer: the operator's stop empties it", b.aheadMs() === 0);
+  }
+
+  // A runner with fake presenters, a fake hub that keeps a voice queue, and a fake clock.
+  const fakeLink = (name) => {
+    const l = { name, sent: [], idle: true, send: async (m, o = {}) => (l.sent.push({ m, o, body: (() => { try { return parseMessage(m).body; } catch { return {}; } })() }), { ok: true }), poll: async () => ({ ok: true }), isIdle: () => l.idle, status: () => ({}) };
+    return l;
+  };
+  const mk = (over = {}) => {
+    let t = 2_000_000;
+    const calls = [];
+    const logs = [];
+    const cheif = fakeLink("cheif");
+    const gale = fakeLink("gale");
+    let onAir = "gale";
+    const voice = { mode: "live", current: null, queue: [] };
+    const runner = createShowRunner({
+      eve: { cheif, gale },
+      now: () => t,
+      mergeMs: 10,
+      log: (m) => logs.push(m),
+      setTimer: () => 0,
+      clearTimer: () => {},
+      switchOnAir: async (sp) => (calls.push(["onAir", sp]), (onAir = sp), { ok: true, onAir: sp }),
+      hub: async (command, args, o = {}) => {
+        calls.push([command, args, !!o.admin]);
+        if (command === "alerts.recap") return { ok: true, status: 200, body: { ok: true, ...recap } };
+        if (command === "voice.status") return { ok: true, status: 200, body: { ok: true, ...voice } };
+        if (command === "voice.template") return { ok: true, status: 200, body: { ok: true, id: "v-tpl", spokenText: "template" } };
+        if (command === "voice.speak" && args.speaker !== onAir) return { ok: false, status: 409, body: { ok: false, error: `${args.speaker} is not on air` } };
+        if (command === "alerts.fact") return { ok: false, status: 404, body: { ok: false } };
+        return { ok: true, status: 200, body: { ok: true, id: args.id ?? "v1" } };
+      },
+      ...over,
+    });
+    runner.setOnAir("gale");
+    return { runner, cheif, gale, calls, logs, voice, adv: (ms) => (t += ms), now: () => t };
+  };
+  const speaks = (calls) => calls.filter((c) => c[0] === "voice.speak").map((c) => c[1]);
+
+  // d) bridges at a handoff, and the order the voice plays them in
+  {
+    const { runner, cheif, calls } = mk({ lookahead: false, bridgePool: false });
+    runner.onAlertEvent(tor);
+    await runner.flushBatch();
+    const sp = speaks(calls);
+    const iG = calls.findIndex((c) => c[0] === "voice.speak" && c[1].speaker === "gale");
+    const iS = calls.findIndex((c) => c[0] === "onAir" && c[1] === "cheif");
+    const iC = calls.findIndex((c) => c[0] === "voice.speak" && c[1].speaker === "cheif");
+    check("handoff: Gale's line, the air to Cheif, then Cheif's bridge, before Cheif's model is woken", iG >= 0 && iS > iG && iC > iS && sp.find((x) => x.speaker === "cheif")?.text === BRIDGE_LINES.warning && cheif.sent.length === 1, calls.map((c) => c[0] + ":" + (c[1]?.speaker ?? c[1])));
+    const cb = sp.find((x) => x.speaker === "cheif");
+    check("Cheif's bridge is a front (handoff) line with the admin key, no alertId (it reads nothing), a runner id", cb.handoff === true && calls[iC][2] === true && !cb.alertId && /^runner-bridge-/.test(cb.id));
+    check("Cheif's wake message says the bridge is already on air", cheif.sent[0].body.handoff?.bridge === BRIDGE_LINES.warning && /don't repeat/.test(cheif.sent[0].body.handoff?.bridgeNote ?? ""));
+  }
+  {
+    const { createVoiceService } = await import("../lib/voice/service.mjs").catch(() => ({}));
+    if (createVoiceService) {
+      const ev = [];
+      let release;
+      const v = createVoiceService({ mode: "dry-run", emit: (e, p) => ev.push([e, p]), play: () => new Promise((r) => (release = r)), log: () => {}, usage: { status: () => ({}), allows: () => true, record() {} } });
+      v.speak({ speaker: "gale", text: "A long segment line. With a second sentence.", id: "seg" });
+      v.speak({ speaker: "gale", text: "Queued normal line.", id: "normal" });
+      v.speak({ speaker: "gale", text: "Cheif has a new warning.", front: true, id: "handoff" });
+      v.speak({ speaker: "cheif", text: "Thanks, Gale. Here's the latest warning.", front: true, id: "bridge" });
+      const q = v.status().queue.map((x) => x.id);
+      check("voice: two handoff lines keep their order (Gale's handoff, then Cheif's bridge), ahead of normal lines", q.join(",") === "handoff,bridge,normal", q);
+      const qd = ev.find((e) => e[0] === "voice.queued")?.[1];
+      check("voice.queued carries a speech-length estimate for the look-ahead buffer", Number.isFinite(qd?.estMs) && qd.words === 8 && qd.estMs === 3200, qd);
+      release?.();
+    } else check("voice service importable", false);
+  }
+  {
+    const { runner, gale, calls, adv } = mk({ lookahead: false, bridgePool: false, handbackMs: 8_000 });
+    runner.setOnAir("cheif");
+    runner.onAlertEvent(tor);
+    await runner.flushBatch();
+    runner.onAlertEvent({ type: "voice.queued", id: "c1", speaker: "cheif", alertId: tor.id, alertKey: tor.key });
+    await runner.tick(); // covered
+    runner.onAlertEvent({ type: "voice.started", id: "c1", speaker: "cheif" });
+    runner.onAlertEvent({ type: "voice.done", id: "c1", speaker: "cheif" });
+    adv(9_000);
+    await runner.tick();
+    const sp = speaks(calls);
+    const iBack = sp.findIndex((x) => x.speaker === "cheif" && x.text === "Gale, back to you.");
+    const iBridge = sp.findIndex((x) => x.speaker === "gale" && x.text === BRIDGE_LINES.handback);
+    check("handback: Cheif's line, the air to Gale, Gale's bridge 'Thanks, Cheif.', then Gale's cue (hold now 3 s by default, was 20 s)", iBack >= 0 && iBridge > iBack && gale.sent.at(-1)?.body.handback?.bridge === BRIDGE_LINES.handback, sp.map((x) => `${x.speaker}: ${x.text}`));
+  }
+
+  // e) a stalled warning turn: the template at 25 s, not after 2 x 120 s; the next warning is not blocked
+  {
+    const { runner, cheif, calls, adv, logs } = mk({ lookahead: false, bridgePool: false });
+    runner.setOnAir("cheif");
+    cheif.idle = false; // the model turn hangs
+    runner.onAlertEvent(tor);
+    await runner.flushBatch();
+    runner.onAlertEvent(svr);
+    await runner.flushBatch();
+    adv(24_000);
+    await runner.tick();
+    check("stalled Cheif turn: nothing before 25 s", !calls.some((c) => c[0] === "voice.template"));
+    adv(2_000);
+    await runner.tick();
+    const tpl = calls.find((c) => c[0] === "voice.template");
+    check("stalled Cheif turn: the hub reads the NWS template for the warning at 25 s (Cheif's voice)", tpl?.[1].alertId === tor.id && tpl[1].speaker === "cheif" && logs.some((l) => /stall: Cheif has no line for Tornado Warning 26 s after the cue: template read queued/.test(l)), logs.filter((l) => /stall/.test(l)));
+    check("Cheif is told (steer) the template is on air, so it does not read it again", cheif.sent.some((x) => x.o.turnPolicy === "steer" && /template read for Tornado Warning is on air/.test(x.m)));
+    await runner.tick();
+    const n2 = cheif.sent.find((x) => x.body?.alerts?.[0]?.event === "Severe Thunderstorm Warning");
+    check("the next warning goes to Cheif (steer) at once, though the stuck turn is still open", !!n2 && n2.o.turnPolicy === "steer");
+  }
+  {
+    const { runner, cheif, calls, adv } = mk({ lookahead: false, bridgePool: false, stallMs: 0 });
+    runner.setOnAir("cheif");
+    cheif.idle = false;
+    runner.onAlertEvent(tor);
+    await runner.flushBatch();
+    adv(46_000);
+    await runner.tick();
+    check("no stall rule: a turn that never settles is reminded after 45 s (was 120 s)", cheif.sent.length === 2 && /Reminder/.test(parseMessage(cheif.sent[1].m).header));
+    adv(46_000);
+    await runner.tick();
+    check("... and the template is read after the second 45 s (retry once, then fall back)", calls.some((c) => c[0] === "voice.template"));
+  }
+
+  // f) a stalled Gale turn does not block the air (fillers path): a grounded runner line, without the pool
+  {
+    const { runner, gale, calls, adv, logs } = mk({ lookahead: false, bridgePool: false, segments: false });
+    await runner.brief({ from: "gale-meteorologist", presenter: "gale", text: "Radar shows a line near Jasper.", priority: "queued" });
+    await runner.tick(); // the briefing goes to Gale: a cue
+    gale.idle = false; // and its turn hangs
+    adv(26_000);
+    await runner.tick();
+    const g = speaks(calls).filter((x) => x.speaker === "gale" && /^runner-stall-/.test(x.id));
+    check("a Gale turn open 25 s with no line: the runner says one grounded line in Gale's voice (filler not blocked by the open turn)", g.length === 1 && logs.some((l) => /stall: gale was cued/.test(l)), logs);
+    check("that line is the hub's counter, NWS safety wording or what the stream is", /alert counter|Derecho|safe place|thunder/.test(g[0]?.text ?? ""), g[0]?.text);
+  }
+
+  // g) look-ahead cues and the bridge pool
+  {
+    const { runner, gale, calls, adv } = mk({});
+    runner.onAlertEvent({ type: "voice.queued", id: "g1", speaker: "gale", estMs: 50_000 });
+    runner.onAlertEvent({ type: "voice.started", id: "g1", speaker: "gale" });
+    await runner.tick();
+    check("look-ahead: no cue while 50 s of speech is queued", gale.sent.length === 0);
+    adv(12_000);
+    await runner.tick();
+    const c = gale.sent[0];
+    check("look-ahead: under 40 s left, Gale is cued for the next lines (queue, a few short sentences, about 30 s, in one speak call)", c?.body.lookahead === true && c.o.turnPolicy === "queue" && /3 or 4 short sentences in ONE speak call \(about 30 seconds/.test(c.body.cue) && c.body.buffer.secondsQueued === 38, c?.body);
+    adv(3_000);
+    await runner.tick();
+    check("look-ahead: one cue at a time while the model writes", gale.sent.length === 1);
+    // Scene policy (Outlook rule): the cued lines play after the 38 s already queued.
+    const cuedTopic = c?.body.filler;
+    check("scene policy: a look-ahead topic is not Gale's topic until the speech queued before it has played", runner.status().galeTopic !== cuedTopic || cuedTopic == null, { cuedTopic, now: runner.status().galeTopic });
+    adv(36_000);
+    check("... and is once it has (38 s later)", runner.status().galeTopic === cuedTopic && !!cuedTopic, { cuedTopic, now: runner.status().galeTopic });
+    adv(-36_000);
+    adv(33_000);
+    await runner.tick();
+    const b = speaks(calls).filter((x) => /^runner-pool-/.test(x.id));
+    check("bridge pool: 2 s of speech left and nothing queued: one instant runner line in Gale's voice", b.length === 1 && b[0].speaker === "gale", speaks(calls));
+    await runner.tick();
+    check("bridge pool: not again while that bridge is queued", speaks(calls).filter((x) => /^runner-pool-/.test(x.id)).length === 1);
+    runner.onAlertEvent({ type: "voice.queued", id: "g2", speaker: "gale", estMs: 30_000 });
+    runner.onAlertEvent({ type: "voice.done", id: "g1", speaker: "gale" });
+    adv(5_000);
+    await runner.tick();
+    check("look-ahead: the answered cue frees the next one when speech runs low again", gale.sent.length === 2);
+    check("look-ahead: the model's answer time (36 s) is learnt: the next cue asks for more speech (50 s)", gale.sent[1]?.body.wantSeconds === 50 && /4 or 5 short sentences/.test(gale.sent[1].body.cue), gale.sent[1]?.body.wantSeconds);
+  }
+  {
+    const { runner, gale, cheif, calls, adv } = mk({});
+    runner.onAlertEvent(tor); // merge window open
+    adv(1_000);
+    await runner.tick();
+    check("warnings first: no look-ahead cue to Gale while a warning waits", !gale.sent.some((x) => x.body.lookahead));
+    await runner.flushBatch();
+    for (const sp of speaks(calls)) runner.onAlertEvent({ type: "voice.done", id: sp.id, speaker: sp.speaker }); // the handoff lines played
+    adv(1_000);
+    await runner.tick();
+    check("warnings first: Cheif gets the warning (steer); no look-ahead cue to Cheif while it is in flight", cheif.sent[0]?.body.type === "nws-alert" && !cheif.sent.some((x) => x.body.lookahead));
+    const cb = speaks(calls).filter((x) => x.speaker === "cheif" && /^runner-pool-/.test(x.id));
+    check("while Cheif's model writes the read, the air is bridged in Cheif's voice, never with the warning's text", cb.length >= 1 && cb.every((x) => !/4:45|Marion/.test(x.text)), cb.map((x) => x.text));
+  }
+  {
+    const { runner, calls, adv } = mk({});
+    runner.onAlertEvent({ type: "voice.stopped", current: null, dropped: [] });
+    adv(10_000);
+    await runner.tick();
+    check("bridge pool: never during the operator's voice.stop hold", !speaks(calls).some((x) => /^runner-pool-/.test(x.id)));
+    const f = mk({});
+    f.runner.setFrozen(true);
+    f.adv(10_000);
+    await f.runner.tick();
+    check("bridge pool: never while frozen (kill switch)", !speaks(f.calls).length && !f.gale.sent.length);
+  }
+
+  // h) the silence log
+  {
+    const { runner, adv, logs } = mk({ lookahead: false, bridgePool: false, fillers: false, segments: false });
+    runner.onAlertEvent({ type: "voice.queued", id: "x", speaker: "gale" });
+    runner.onAlertEvent({ type: "voice.started", id: "x", speaker: "gale" });
+    runner.onAlertEvent({ type: "voice.done", id: "x", speaker: "gale" });
+    adv(4_000);
+    await runner.tick();
+    check("silence log: nothing under 5 s", !logs.some((l) => /silence/.test(l)));
+    adv(2_000);
+    await runner.tick();
+    check("silence log: a silence past 5 s is logged once, with its cause", logs.filter((l) => /silence 6 s so far: Gale idle on air/.test(l)).length === 1, logs);
+    adv(4_000);
+    runner.onAlertEvent({ type: "voice.started", id: "y", speaker: "gale" });
+    check("silence log: when it ends, its length and cause", logs.some((l) => /silence gap 10 s ended by gale; cause: Gale idle on air/.test(l)) && runner.history().some((h) => h.kind === "silence-gap" && h.seconds === 10));
+  }
+
+  // j) every bridge-pool line passes the hub's speak guard on real replay data (both voices)
+  {
+    const { guardLine } = await import("../lib/voice/guard.mjs");
+    const { syncSummary } = await import("../lib/alerts/in-view.mjs");
+    const { pluralLabel } = await import("../lib/alerts/overlay-data.mjs");
+    const evs = ticks.flat();
+    const lastAt = Date.parse(evs.filter((e) => e.type === "alert.new").at(-1)?.at ?? "") || Date.now();
+    const reg = createAlertRegistry({ now: () => lastAt });
+    for (const e of evs.slice(0, Math.round(evs.length * 0.6))) reg.ingest(e);
+    const act = reg.all({ includeEnded: false }).filter((x) => x.state === "active" || x.state === "expiring");
+    const byEv = {};
+    for (const x of act) byEv[x.emergencyLabel ?? x.event] = (byEv[x.emergencyLabel ?? x.event] ?? 0) + 1;
+    const items = Object.entries(byEv).map(([event, count]) => ({ event, count, label: pluralLabel(event, count) }));
+    const data = { counter: { items, totals: { all: act.length, warnings: act.filter((x) => /Warning$|Emergency$/.test(x.emergencyLabel ?? x.event)).length, watches: act.filter((x) => /Watch$/.test(x.event)).length } }, ticker: { items: [] } };
+    const recapG = { mode: "replay", counts: items.map((i) => ({ label: i.label, count: i.count, event: i.event })), active: act.map((x) => ({ id: x.latestId ?? x.id, event: x.emergencyLabel ?? x.event, counties: (x.counties ?? []).map((c) => c.label), until: x.expires?.spoken ?? null, watchNumber: x.watchNumber ?? null })), inEffect: [] };
+    const lines = [...fl.bridgePool({ speaker: "gale", recap: recapG, mode: "replay" }).map((l) => ["gale", l]), ...fl.bridgePool({ speaker: "cheif", recap: recapG, mode: "replay" }).map((l) => ["cheif", l]), ...Object.values(BRIDGE_LINES).map((t) => ["cheif", { kind: "handoff", text: t }])];
+    const blocked = [];
+    for (const [speaker, l] of lines) {
+      const g = guardLine({ text: l.text, speaker, alertId: null, alertIds: [], synced: syncSummary(data), sheets: reg.all({ includeEnded: true }), get: (id) => reg.get(id), context: [], nowMs: lastAt });
+      if (!g.ok) blocked.push({ speaker, text: l.text, blocks: g.blocks.map((b) => `${b.rule}: ${b.detail}`) });
+    }
+    check(`every bridge-pool and handoff line passes the speak guard on replay data (${lines.length} lines, ${act.length} alerts in effect)`, blocked.length === 0 && lines.length > 8, blocked);
+  }
+
+  // i) a 20-minute show: 30 s model turns, realistic speech lengths and Kokoro synthesis, two handoffs, two warnings.
+  {
+    const sim = await simulateShow({ minutes: 20, llmMs: 30_000, tor, svr, recap, nextRisk });
+    const worst = Math.max(0, ...sim.gaps.map((g) => g.ms));
+    console.log(`    simulated 20 min: ${sim.lines.presenter} presenter lines, ${sim.lines.bridge} bridge lines, ${sim.lines.template} template reads, handoffs ${sim.handoffs.join(", ")}; worst gap ${(worst / 1000).toFixed(1)} s; gaps over 3 s: ${sim.gaps.filter((g) => g.ms > 3000).length}`);
+    check("20-minute simulated show: no silence over 5 s anywhere (30 s model turns, Kokoro 1.5 s synthesis)", worst <= 5_000, sim.gaps.sort((a, b) => b.ms - a.ms).slice(0, 5));
+    check("the show had both handoffs both ways and both warnings read by Cheif", sim.handoffs.filter((h) => h === "gale->cheif").length === 2 && sim.handoffs.filter((h) => h === "cheif->gale").length >= 2 && sim.warningsRead.length === 2, { handoffs: sim.handoffs, read: sim.warningsRead });
+    check("each warning started on air within 35 s of the alert", sim.warningsRead.every((w) => w.afterMs <= 35_000), sim.warningsRead);
+    check("Gale never read a warning; no bridge line carried a warning's text", !sim.galeWarningLines && sim.bridgeTexts.every((x) => !/4:45|Tornado Warning for|Severe Thunderstorm Warning for/.test(x)));
+    check("no bridge line repeated within 5 minutes (the default no-repeat window)", sim.bridgeRepeatWithin10Min === 0);
+    check("the runner logged no silence over 5 s", !sim.logs.some((l) => /silence gap/.test(l)), sim.logs.filter((l) => /silence/.test(l)).slice(0, 5));
+    const slow = await simulateShow({ minutes: 20, llmMs: 45_000, tor, svr, recap, nextRisk });
+    const worstSlow = Math.max(0, ...slow.gaps.map((g) => g.ms));
+    console.log(`    with 45 s model turns: worst gap ${(worstSlow / 1000).toFixed(1)} s, ${slow.lines.bridge} bridge lines, ${slow.logs.filter((l) => /pool exhausted/.test(l)).length} pool-exhausted logs`);
+    check("slower model (45 s turns): still no silence over 5 s", worstSlow <= 5_000, slow.gaps.sort((a, b) => b.ms - a.ms).slice(0, 5));
+    check("slower model: no bridge line repeated within 5 minutes either", slow.bridgeRepeatWithin10Min === 0);
+  }
+}
+
+/**
+ * A simulated show on a fake clock: the runner (continuous talk on), a hub
+ * whose voice queue plays sentences at 400 ms a word +/-15 % with 1.5 s of
+ * synthesis before each line (Kokoro), and two presenters whose model turns
+ * take llmMs each and answer with one speak call. Returns every silence on
+ * air after the first line.
+ */
+async function simulateShow({ minutes, llmMs, tor, svr, recap, nextRisk }) {
+  let t = 5_000_000;
+  const end = t + minutes * 60_000;
+  const logs = [];
+  const timers = [];
+  let onAir = "gale";
+  const handoffs = [];
+  let runner;
+  // --- the hub's voice queue
+  const emit = (type, p) => runner.onAlertEvent({ type, ...p });
+  const vq = [];
+  let cur = null; // { item, synthEnd, sentenceEnd, idx }
+  let seqN = 0;
+  const factors = [0.85, 1.15, 1.0, 0.9, 1.1];
+  const words = (s) => s.split(/\s+/).filter(Boolean).length;
+  const linesCount = { presenter: 0, bridge: 0, template: 0 };
+  const bridgeTexts = [];
+  const bridgeSaid = [];
+  let galeWarningLines = 0;
+  const warningsRead = [];
+  const alertAt = {};
+  function speak({ speaker, text, priority = "normal", id, front = false, alertId = null, alertKey = null, template = false }) {
+    const sentences = text.split(/(?<=[.!?])\s+/).filter(Boolean);
+    const item = { id: id ?? `v${++seqN}`, speaker, priority, front, sentences, alertId, alertKey, template };
+    if (front) {
+      const i = vq.findIndex((q) => q.priority !== "urgent" && !q.front);
+      i < 0 ? vq.push(item) : vq.splice(i, 0, item);
+      if (cur && cur.item.priority !== "urgent") cur.cut = true;
+    } else if (priority === "urgent") {
+      const i = vq.findIndex((q) => q.priority !== "urgent");
+      i < 0 ? vq.push(item) : vq.splice(i, 0, item);
+      if (cur && cur.item.priority !== "urgent") cur.cut = true;
+    } else vq.push(item);
+    emit("voice.queued", { id: item.id, speaker, priority, alertId, alertKey, template, words: words(text), estMs: Math.max(400, words(text) * 400) });
+    if (String(item.id).startsWith("runner-pool") || String(item.id).startsWith("runner-stall")) { linesCount.bridge++; bridgeTexts.push(text); bridgeSaid.push([t, text]); }
+    else if (template) linesCount.template++;
+    else if (!String(item.id).startsWith("runner-")) linesCount.presenter++;
+    return { ok: true, id: item.id };
+  }
+  let playing = false;
+  let lastSoundEnd = null;
+  const gaps = [];
+  function voiceStep() {
+    if (!cur && vq.length) {
+      const item = vq.shift();
+      cur = { item, synthEnd: t + 1_500, sentenceEnd: null, idx: -1, cut: false };
+    }
+    if (!cur) return;
+    if (cur.idx === -1 && t >= cur.synthEnd) {
+      cur.idx = 0;
+      emit("voice.started", { id: cur.item.id, speaker: cur.item.speaker, priority: cur.item.priority, alertId: cur.item.alertId, template: cur.item.template });
+      if (cur.item.priority === "urgent" && cur.item.alertId) {
+        const k = cur.item.alertKey ?? cur.item.alertId;
+        if (alertAt[k] != null && !warningsRead.some((w) => w.key === k)) warningsRead.push({ key: k, afterMs: t - alertAt[k], template: cur.item.template });
+      }
+      startSentence();
+    } else if (cur.idx >= 0 && t >= cur.sentenceEnd) {
+      cur.idx++;
+      if (cur.cut || cur.idx >= cur.item.sentences.length) {
+        emit("voice.done", { id: cur.item.id, speaker: cur.item.speaker });
+        playing = false;
+        lastSoundEnd = t;
+        cur = null;
+        return voiceStep();
+      }
+      startSentence();
+    }
+  }
+  function startSentence() {
+    const s = cur.item.sentences[cur.idx];
+    const ms = Math.round(Math.max(400, words(s) * 400) * factors[(seqN + cur.idx) % factors.length]);
+    cur.sentenceEnd = t + ms;
+    if (!playing && lastSoundEnd != null && t - lastSoundEnd > 0) gaps.push({ at: t, ms: t - lastSoundEnd, before: `${cur.item.speaker}: ${s.slice(0, 40)}` });
+    playing = true;
+    const rest = cur.item.sentences.slice(cur.idx + 1).reduce((n, x) => n + Math.max(400, words(x) * 400), 0);
+    emit("voice.sentence", { id: cur.item.id, speaker: cur.item.speaker, index: cur.idx, of: cur.item.sentences.length, durationMs: ms, restEstMs: rest });
+  }
+  // --- presenters: one model turn at a time, llmMs each, one speak call at the end
+  const mkPresenter = (name) => {
+    const p = { name, q: [], turn: null };
+    p.link = {
+      name,
+      send: async (m, o = {}) => {
+        let body = {};
+        try { body = parseMessage(m).body; } catch { body = { plain: m }; }
+        if (o.turnPolicy === "steer" && p.turn && body.type === "nws-alert") p.q.unshift(body);
+        else if (o.turnPolicy === "steer" && !p.turn) p.q.unshift(body);
+        else if (o.turnPolicy === "steer") { /* joins the running turn: a note needs no words */ }
+        else p.q.push(body);
+        return { ok: true };
+      },
+      poll: async () => ({ ok: true }),
+      isIdle: () => !p.turn && !p.q.length,
+      status: () => ({}),
+    };
+    p.step = () => {
+      if (!p.turn && p.q.length) p.turn = { body: p.q.shift(), endAt: t + llmMs };
+      if (p.turn && t >= p.turn.endAt) {
+        const b = p.turn.body;
+        p.turn = null;
+        const say = (text, extra = {}) => (onAir === name ? speak({ speaker: name, text, ...extra }) : null);
+        if (b.type === "nws-alert" && b.priority === "warning") {
+          if (name === "gale") galeWarningLines++;
+          const a = b.alerts?.[0];
+          say("A Tornado Warning for Marion County, Tennessee, until 4:45 PM Central. A tornado was indicated by radar near Jasper, moving east at 30 miles per hour. Get to your safe place now, the lowest floor, an interior room.", { priority: "urgent", alertId: b.alertId, alertKey: a?.key ?? null });
+        } else if (b.type === "handoff" || b.plain) {
+          // off air, or a note: no words
+        } else if (b.type) {
+          // the model answers with about the speech it was asked for (150 words a minute)
+          const n = Math.round(((b.wantSeconds ?? 30) * 1000) / 400);
+          const sent = [];
+          for (let left = n; left > 0; left -= 16) sent.push(Array.from({ length: Math.min(16, left) }, (_, i) => (i ? "word" : "Here")).join(" ") + ".");
+          say(sent.join(" "));
+        }
+      }
+    };
+    return p;
+  };
+  const cheif = mkPresenter("cheif");
+  const gale = mkPresenter("gale");
+  runner = createShowRunner({
+    eve: { cheif: cheif.link, gale: gale.link },
+    now: () => t,
+    log: (m) => logs.push(m),
+    mergeMs: 1_500,
+    setTimer: (fn, ms) => (timers.push({ at: t + ms, fn }), timers.length),
+    clearTimer: () => {},
+    nextRisk: async () => nextRisk,
+    switchOnAir: async (sp) => {
+      handoffs.push(`${onAir}->${sp}`);
+      onAir = sp;
+      return { ok: true, onAir: sp };
+    },
+    hub: async (command, args = {}) => {
+      if (command === "voice.speak") {
+        if (args.speaker !== onAir) return { ok: false, status: 409, body: { ok: false, error: "not on air" } };
+        const r = speak({ speaker: args.speaker, text: args.text, id: args.id, front: !!args.handoff });
+        return { ok: true, status: 200, body: { ok: true, id: r.id } };
+      }
+      if (command === "voice.template") {
+        const ev = [tor, svr].find((e) => e.id === args.alertId);
+        const r = speak({ speaker: "cheif", text: "The National Weather Service has issued a warning for this area. Take shelter now if you are in the warned area. Details follow on screen.", priority: "urgent", alertId: args.alertId, alertKey: ev?.key ?? null, template: true });
+        return { ok: true, status: 200, body: { ok: true, id: r.id, spokenText: "template" } };
+      }
+      if (command === "voice.status") return { ok: true, status: 200, body: { ok: true, mode: "live", current: cur ? { id: cur.item.id, speaker: cur.item.speaker } : null, queue: vq.map((q) => ({ id: q.id, speaker: q.speaker })) } };
+      if (command === "alerts.recap") return { ok: true, status: 200, body: { ok: true, ...recap } };
+      if (command === "alerts.fact") return { ok: false, status: 404, body: { ok: false } };
+      return { ok: true, status: 200, body: { ok: true } };
+    },
+  });
+  runner.setOnAir("gale");
+  const warnAt = [{ at: t + 5 * 60_000, evt: { ...clone(tor), mode: "live" } }, { at: t + 12 * 60_000, evt: { ...clone(svr), mode: "live" } }];
+  let nextTick = t;
+  for (; t <= end; t += 100) {
+    for (const w of warnAt) if (!w.done && t >= w.at) { w.done = true; alertAt[w.evt.key] = t; runner.onAlertEvent(w.evt); }
+    for (const tm of timers) if (!tm.done && t >= tm.at) { tm.done = true; await tm.fn(); }
+    cheif.step();
+    gale.step();
+    voiceStep();
+    if (t >= nextTick) {
+      nextTick = t + 500;
+      await runner.tick();
+      await runner.idle();
+    }
+  }
+  let rep = 0;
+  for (let i = 0; i < bridgeSaid.length; i++) for (let j = i + 1; j < bridgeSaid.length; j++) if (bridgeSaid[j][1] === bridgeSaid[i][1] && bridgeSaid[j][0] - bridgeSaid[i][0] < 300_000) rep++;
+  return { gaps, logs, handoffs, lines: linesCount, bridgeTexts, galeWarningLines, warningsRead, bridgeRepeatWithin10Min: rep };
 }
 
 // ---------------------------------------------------------------------------

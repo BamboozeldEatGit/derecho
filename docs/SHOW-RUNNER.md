@@ -110,10 +110,28 @@ Rules:
   Cheif (`voice.onAir`, needs `AGENT_ADMIN_KEY`), wakes Cheif (the message
   says `handoff: { from: "gale", to: "cheif" }`), and sends Gale a short
   note (`steer`) that the line is on air and Gale is off air.
-- **Handback.** When Cheif's queue is empty, Cheif's turn has ended, no Cheif
-  line is still playing and `SHOW_RUNNER_HANDBACK_SECONDS` (20) have passed,
-  the runner says Cheif's line ("Gale, back to you."), switches on-air to
-  Gale and cues Gale with a recap (`segment`, counts from the alert sync).
+- **Handback.** When Cheif's queue is empty, Cheif's turn has ended and
+  `SHOW_RUNNER_HANDBACK_SECONDS` (3; was 20) have passed, the runner says
+  Cheif's line ("Gale, back to you."), switches on-air to Gale, says Gale's
+  bridge ("Thanks, Cheif.") and cues Gale with a recap (`segment`, counts
+  from the alert sync). With continuous talk on, it does not wait for Cheif's
+  read to finish playing: the voice gate is at queue time, so Cheif's queued
+  read still plays, then the handback line, while Gale's model already writes.
+  (With `SHOW_RUNNER_LOOKAHEAD=off` it waits until no Cheif line is playing.)
+- **Bridges.** At every handoff the incoming presenter's short bridge is
+  said by the runner right behind the outgoing line, so the air never waits
+  on a model: Cheif "Thanks, Gale. Here's the latest warning." (update/end:
+  "Here's an update on a warning."), Gale "Thanks, Cheif." No facts in them;
+  the wake message carries `handoff.bridge` / `handback.bridge` and says not
+  to repeat it. `SHOW_RUNNER_BRIDGES=off` turns them off.
+- **Warnings steer in.** A warning goes to Cheif at once with `steer` even
+  while Cheif's model is in another (non-warning) turn; one warning is in
+  flight at a time as before. A stalled warning turn (no line
+  `SHOW_RUNNER_STALL_SECONDS`, 25, after the message) gets the hub's NWS
+  template read at once and Cheif is told (`steer`) not to read it again;
+  the next warning then goes straight away. A turn that never settles is
+  given up on after `SHOW_RUNNER_TURN_TIMEOUT_SECONDS` (45; was 120):
+  reminded once, then the template.
 - **Gale between warnings.** While Gale is on air and free, the runner cues a
   segment every `SHOW_RUNNER_GALE_SEGMENT_SECONDS` (60): recap, SPC outlook,
   the watch in effect, a radar walk-through, mesoscale discussions. For the
@@ -308,7 +326,69 @@ data (the counter and ticker), not only the registry, which misses alerts that
 were in effect before the hub saw them announced. It ends the presenter's turn, so there is
 no unheard text reply.
 
+## Continuous talk (at most 5 s of silence)
+
+Hussain (2026-12-22, live): "tons of silence on handoffs, like 2 minutes
+plus", then: continuous talk with at most 5 seconds of silence anywhere. A
+model turn takes ~30 s (rehearsal median 32 s), so the runner works ahead of
+the model instead of reacting to silence. Code: `lib/show-runner/fillers.mjs`
+(`createAudioBuffer`, `bridgePool`, `pickBridge`) and the runner's
+`maybeLookahead()`, `maybeBridge()`, `maybeStall()`, `watchSilence()`.
+
+- **Look-ahead buffer.** The hub's `voice.queued` now carries `words` and
+  `estMs` (400 ms a word), and the voice service emits `voice.sentence` with
+  each sentence's real length and an estimate for the rest of the line. The
+  runner adds up the speech still ahead (the rest of the line playing plus
+  every queued line).
+- **Next lines, cued early.** When less than `SHOW_RUNNER_LOOKAHEAD_SECONDS`
+  (40) of speech is ahead (or the model's measured answer time + 10 s, if
+  longer) and the presenter on air has no cue outstanding, the runner cues it
+  for its next lines (`type: "filler"`, `lookahead: true`, `turnPolicy:
+  queue`): one speak call with 3 or 4 short sentences, about 30 s of air,
+  more when the model is slower (`wantSeconds`, 30-60, from the measured
+  cue-to-line time). Grounding and the rotation are the fillers' (below). A
+  cue unanswered for `SHOW_RUNNER_CUE_TIMEOUT_SECONDS` (60) no longer holds
+  the next one back. This replaces the segment timer and the silence fillers
+  while it is on.
+- **Instant bridge pool.** When `SHOW_RUNNER_BRIDGE_AT_SECONDS` (3) or less of
+  speech is ahead and nothing else is queued, the runner says one line itself
+  in the on-air presenter's voice (`voice.speak`, TTS only, no model, through
+  the speak guard). Lines are templates filled only from hub data: the alert
+  counter's counts, watch numbers, NWS end times and counties (with
+  "includes"), other alerts in effect by NWS name, NWS safety wording, SPC's
+  next risk day (live only), the credit of the camera on air, what the stream
+  is. Never a warning's text (warnings appear only as counter numbers) and
+  never a warning's safety action in Gale's voice. No line is said twice
+  within `SHOW_RUNNER_BRIDGE_NO_REPEAT_MINUTES` (5); when every line was said
+  lately it logs "bridge pool exhausted" and waits on the presenter.
+- **Warnings first.** No look-ahead cue while Cheif has warning work or the
+  merge window is open; Cheif's warning read is urgent and goes ahead of
+  every queued normal line; while Cheif's model writes the read the pool
+  bridges in Cheif's voice; the template comes at 25 s.
+- **Silence monitor.** Every silence longer than
+  `SHOW_RUNNER_SILENCE_LOG_SECONDS` (5) is logged once while it lasts
+  (`[runner] silence 6 s so far: <cause>`) and when it ends (`[runner]
+  silence gap 9 s ended by gale; cause: ...`, history `silence-gap`). Causes
+  name what held the air: a model turn cued N s ago with no line (turn open
+  or ended), a warning turn in flight, the handback hold, the operator's
+  stop, VOICE_MODE off, the kill switch, nobody on air. `/status` has
+  `talk` (speech ahead, model answer time) and `stall` (last cue per
+  presenter, answered or not).
+- **Measured.** `npm run test:runner` section 12 simulates a 20-minute show
+  on a fake clock: 30 s model turns (and again with 45 s), speech at 400 ms a
+  word +/-15 %, 1.5 s of Kokoro synthesis before each line, two warnings and
+  four handoffs. Worst gap: 1.5 s (the synthesis before a line) in both.
+- **Outside code.** The model's speed sets how much the pool must carry
+  (45 s turns used about 3x the bridges of 30 s turns). ElevenLabs makes each
+  sentence before it plays (no prefetch), adding its own synthesis time
+  between sentences. Lines of the off-air presenter already in the voice
+  queue at a handoff still play.
+
 ## No dead air (fillers)
+
+With continuous talk on (the default), `maybeFiller()` and the Gale segment
+timer are off; the look-ahead cues use the same filler kinds and grounding.
+With `SHOW_RUNNER_LOOKAHEAD=off` they work as below.
 
 Hussain (2026-12-22): "presenters too quiet when quiet, never big silence
 gap, use appropriate fillers". Code: `lib/show-runner/fillers.mjs`, the
@@ -551,8 +631,17 @@ background meteorologists own it, not the presenters. Both meteorologists have
 | `SHOW_RUNNER_DEDUPE_HOURS` | `12` | how long an announced alert stays announced (in memory and in the state file) |
 | `SHOW_RUNNER_STATE_FILE` | `.show-runner-state.json` (repo root, gitignored) | what was announced and which ends were handled, across restarts |
 | `SHOW_RUNNER_STATE` | `on` | `off` keeps that state in memory only |
-| `SHOW_RUNNER_POLL_MS` | `1000` | session poll |
-| `SHOW_RUNNER_HANDBACK` / `SHOW_RUNNER_HANDBACK_SECONDS` | `on` / `20` | the air back to Gale when Cheif's queue is empty |
+| `SHOW_RUNNER_POLL_MS` | `500` | session poll and tick (the bridge pool must see the speech run low within a second) |
+| `SHOW_RUNNER_HANDBACK` / `SHOW_RUNNER_HANDBACK_SECONDS` | `on` / `3` | the air back to Gale when Cheif's queue is empty (was 20) |
+| `SHOW_RUNNER_BRIDGES` | `on` | the incoming presenter's bridge line at every handoff |
+| `SHOW_RUNNER_STALL_SECONDS` | `25` | a cue on air unanswered this long: template read (warning), or a grounded runner line (pool off) |
+| `SHOW_RUNNER_TURN_TIMEOUT_SECONDS` | `45` | a Cheif warning turn that never settles: reminded once, then the template (was 120) |
+| `SHOW_RUNNER_SILENCE_LOG_SECONDS` | `5` | every silence longer than this is logged with its cause |
+| `SHOW_RUNNER_LOOKAHEAD` / `SHOW_RUNNER_LOOKAHEAD_SECONDS` | `on` / `40` | cue the next lines when less speech than this is ahead (at least the model's answer time + 10 s) |
+| `SHOW_RUNNER_CUE_TIMEOUT_SECONDS` | `60` | an unanswered cue stops holding back the next one |
+| `SHOW_RUNNER_BRIDGE_POOL` / `SHOW_RUNNER_BRIDGE_AT_SECONDS` | `on` / `3` | instant runner lines when this little speech is left and nothing is queued |
+| `SHOW_RUNNER_BRIDGE_NO_REPEAT_MINUTES` | `5` | a bridge line is never said twice within this |
+| `SHOW_RUNNER_MS_PER_WORD` | `400` | speech-length estimate (the hub's `voice.queued` estMs uses the voice service's own) |
 | `SHOW_RUNNER_GALE_SEGMENTS` / `SHOW_RUNNER_GALE_SEGMENT_SECONDS` | `on` / `60` | Gale's segment cues between warnings |
 | `SHOW_RUNNER_ASK_METEOROLOGIST` / `SHOW_RUNNER_GALE_MET_URL` | `on` / `http://127.0.0.1:2104` | ask gale-meteorologist for radar briefings |
 | `SHOW_RUNNER_ASK_CAMERA_SCOUT` / `SHOW_RUNNER_CAMERA_SCOUT_URL` | `on` / `http://127.0.0.1:2105` | ask camera-scout for cameras once per warning (skipped while `CAMERAS_AUTO=off` or the Settings toggle is off; docs/CAMERA-SCOUT.md) |
