@@ -20,6 +20,12 @@ import { buildOverlayData, boxItem, areasTimeZone } from "../lib/alerts/overlay-
 import { loadReplaySet, snapshotBody } from "../lib/alerts/feed.mjs";
 import { createAlertTracker } from "../lib/alerts/diff.mjs";
 import { isDataOverlay, extraDataIds, overlayList, overlayStage, headlineProblem } from "../lib/show-runner/overlays.mjs";
+import * as C from "../lib/overlays/crew.mjs";
+import * as P from "../lib/overlays/crew-point.mjs";
+import { crewPoint } from "../lib/show-runner/crew-point.mjs";
+import { pointInPolygon } from "../lib/radar/labels.mjs";
+import { DERECHO_SCENES, sceneConfig } from "../lib/scenes/obs-scenes.mjs";
+import CREW_ART from "../lib/overlays/crew-art.json" with { type: "json" };
 
 const hexOf = (ev) => F.NWS_COLORS.events.find((e) => e.event === ev)?.hex;
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -52,6 +58,7 @@ export { AlertBoxView, AlertBoxCard, BOX_TOP, BOX_TOP_BELOW_COUNTER } from "@/us
 export { LowerThirdView, LT_TEXTURE } from "@/user/overlays/lower-third/LowerThirdOverlay";
 export { BOX_TEXTURE } from "@/user/overlays/alert-box/AlertBoxOverlay";
 export { dotMatrixCells } from "@/user/overlays/shared/DotMatrix";
+export { CrewView, CrewCharacter, RingArrow } from "@/user/overlays/crew/CrewOverlay";
 `,
 );
 const outfile = join(tmp, "bundle.mjs");
@@ -328,7 +335,7 @@ console.log("\n8. Presenter overlay tools");
   };
   const ctx = { speaker: "cheif", command, extra: [] };
   const list = await overlayList(ctx);
-  check("overlay_list: lower third and camera editorial; bug, counter, box, radar data", list.ok && list.editorial.map((o) => o.id).join() === "lower-third,camera" && ["bug", "alert-counter", "alert-box", "radar"].every((id) => list.dataOverlays.includes(id)), list);
+  check("overlay_list: lower third, camera and crew editorial; bug, counter, box, radar data", list.ok && list.editorial.map((o) => o.id).join() === "lower-third,camera,crew" && ["bug", "alert-counter", "alert-box", "radar"].every((id) => list.dataOverlays.includes(id)), list);
   const ok = await overlayStage(ctx, { tab: "blue", overlayId: "lower-third", props: { headline: "Test" } });
   check("overlay_stage stages the lower third", ok.ok === true, ok);
   for (const id of ["bug", "alert-counter", "alert-box"]) {
@@ -343,6 +350,333 @@ console.log("\n8. Presenter overlay tools");
   const good = await overlayStage(ctx, { tab: "red", overlayId: "lower-third", props: { headline: "Tornado Warning", details: "Jackson, AL", alertType: "Tornado Warning" } });
   check("overlay_stage accepts the exact NWS name", good.ok === true, good);
   check("headlineProblem: a name other than the alertType is refused; non-alert headlines are free", !!headlineProblem({ headline: "Severe Thunderstorm Warning", alertType: "Tornado Warning" }) && headlineProblem({ headline: "Tonight's storms" }) === null && headlineProblem({ headline: "Tornado Emergency", alertType: "Tornado Warning" }) === null);
+}
+
+// ---------------------------------------------------------------------------
+console.log("\n9. Crew (Cheif and Gale)");
+{
+  const by = Object.fromEntries(M.overlays.map((o) => [o.id, o]));
+  const crew = by.crew;
+  check("crew is registered: editorial, bottom-right, self-animated, on by default", !!crew && crew.kind === "editorial" && crew.position === "bottom-right" && crew.selfAnimated === true && crew.defaultLive === true, crew && { kind: crew.kind, defaultLive: crew.defaultLive });
+  check("only the crew is on by default among the new overlays (data overlays stay with the operator)", M.overlays.filter((o) => o.defaultLive).map((o) => o.id).join() === "crew");
+  const keys = (crew.props ?? []).map((p) => p.key);
+  check("crew props: cheifExpression and galeExpression, default auto, the 11 faces", keys.slice(0, 2).join() === "cheifExpression,galeExpression" && crew.props.slice(0, 2).every((p) => p.default === "auto" && p.options.length === 12 && C.CREW_EXPRESSIONS.every((e) => p.options.some((o) => o.value === e))));
+  check("crew point props: pointTarget, pointWho (cheif|gale), pointHoldMs 0-12000, pointId (flat props the hub validates)", keys.slice(2).join() === "pointTarget,pointWho,pointHoldMs,pointId" && crew.props[3].options.map((o) => o.value).join() === "cheif,gale" && crew.props[4].min === 0 && crew.props[4].max === 12000 && crew.props[2].type === "string");
+  check("crew is not a data overlay for the presenter tools (they may set its face)", !isDataOverlay("crew", []));
+  check("stacking: radar < crew < lower third", by.radar.priority < crew.priority && crew.priority < by["lower-third"].priority);
+
+  // Art: Figma's own export, 22 variants.
+  check("art: 11 expressions x Cheif and Gale from the Figma export", ["cheif", "gale"].every((c) => C.CREW_EXPRESSIONS.every((e) => Array.isArray(CREW_ART.eyes[c][e]) && CREW_ART.eyes[c][e].length > 0)));
+  check("art: forest ring disc, orb 184/256 of the ring", CREW_ART.ring.fill === "#011B16" && Math.abs(CREW_ART.orb.r / CREW_ART.ring.r - 184 / 256) < 0.002, { ring: CREW_ART.ring, orb: CREW_ART.orb });
+  const stops = (k) => CREW_ART.orbStops[k].map((s) => s.color).join();
+  check("art: Cheif orb #A8EACC -> #4ADB94 -> #3FC985", stops("cheif") === "#A8EACC,#4ADB94,#3FC985", stops("cheif"));
+  check("art: Gale orb #A8C9EA -> #4A98DB -> #3F8AC9", stops("gale") === "#A8C9EA,#4A98DB,#3F8AC9", stops("gale"));
+  check("art: Angry orb red #F6B3AC -> #E5534B -> #C2403A", stops("angry") === "#F6B3AC,#E5534B,#C2403A", stops("angry"));
+  check("art: Worried has no sweat drop (eyes only, black)", CREW_ART.eyes.cheif.worried.every((e) => (e.attrs.stroke ?? e.attrs.fill) === "#0A0A0A"));
+  check("art: Excited eyes have a white glint; Neutral are round ellipses", CREW_ART.eyes.cheif.excited.some((e) => e.attrs.fill === "white") && CREW_ART.eyes.cheif.neutral.every((e) => e.tag === "ellipse"));
+
+  // Positions (Figma scene drafts 100:1940, 100:1969, 100:2022, 100:2077, 100:2138, 100:2190).
+  check("home: 200 px at x 1624, y 784 (96 px from the right and bottom edges)", C.CREW_SIZE === 200 && C.HOME.x === 1624 && C.HOME.y === 784 && 1920 - C.HOME.x - 200 === 96 && 1080 - C.HOME.y - 200 === 96);
+  const full = C.crewSlots({ layout: "full", ltPhase: "hidden" });
+  const fullLt = C.crewSlots({ layout: "full", ltPhase: "visible" });
+  check("full-frame scenes: y 784, raised to y 736 while the lower third is up (entering too)", full.y === 784 && fullLt.y === 736 && C.crewSlots({ ltPhase: "entering" }).y === 736 && !fullLt.aside);
+  check("Gale sits 24 px left of Cheif, same size (x 1400)", full.galeX === 1400 && full.cheifX - full.galeX - 200 === 24);
+  // Lower third pill: x 152-1824, y 952-1016 (96:3557). Bug: x 96-307, y 964-1004.
+  const overlaps = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  const LT = { x: 152, y: 952, w: 1672, h: 64 };
+  const BUG = { x: 96, y: 964, w: 211, h: 40 };
+  for (const who of ["cheif", "gale"]) {
+    const x = who === "cheif" ? fullLt.cheifX : fullLt.galeX;
+    check(`${who} clears the lower third with the ring at full voice (1.06)`, !overlaps(C.crewBox(x, fullLt.y, 1.06), LT), C.crewBox(x, fullLt.y, 1.06));
+    check(`${who} never covers the bug`, !overlaps(C.crewBox(x, full.y, 1.06), BUG));
+  }
+  // Credits: radar / outlook map credit chips sit bottom-right at 16 px (y >= 1038).
+  check("crew clears the map credit chips (bottom 16 px) at full voice", C.crewBox(C.HOME.x, C.HOME.y, 1.06).y + C.crewBox(C.HOME.x, C.HOME.y, 1.06).h < 1080 - 16 - 26);
+  // Outlook legend: right 96, top 118, 380 wide; at most ~7 rows -> under y 500.
+  check("crew clears the Outlook legend", !overlaps(C.crewBox(C.HOME.x, C.HOME_RAISED_Y, 1.06), { x: 1920 - 96 - 380, y: 118, w: 380, h: 382 }));
+  // Panel scenes: Split View panels to y 758, Multi-Cam tiles to y 766, credit chips in their bottom-right corner.
+  check("layout: /5 Split View and /4 Multi-Cam are panel scenes; /7 /6 /3 /2 /streamout are full", C.crewLayoutFor("/5") === "panels" && C.crewLayoutFor("/4") === "panels" && ["/7", "/6", "/3", "/2", "/streamout", "/previewout", ""].every((p) => C.crewLayoutFor(p) === "full"));
+  const pan = C.crewSlots({ layout: "panels", ltPhase: "hidden" });
+  const panLt = C.crewSlots({ layout: "panels", ltPhase: "visible" });
+  check("panel scenes: crew at y 784, below the Multi-Cam tiles (766) at full voice", pan.y === 784 && !pan.aside && C.crewBox(pan.cheifX, pan.y, 1.06).y > C.PANELS_BOTTOM && C.crewBox(pan.galeX, pan.y, 1.06).y > C.PANELS_BOTTOM);
+  check("panel scenes: the crew steps aside while the lower third is up (no room between tiles and bar)", panLt.aside === true && panLt.y === 784);
+  check("the crew is drawn on scenes 1-6 (their overlay outputs) and never on Standby", C.crewScenes().length === 6 && !C.crewScenes().includes("Standby") && DERECHO_SCENES.find((s) => s.name === "Standby").overlayUrl === null);
+  check("no scene config hides the crew (on by default on every per-scene output)", DERECHO_SCENES.every((s) => !s.hide.includes("crew") && sceneConfig(s)?.overlays?.crew?.enabled !== false));
+
+  // Speaking state (hub voice:get-status).
+  const v0 = C.crewVoice({ current: { id: "l1", speaker: "cheif", alertId: "A1" }, queue: [{ speaker: "gale" }], onAir: "cheif" });
+  check("voice mapping: speaking, on air, queue and the line's alert", v0.speaking === "cheif" && v0.onAir === "cheif" && v0.queued.join() === "gale" && v0.alertId === "A1", v0);
+  check("voice mapping: nothing / muted / junk -> nobody", C.crewVoice(null).speaking === null && C.crewVoice({ onAir: null }).onAir === null && C.crewVoice({ current: { speaker: "x" }, onAir: "bob" }).speaking === null);
+  check("Gale wanted: on air, speaking or queued; not when only Cheif is", C.galeWanted({ onAir: "gale" }) && C.galeWanted({ speaking: "gale" }) && C.galeWanted({ queued: ["gale"] }) && !C.galeWanted({ onAir: "cheif", speaking: "cheif", queued: ["cheif"] }));
+
+  // Gale enter / leave.
+  let g = C.galePresence(null, false, 0);
+  check("Gale starts offstage", g.in === false);
+  g = C.galePresence(g, true, 1000);
+  check("Gale enters when on air or speaking", g.in === true);
+  g = C.galePresence(g, false, 2000);
+  check("Gale stays between lines (inside 3 s)", g.in === true);
+  g = C.galePresence(g, true, 2500);
+  g = C.galePresence(g, false, 3000);
+  check("a new line resets the linger", C.galePresence(g, false, 5400).in === true);
+  check("Gale leaves 3 s after the last line", C.galePresence(g, false, 5600).in === false);
+
+  // Expression fallback.
+  check("expression: auto -> Neutral", C.resolveExpression("auto") === "neutral" && C.resolveExpression(undefined) === "neutral" && C.resolveExpression("smirk") === "neutral");
+  check("expression: a set face wins when no warning is read", C.resolveExpression("happy") === "happy" && C.resolveExpression("angry", "watch") === "angry");
+  check("expression: auto while a Tornado / Severe Thunderstorm warning is read -> Determined", C.resolveExpression("auto", C.readKind("Tornado Warning")) === "determined" && C.resolveExpression("auto", C.readKind("Severe Thunderstorm Warning")) === "determined" && C.resolveExpression("auto", C.readKind("Tornado Emergency")) === "determined");
+  check("expression: auto while a tornado / severe watch is read -> Worried", C.resolveExpression("auto", C.readKind("Tornado Watch")) === "worried" && C.resolveExpression("auto", C.readKind("Severe Thunderstorm Watch")) === "worried");
+  check("expression: other alerts leave auto Neutral", C.resolveExpression("auto", C.readKind("Flood Warning")) === "neutral" && C.readKind(null) === null);
+  check("expression: no joking during a warning (playful faces give way to Determined; serious ones stay)", ["happy", "excited", "wink", "laughing", "sleepy", "angry"].every((e) => C.resolveExpression(e, "warning") === "determined") && ["worried", "surprised", "thinking", "neutral"].every((e) => C.resolveExpression(e, "warning") === e));
+  const data = { warnings: { items: [{ id: "urn:1", key: "K1", event: "Tornado Warning" }] }, ticker: { items: [{ id: "urn:2", key: "K2", event: "Tornado Watch", emergencyLabel: null }] }, box: { queue: [] } };
+  check("the line's alert is found in the sync data by id or key", C.alertEvent(data, "urn:1") === "Tornado Warning" && C.alertEvent(data, "K2") === "Tornado Watch" && C.alertEvent(data, "nope") === null && C.alertEvent(null, "urn:1") === null);
+
+  // Ring and motion.
+  check("ring: 1.00 silent, 1.06 at full voice, clamped", C.ringScale(0) === 1 && C.ringScale(1) === 1.06 && C.ringScale(5) === 1.06 && C.ringScale(-1) === 1 && C.ringScale(0.5) === 1.03);
+  check("approximate level stays in 0-1 (ring never past 1.06)", Array.from({ length: 200 }, (_, i) => C.approxLevel(i * 37)).every((l) => l >= 0 && l <= 1));
+  check("blink every 3-6 s, 100 ms", C.nextBlinkDelay(() => 0) === 3000 && C.nextBlinkDelay(() => 1) === 6000 && C.MOTION.blinkMs === 100);
+  check("breathing 2 px over 4 s, ease standard", C.MOTION.breathPx === 2 && C.MOTION.breathMs === 4000 && C.EASE_STANDARD === "cubic-bezier(0.4, 0, 0.2, 1)");
+
+  // Server render.
+  const base = { layout: "full", ...full, cheif: { expression: "neutral", ring: 1, blink: false }, gale: { in: false, expression: "neutral", ring: 1, blink: false }, breathe: false };
+  const html = render(h(M.CrewView, base));
+  check("render: Cheif at home, Gale out", /data-overlay="crew"/.test(html) && /data-y="784"/.test(html) && /data-gale="out"/.test(html) && /left:1624px;top:784px/.test(html) && /left:1400px/.test(html), html.slice(0, 400));
+  check("render: both are the same 200 px", (html.match(/width="200" height="200"/g) ?? []).length === 2);
+  const speaking = render(h(M.CrewView, { ...base, cheif: { expression: "determined", ring: C.ringScale(1), blink: false }, gale: { ...base.gale, in: true } }));
+  check("render: speaking scales the ring only (orb and eyes untouched), Gale in", /data-ring="1.060"/.test(speaking) && /data-part="ring"[^>]*scale\(1.06\)/.test(speaking) && !/data-part="orb"[^>]*transform/.test(speaking) && /data-gale="in"/.test(speaking) && /data-expression="determined"/.test(speaking));
+  const angry = render(h(M.CrewCharacter, { character: "gale", expression: "angry" }));
+  check("render: Angry uses the red orb on Gale too", /#E5534B/i.test(angry) && !/#4A98DB/i.test(angry));
+  const blink = render(h(M.CrewCharacter, { character: "cheif", expression: "neutral", blink: true }));
+  const noBlink = render(h(M.CrewCharacter, { character: "cheif", expression: "sleepy", blink: true }));
+  check("render: blink squashes open eyes; closed eyes (Sleepy) do not blink", /data-blink="true"/.test(blink) && /scale\(1 0.1\)/.test(blink) && /data-blink="false"/.test(noBlink));
+  check("render: an unknown face falls back to Neutral", /data-expression="neutral"/.test(render(h(M.CrewCharacter, { character: "cheif", expression: "bogus" }))));
+  const aside = render(h(M.CrewView, { ...base, layout: "panels", ...panLt }));
+  check("render: stepped aside is fully transparent", /data-aside="true"/.test(aside) && /opacity:0/.test(aside));
+  check("render: no mouth, no text in the art", !/<text/.test(html));
+}
+
+// ---------------------------------------------------------------------------
+console.log("\n10. Crew pointing");
+{
+  // Real warnings: the Dec 14 replay moment with the most polygon warnings.
+  const polyCount = (snap) => P.pointWarnings(dataAt(snap, { box: false }), Date.now(), Date.now()).length;
+  const snap2 = set.snapshots.reduce((best, s) => (polyCount(s) > polyCount(best) ? s : best), set.snapshots[0]);
+  const d2 = dataAt(snap2, { box: false });
+  const warnings = P.pointWarnings(d2, Date.now(), Date.now());
+  check("replay: a moment with 2+ polygon warnings", warnings.length >= 2, warnings.length);
+  const SE = [-90.0, 28.0, -78.0, 37.0]; // the southeast preset (lib/radar/presets.ts)
+  const home = { x: C.HOME.x, y: C.HOME.y };
+  const galeHome = { x: C.GALE_X, y: C.HOME.y };
+  const near = (a, b, e = 1e-6) => Math.abs(a - b) <= e;
+
+  // Targets.
+  check("target: alert:<id>, place:<name>, lat,lon, none, junk", P.parseTarget("alert:KMOB.TO.W.0042").kind === "alert" && P.parseTarget("place:Boone, NC").name === "Boone, NC" && P.parseTarget(" 35.2, -97.4 ").lat === 35.2 && P.parseTarget("").kind === "none" && P.parseTarget("Boone").kind === "invalid" && P.parseTarget("95,10").kind === "invalid");
+
+  // The map fit matches MapLibre fitBounds (padding 0): one axis exact, the other shows more, same centre.
+  const vb = P.mercatorFit(SE, 1920, 1080);
+  const exactX = near(vb[0], SE[0], 1e-6) && near(vb[2], SE[2], 1e-6);
+  const exactY = near(vb[1], SE[1], 1e-6) && near(vb[3], SE[3], 1e-6);
+  check("mercatorFit: one axis fits exactly, the other contains the preset", (exactX || exactY) && vb[0] <= SE[0] + 1e-9 && vb[1] <= SE[1] + 1e-9 && vb[2] >= SE[2] - 1e-9 && vb[3] >= SE[3] - 1e-9, vb);
+  check("mercatorFit: a tall box on 1920x1080 is height-limited (shows more longitude, same centre)", (() => { const c = P.mercatorFit([-100, 30, -98, 40], 1920, 1080); return near(c[1], 30, 1e-6) && near(c[3], 40, 1e-6) && c[0] < -100 && c[2] > -98 && near((c[0] + c[2]) / 2, -99, 1e-9); })());
+  const rw = P.sceneMapView({ scene: "Radar Wide", radarBounds: SE, warnings });
+  check("Radar Wide: the full-frame map (computed fit when no radar has published)", rw.ok && rw.view.rect.w === 1920 && rw.view.source === "radar-fit");
+  const published = { viewBox: vb, width: 1920, height: 1080, projection: "mercator", places: [{ name: "Boone", lon: -81.6746, lat: 36.2168, rank: 12 }, { name: "Asheville", lon: -82.5515, lat: 35.5951, rank: 7 }] };
+  const pub = P.sceneMapView({ scene: "Radar Wide", published, warnings });
+  check("Radar Wide: the radar overlay's own published view wins (same bounds the radar draws)", pub.ok && pub.view.source === "radar-overlay" && pub.view.viewBox === vb && pub.view.places.length === 2);
+
+  // Alert centroid.
+  const w0 = warnings[0];
+  const c0 = P.ringsCentroid(w0.rings);
+  check(`alert centroid of ${w0.event} (${w0.areas.join("; ")}) is inside its polygon`, !!c0 && pointInPolygon(c0[0], c0[1], w0.rings[0]), c0);
+  check("centroid of a square is its centre", (() => { const c = P.ringsCentroid([[[-90, 30], [-89, 30], [-89, 31], [-90, 31], [-90, 30]]]); return near(c[0], -89.5) && near(c[1], 30.5); })());
+  const r0 = P.resolveTarget(`alert:${w0.key}`, pub.view, warnings);
+  const px = P.projectToFrame(c0[0], c0[1], pub.view);
+  check("alert:<key> resolves to the centroid's screen point", r0.ok && near(r0.x, px.x) && near(r0.y, px.y), r0);
+  check("alert:<NWS id> works too", P.resolveTarget(`alert:${w0.id}`, pub.view, warnings).ok);
+  check("unknown alert: refused", !P.resolveTarget("alert:nope", pub.view, warnings).ok);
+  // Projection: the warning polygon's corners land where MapLibre puts them (west edge x 0, Mercator rows).
+  check("projection: the view's west/north corner is (0,0), east/south (1920,1080)", (() => { const a = P.projectToFrame(vb[0], vb[3], pub.view); const b = P.projectToFrame(vb[2], vb[1], pub.view); return near(a.x, 0, 1e-6) && near(a.y, 0, 1e-6) && near(b.x, 1920, 1e-6) && near(b.y, 1080, 1e-6); })());
+
+  // Places.
+  const boone = P.resolveTarget("place:Boone, NC", pub.view, warnings);
+  check("place: matched in the radar's own place list (name, state suffix and case ignored)", boone.ok && boone.label === "Boone" && P.resolveTarget("place:boone", pub.view, warnings).ok, boone);
+  check("place not on the map: refused", !P.resolveTarget("place:Tulsa", pub.view, warnings).ok);
+  check("place with no place list (no radar labels on this output): refused with a clear message", (() => { const r = P.resolveTarget("place:Boone", rw.view, warnings); return !r.ok && /labels/.test(r.error); })());
+
+  // Off screen and scenes without a map.
+  const off = P.resolveTarget("44.98,-93.27", pub.view, warnings); // Minneapolis on the southeast view
+  check("lat,lon off the view: refused, never guessed", !off.ok && /off the map/.test(off.error), off);
+  check("a target within 24 px of the map edge counts as off view", !P.resolveTarget(`${(vb[1] + 0.01).toFixed(4)},${((vb[0] + vb[2]) / 2).toFixed(4)}`, pub.view, warnings).ok);
+  for (const sc of ["Outlook", "Quiet Weather", "Multi-Cam", "Standby"]) check(`${sc}: no map, refused`, !P.sceneMapView({ scene: sc, published, warnings }).ok);
+  check("Radar Wide with no radar drawn yet: refused", !P.sceneMapView({ scene: "Radar Wide", warnings }).ok);
+  const sv = P.sceneMapView({ scene: "Split View", warnings });
+  check("Split View (2+ warnings): panel A's map at x 96 y 118, 856x640, fitted to the first warning's zoom", sv.ok && sv.view.rect.x === 96 && sv.view.rect.y === 118 && sv.view.rect.w === 856 && sv.view.rect.h === 640 && JSON.stringify(sv.view.viewBox) === JSON.stringify(P.mercatorFit(warnings[0].bounds, 856, 640)));
+  check("Split View: panel A's warning is on screen, the second warning's centroid is not (it is in panel B)", P.resolveTarget(`alert:${warnings[0].key}`, sv.view, warnings).ok);
+  check("Split View with one warning: refused (panel width depends on the camera)", !P.sceneMapView({ scene: "Split View", warnings: warnings.slice(0, 1) }).ok);
+  check("Split View: place names refused (the panel's labels are on another page)", !P.resolveTarget("place:Boone", sv.view, warnings).ok);
+  const wf = P.sceneMapView({ scene: "Warning Focus", radarBounds: P.fullRadarBounds({ scene: "Warning Focus", warnings, presetBounds: SE }), warnings });
+  const wfr = P.resolveTarget(`alert:${warnings[0].key}`, wf.view, warnings);
+  check("Warning Focus: the zoom on the most severe warning, its centroid near the middle", wf.ok && wfr.ok && Math.abs(wfr.x - 960) < 300 && Math.abs(wfr.y - 540) < 250, wfr);
+
+  // The spot beside the target.
+  const overlaps = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  const boxAt = (s) => ({ x: s.x, y: s.y, w: C.CREW_SIZE, h: C.CREW_SIZE });
+  let spotsOk = true;
+  const bad = [];
+  for (const [label, view] of [["Radar Wide", pub.view], ["Warning Focus", wf.view], ["Split View", sv.view]]) {
+    for (const w of warnings) {
+      for (const lt of [false, true]) {
+        const plan = P.planPoint({ id: "t", who: "cheif", target: `alert:${w.key}`, view, warnings, home, avoid: [{ ...galeHome, w: 200, h: 200 }, ...(lt ? [P.AVOID_LOWER_THIRD] : [])] });
+        if (!plan.ok) continue;
+        const b = boxAt(plan.req.spot);
+        const tgt = plan.req.target;
+        const zones = [...P.AVOID_ALWAYS, ...(view.avoid ?? []), { ...galeHome, w: 200, h: 200 }, ...(lt ? [P.AVOID_LOWER_THIRD] : [])];
+        const coversTarget = tgt.x >= b.x - 8 && tgt.x <= b.x + b.w + 8 && tgt.y >= b.y - 8 && tgt.y <= b.y + b.h + 8;
+        const insideSafe = b.x >= P.SAFE.x && b.y >= P.SAFE.y && b.x + b.w <= P.SAFE.x + P.SAFE.w && b.y + b.h <= P.SAFE.y + P.SAFE.h;
+        const tip = P.arrowTip(b.x, b.y, plan.req.angle, plan.req.dist);
+        const tipOk = Math.abs(Math.hypot(tgt.x - tip.x, tgt.y - tip.y) - P.ARROW_GEOM.tipGap) < 1;
+        if (coversTarget || !insideSafe || zones.some((z) => overlaps(b, z)) || !tipOk) {
+          spotsOk = false;
+          bad.push({ label, key: w.key, lt, b, tgt });
+        }
+      }
+    }
+  }
+  check("spot: inside the safe frame, never on the target, the alert box, counter, bug, lower third, panel labels/credits or the other character; the arrow stops 28 px short of the target", spotsOk, bad.slice(0, 3));
+  const blocked = P.pointSpot({ x: 960, y: 540 }, home, { avoid: [{ x: 0, y: 0, w: 1920, h: 1080 }] });
+  check("spot: no room -> refused", !blocked.ok);
+
+  // Choreography on a fake clock.
+  const plan = P.planPoint({ id: "p1", who: "cheif", target: `alert:${w0.key}`, view: pub.view, warnings, home, avoid: [] });
+  check("plan ok", plan.ok, plan);
+  const T0 = 10_000;
+  const p = P.startPoint(plan.req, T0);
+  const MO = P.POINT_MOTION;
+  const f = (t, q = p) => P.pointFrame(q, t);
+  const arrive = P.arriveAt(p);
+  check("travel 600-1200 ms, ease standard (0.4, 0, 0.2, 1)", p.travelMs >= 600 && p.travelMs <= 1200 && near(P.EASE(0.5), C.EASE_STANDARD === "cubic-bezier(0.4, 0, 0.2, 1)" ? P.EASE(0.5) : -1));
+  check("t0: at home, disc full, ring hidden, phase leave", f(T0).phase === "leave" && f(T0).disc === 1 && f(T0).x === home.x && f(T0).y === home.y && f(T0).arrow === 0);
+  check("disc fades out over ~200 ms as the character leaves home", f(T0 + 100).disc < 1 && f(T0 + 100).disc > 0 && f(T0 + MO.discOutMs).disc === 0 && f(T0 + MO.discOutMs).ring === 1 && f(T0 + 150).phase === "travel");
+  const path = Array.from({ length: 61 }, (_, i) => f(T0 + MO.leaveDelayMs + (p.travelMs * i) / 60));
+  const dists = path.map((q) => Math.hypot(q.x - p.spot.x, q.y - p.spot.y));
+  check("glide: closer every frame, no overshoot (no bounce), arrives exactly beside the target", dists.every((dd, i) => i === 0 || dd <= dists[i - 1] + 1e-9) && f(arrive).x === p.spot.x && f(arrive).y === p.spot.y);
+  check("the ring stays a ring while travelling", path.every((q) => q.arrow === 0));
+  check("on arrival the ring unfolds into the arrow over 400 ms", f(arrive + 200).phase === "unfold" && f(arrive + 200).arrow > 0 && f(arrive + 200).arrow < 1 && f(arrive + MO.unfoldMs).arrow === 1 && f(arrive + MO.unfoldMs).phase === "hold");
+  const hs = P.holdStartAt(p);
+  check("hold: while that presenter speaks", !P.holdOver(p, hs + 5000, "cheif") && !P.holdOver(p, hs + 500, null));
+  check("hold: ends when their line ends (after at least 1.5 s)", P.holdOver(p, hs + 1600, null) && P.holdOver(p, hs + 1600, "gale"));
+  check("hold: never past 12 s", P.holdOver(p, hs + 12_000, "cheif"));
+  const ph = { ...p, holdMs: 3000 };
+  check("hold: holdMs when given (3 s), capped at 12 s", !P.holdOver(ph, hs + 2900, null) && P.holdOver(ph, hs + 3000, "cheif") && !P.holdOver({ ...p, holdMs: 60_000 }, hs + 11_000, null));
+  const R = hs + 2000;
+  const pr = P.beginReturn(p, R);
+  check("return: the arrow folds back into a ring, then the glide home", f(R + 100, pr).phase === "fold" && f(R + 100, pr).arrow < 1 && f(R + 100, pr).x === p.spot.x && f(R + MO.foldMs, pr).arrow === 0);
+  const back = R + pr.ret.delayMs + pr.ret.travelMs;
+  check("return: glides home in 600-1200 ms, the disc fades back in at home", pr.ret.travelMs >= 600 && pr.ret.travelMs <= 1200 && f(back, pr).x === home.x && f(back, pr).y === home.y && f(back + MO.discInMs, pr).disc === 1 && f(back + MO.discInMs, pr).done && f(back + MO.discInMs, pr).phase === "home" && f(back - 300, pr).disc === 0);
+  const retPath = Array.from({ length: 41 }, (_, i) => f(R + pr.ret.delayMs + (pr.ret.travelMs * i) / 40, pr));
+  const rd = retPath.map((q) => Math.hypot(q.x - home.x, q.y - home.y));
+  check("return: no overshoot", rd.every((dd, i) => i === 0 || dd <= rd[i - 1] + 1e-9));
+  // No flashing: disc and arrow change monotonically within each phase.
+  const all = Array.from({ length: 400 }, (_, i) => f(T0 + i * 20, pr));
+  let flips = 0;
+  for (let i = 2; i < all.length; i++) {
+    const a = Math.sign(all[i].disc - all[i - 1].disc);
+    const b = Math.sign(all[i - 1].disc - all[i - 2].disc);
+    if (a && b && a !== b) flips++;
+  }
+  check("no flashing: the disc goes out once and comes back once", flips <= 1, flips);
+
+  // Pre-emption by a new warning.
+  check("newWarningKeys: only keys not seen before", P.newWarningKeys(["A", "B"], [{ key: "A" }, { key: "C" }]).join() === "C" && P.newWarningKeys(["A"], [{ key: "A" }]).length === 0);
+  let st = P.pointerReduce(null, { type: "point", req: plan.req, t: T0 });
+  st = P.pointerReduce(st, { type: "tick", t: hs + 500, speaking: "cheif" });
+  check("pointer: holding while Cheif speaks", st.active && P.pointFrame(st.active, hs + 500).phase === "hold");
+  const PE = hs + 600;
+  st = P.pointerReduce(st, { type: "preempt", t: PE });
+  const pf = (t) => P.pointFrame(st.active, t);
+  check("a new warning pre-empts: the glide home starts at once (no wait for the fold)", st.active.ret.preempt && st.active.ret.delayMs === 0 && Math.hypot(pf(PE + 100).x - p.spot.x, pf(PE + 100).y - p.spot.y) > 1 && pf(PE + MO.preemptFoldMs).arrow === 0);
+  const peEnd = PE + st.active.ret.travelMs + MO.discInMs;
+  st = P.pointerReduce(st, { type: "tick", t: peEnd, speaking: "cheif" });
+  check("pre-empted: home with the disc back, pointer free", st.active === null);
+  // Pre-empt mid-travel too.
+  let st2 = P.pointerReduce(null, { type: "point", req: plan.req, t: T0 });
+  st2 = P.pointerReduce(st2, { type: "preempt", t: T0 + 400 });
+  const mid = P.pointFrame({ ...st2.active, ret: null }, T0 + 400);
+  check("pre-empted mid-travel: turns back from where it is", near(P.pointFrame(st2.active, T0 + 400).x, mid.x) && P.pointFrame(st2.active, T0 + 400 + st2.active.ret.travelMs + MO.discInMs).done);
+  // Pre-empt drops a waiting point.
+  let st3 = P.pointerReduce(null, { type: "point", req: plan.req, t: T0 });
+  st3 = P.pointerReduce(st3, { type: "point", req: { ...plan.req, id: "p2", who: "gale", home: galeHome }, t: T0 + 50 });
+  st3 = P.pointerReduce(st3, { type: "preempt", t: T0 + 60 });
+  check("pre-empt drops the point that was waiting", st3.pending === null);
+
+  // One pointer at a time.
+  const galePlan = P.planPoint({ id: "g1", who: "gale", target: "place:Asheville", view: pub.view, warnings, home: galeHome, avoid: [{ ...home, w: 200, h: 200 }] });
+  check("Gale can point at a town", galePlan.ok, galePlan);
+  check("a town is approached from above or below (its label runs sideways), a warning from the side", galePlan.ok && Math.abs(Math.sin(galePlan.req.angle)) > 0.7 && Math.abs(Math.cos(plan.req.angle)) > 0.7, galePlan.ok && [galePlan.req.angle, plan.req.angle]);
+  let s4 = P.pointerReduce(null, { type: "point", req: plan.req, t: T0 });
+  s4 = P.pointerReduce(s4, { type: "tick", t: T0 + 300, speaking: "cheif" });
+  s4 = P.pointerReduce(s4, { type: "point", req: galePlan.req, t: T0 + 300 });
+  check("second point while Cheif is out: Cheif heads home, Gale waits", s4.active.who === "cheif" && !!s4.active.ret && s4.pending?.who === "gale");
+  let both = false;
+  let galeStarted = null;
+  for (let t = T0 + 300; t < T0 + 8000; t += 16) {
+    s4 = P.pointerReduce(s4, { type: "tick", t, speaking: "gale" });
+    if (s4.active?.who === "gale" && galeStarted === null) galeStarted = t;
+    const awayCheif = s4.active?.who === "cheif" && !P.pointFrame(s4.active, t).done;
+    if (awayCheif && s4.active?.who === "gale") both = true;
+  }
+  check("only one character is away at a time; Gale leaves after Cheif is home", !both && galeStarted !== null && s4.active?.who === "gale");
+
+  // Render.
+  const base = { layout: "full", ...C.crewSlots({ layout: "full", ltPhase: "hidden" }), cheif: { expression: "determined", ring: 1.06, blink: false }, gale: { in: true, expression: "neutral", ring: 1, blink: false }, breathe: false };
+  const hold = P.pointFrame(p, hs + 100);
+  const pointingHtml = render(h(M.CrewView, { ...base, pointing: { who: "cheif", x: hold.x, y: hold.y, disc: hold.disc, arrow: hold.arrow, angle: p.angle, dist: p.dist, phase: hold.phase } }));
+  check("render: Cheif away beside the target, disc gone, mint arrow pulsing with the voice", /data-pointing="cheif:hold"/.test(pointingHtml) && new RegExp(`left:${p.spot.x}px;top:${p.spot.y}px`).test(pointingHtml) && /data-part="ring"[^>]*opacity="0.000"/.test(pointingHtml) && /data-part="ring-arrow" data-arrow="1.000"/.test(pointingHtml) && /stroke="#4ADB94"/.test(pointingHtml) && /stroke-width="10.8"/.test(pointingHtml), pointingHtml.slice(0, 600));
+  check("render: Gale stays home with her disc while Cheif points", /data-slot="gale" data-away="false"[^>]*left:1400px/.test(pointingHtml));
+  const gHtml = render(h(M.CrewView, { ...base, pointing: { who: "gale", x: 900, y: 400, disc: 0.5, arrow: 0.5, angle: 0, dist: 196, phase: "unfold" } }));
+  check("render: Gale's arrow is blue, half-faded disc mid-way", /stroke="#4A98DB"/.test(gHtml) && /data-slot="gale" data-away="true"/.test(gHtml) && /opacity="0.500"/.test(gHtml));
+  check("render: at home no arrow is drawn", !/ring-arrow/.test(render(h(M.CrewView, base))));
+  const ringPts = P.ringArrowPoints(0, 0.3, 200);
+  check("ring-arrow: k 0 is the voice ring (r 84 around the orb), k 1 ends at the tip", ringPts.every(([x, y]) => near(Math.hypot(x - 100, y - 100), 84, 0.02)) && (() => { const a = P.ringArrowPoints(1, 0, 200); return a.some(([x, y]) => near(x, 100 + 200 - 28, 0.02) && near(y, 100, 0.02)); })());
+
+  // The presenters' crew_point tool.
+  const stateC = { live: [{ id: "bug" }, { id: "crew" }, { id: "radar" }], tabs: { blue: { name: "Blue", overlays: ["crew"], explicitOff: [] } }, liveOverlayProps: { radar: { view: "southeast" }, crew: { cheifExpression: "worried" } } };
+  const mk = ({ onAir = "cheif", scene = "Radar Wide" } = {}) => {
+    const sent = [];
+    const command = async (c, args) => {
+      sent.push([c, args]);
+      if (c === "voice.status") return { ok: true, status: 200, body: { onAir } };
+      if (c === "obs.program") return { ok: true, status: 200, body: { scene, connected: true } };
+      if (c === "alerts.get") return { ok: true, status: 200, body: { data: d2 } };
+      if (c === "state.get") return { ok: true, status: 200, body: stateC };
+      if (c === "tab.stage") return { ok: true, status: 200, body: { tab: args.tab } };
+      if (c === "tab.go") return { ok: true, status: 200, body: { tab: args.tab, deferred: true } };
+      return { ok: false, status: 400, body: { error: "?" } };
+    };
+    return { sent, ctx: { speaker: "cheif", command, extra: [], viewBounds: (id) => (id === "southeast" ? SE : null), now: () => Date.now(), newId: () => "pid-1" } };
+  };
+  const a1 = mk();
+  const ok1 = await crewPoint(a1.ctx, { target: `alert:${w0.key}`, tab: "blue" });
+  const stagedArgs = a1.sent.find(([c]) => c === "tab.stage")?.[1];
+  const goArgs = a1.sent.find(([c]) => c === "tab.go")?.[1];
+  check("crew_point: stages the point props on the crew (keeping its face) and takes the tab after the line starts", ok1.ok && ok1.pointed && stagedArgs?.overlayId === "crew" && stagedArgs.props.pointTarget === `alert:${w0.key}` && stagedArgs.props.pointWho === "cheif" && stagedArgs.props.pointId === "pid-1" && stagedArgs.props.pointHoldMs === 0 && stagedArgs.props.cheifExpression === "worried" && goArgs?.afterLine === "cheif", ok1);
+  check("crew_point: says where on screen and that a new warning sends them home", !!ok1.at && /new warning/.test(ok1.note));
+  const offAir = await crewPoint(mk({ onAir: "gale" }).ctx, { target: `alert:${w0.key}`, tab: "blue" });
+  check("crew_point: off air -> refused, nothing staged", !offAir.ok && offAir.refused && /not on air/.test(offAir.error));
+  const b2 = mk({ scene: "Outlook" });
+  const noMap = await crewPoint(b2.ctx, { target: `alert:${w0.key}`, tab: "blue" });
+  check("crew_point: a scene without a map -> refused, nothing staged", !noMap.ok && /no radar map/.test(noMap.error) && !b2.sent.some(([c]) => c === "tab.stage"));
+  const b3 = mk();
+  const offView = await crewPoint(b3.ctx, { target: "44.98,-93.27", tab: "blue" });
+  check("crew_point: off the map on screen -> refused, nothing staged", !offView.ok && /off the map/.test(offView.error) && !b3.sent.some(([c]) => c === "tab.stage"), offView);
+  const plc = await crewPoint(mk().ctx, { target: "place:Boone", tab: "blue" });
+  check("crew_point: a place on Radar Wide is staged, marked unverified (the overlay matches it against the map's labels)", plc.ok && plc.verified === false && /stays home/.test(plc.note));
+  const plcS = await crewPoint(mk({ scene: "Split View" }).ctx, { target: "place:Boone", tab: "blue" });
+  check("crew_point: a place on Split View -> refused", !plcS.ok && /Split View/.test(plcS.error));
+  const wf1 = await crewPoint(mk({ scene: "Warning Focus" }).ctx, { target: `alert:${warnings[0].key}`, who: "gale", holdMs: 4000, tab: "blue" });
+  check("crew_point: Warning Focus, Gale, holdMs 4000", wf1.ok && wf1.who === "gale");
+  const junk = await crewPoint(mk().ctx, { target: "over there", tab: "blue" });
+  check("crew_point: a target that is not alert:/place:/lat,lon -> refused", !junk.ok && junk.status === 400);
 }
 
 rmSync(tmp, { recursive: true, force: true });

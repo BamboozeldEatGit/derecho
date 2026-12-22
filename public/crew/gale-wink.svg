@@ -1,0 +1,17 @@
+<svg width="308" height="308" viewBox="0 0 308 308" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Character=Gale, Expression=Wink">
+<circle id="Ring" cx="154" cy="154" r="128.333" fill="#011B16"/>
+<circle id="Orb" cx="154" cy="154" r="92.2396" fill="url(#paint0_radial_46_15176)"/>
+<g id="Eyes">
+<path id="Vector" d="M116.703 139.562L126.328 187.687" stroke-width="13.2344" stroke-linecap="round" stroke-linejoin="round" stroke="#0A0A0A"/>
+<path id="Vector_2" d="M172.047 163.625C180.87 149.99 189.693 149.99 198.516 163.625" stroke-width="13.2344" stroke-linecap="round" stroke-linejoin="round" stroke="#0A0A0A"/>
+</g>
+</g>
+<defs>
+<radialGradient id="paint0_radial_46_15176" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(117.104 113.415) scale(108.517)">
+<stop stop-color="#A8C9EA"/>
+<stop offset="0.5" stop-color="#4A98DB"/>
+<stop offset="1" stop-color="#3F8AC9"/>
+</radialGradient>
+</defs>
+</svg>
