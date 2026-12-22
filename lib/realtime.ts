@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { io, type Socket } from "socket.io-client";
 import { store } from "./store";
 
@@ -231,7 +231,9 @@ export function useObsState() {
 
 export function useBrowserNeeded() {
   ensureSocket();
-  return useSyncExternalStore(subscribe, getBrowserNeeded, () => []);
+  const snapshotRef = useRef<BrowserNeededItem[]>(browserNeeded);
+  snapshotRef.current = browserNeeded;
+  return useSyncExternalStore(subscribe, () => snapshotRef.current, () => []);
 }
 
 export function useHubConnected() {

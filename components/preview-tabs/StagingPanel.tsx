@@ -63,10 +63,7 @@ export default function StagingPanel({
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [dialogOpen, setDialogOpen] = useState<string | null>(null);
 
-  if (!tab) return null;
-
-  const activeOverlays = tab.overlays.filter((o) => o.enabled);
-
+  // All hooks must run unconditionally (Rules of Hooks)
   const setOverlayEnabled = useCallback(
     (id: string, enabled: boolean) => store.setTabOverlayEnabled(tabId, id, enabled),
     [tabId]
@@ -85,6 +82,10 @@ export default function StagingPanel({
     (key: string | null) => store.setTabNextSourceKey(tabId, key),
     [tabId]
   );
+
+  if (!tab) return null;
+
+  const activeOverlays = tab.overlays.filter((o) => o.enabled);
 
   const overlayConfigs = overlays.filter((o) =>
     tab.overlays.some((s) => s.id === o.id && s.enabled)
