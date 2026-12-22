@@ -20,6 +20,9 @@ import { buildOverlayData, boxItem, areasTimeZone } from "../lib/alerts/overlay-
 import { loadReplaySet, snapshotBody } from "../lib/alerts/feed.mjs";
 import { createAlertTracker } from "../lib/alerts/diff.mjs";
 import { isDataOverlay, extraDataIds, overlayList, overlayStage, headlineProblem } from "../lib/show-runner/overlays.mjs";
+import * as C from "../lib/overlays/crew.mjs";
+import { DERECHO_SCENES, sceneConfig } from "../lib/scenes/obs-scenes.mjs";
+import CREW_ART from "../lib/overlays/crew-art.json" with { type: "json" };
 
 const hexOf = (ev) => F.NWS_COLORS.events.find((e) => e.event === ev)?.hex;
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -52,6 +55,7 @@ export { AlertBoxView, AlertBoxCard, BOX_TOP, BOX_TOP_BELOW_COUNTER } from "@/us
 export { LowerThirdView, LT_TEXTURE } from "@/user/overlays/lower-third/LowerThirdOverlay";
 export { BOX_TEXTURE } from "@/user/overlays/alert-box/AlertBoxOverlay";
 export { dotMatrixCells } from "@/user/overlays/shared/DotMatrix";
+export { CrewView, CrewCharacter } from "@/user/overlays/crew/CrewOverlay";
 `,
 );
 const outfile = join(tmp, "bundle.mjs");
@@ -328,7 +332,7 @@ console.log("\n8. Presenter overlay tools");
   };
   const ctx = { speaker: "cheif", command, extra: [] };
   const list = await overlayList(ctx);
-  check("overlay_list: lower third and camera editorial; bug, counter, box, radar data", list.ok && list.editorial.map((o) => o.id).join() === "lower-third,camera" && ["bug", "alert-counter", "alert-box", "radar"].every((id) => list.dataOverlays.includes(id)), list);
+  check("overlay_list: lower third, camera and crew editorial; bug, counter, box, radar data", list.ok && list.editorial.map((o) => o.id).join() === "lower-third,camera,crew" && ["bug", "alert-counter", "alert-box", "radar"].every((id) => list.dataOverlays.includes(id)), list);
   const ok = await overlayStage(ctx, { tab: "blue", overlayId: "lower-third", props: { headline: "Test" } });
   check("overlay_stage stages the lower third", ok.ok === true, ok);
   for (const id of ["bug", "alert-counter", "alert-box"]) {
@@ -343,6 +347,108 @@ console.log("\n8. Presenter overlay tools");
   const good = await overlayStage(ctx, { tab: "red", overlayId: "lower-third", props: { headline: "Tornado Warning", details: "Jackson, AL", alertType: "Tornado Warning" } });
   check("overlay_stage accepts the exact NWS name", good.ok === true, good);
   check("headlineProblem: a name other than the alertType is refused; non-alert headlines are free", !!headlineProblem({ headline: "Severe Thunderstorm Warning", alertType: "Tornado Warning" }) && headlineProblem({ headline: "Tonight's storms" }) === null && headlineProblem({ headline: "Tornado Emergency", alertType: "Tornado Warning" }) === null);
+}
+
+// ---------------------------------------------------------------------------
+console.log("\n9. Crew (Cheif and Gale)");
+{
+  const by = Object.fromEntries(M.overlays.map((o) => [o.id, o]));
+  const crew = by.crew;
+  check("crew is registered: editorial, bottom-right, self-animated, on by default", !!crew && crew.kind === "editorial" && crew.position === "bottom-right" && crew.selfAnimated === true && crew.defaultLive === true, crew && { kind: crew.kind, defaultLive: crew.defaultLive });
+  check("only the crew is on by default among the new overlays (data overlays stay with the operator)", M.overlays.filter((o) => o.defaultLive).map((o) => o.id).join() === "crew");
+  const keys = (crew.props ?? []).map((p) => p.key);
+  check("crew props: cheifExpression and galeExpression, default auto, the 11 faces", keys.join() === "cheifExpression,galeExpression" && crew.props.every((p) => p.default === "auto" && p.options.length === 12 && C.CREW_EXPRESSIONS.every((e) => p.options.some((o) => o.value === e))));
+  check("crew is not a data overlay for the presenter tools (they may set its face)", !isDataOverlay("crew", []));
+  check("stacking: radar < crew < lower third", by.radar.priority < crew.priority && crew.priority < by["lower-third"].priority);
+
+  // Art: Figma's own export, 22 variants.
+  check("art: 11 expressions x Cheif and Gale from the Figma export", ["cheif", "gale"].every((c) => C.CREW_EXPRESSIONS.every((e) => Array.isArray(CREW_ART.eyes[c][e]) && CREW_ART.eyes[c][e].length > 0)));
+  check("art: forest ring disc, orb 184/256 of the ring", CREW_ART.ring.fill === "#011B16" && Math.abs(CREW_ART.orb.r / CREW_ART.ring.r - 184 / 256) < 0.002, { ring: CREW_ART.ring, orb: CREW_ART.orb });
+  const stops = (k) => CREW_ART.orbStops[k].map((s) => s.color).join();
+  check("art: Cheif orb #A8EACC -> #4ADB94 -> #3FC985", stops("cheif") === "#A8EACC,#4ADB94,#3FC985", stops("cheif"));
+  check("art: Gale orb #A8C9EA -> #4A98DB -> #3F8AC9", stops("gale") === "#A8C9EA,#4A98DB,#3F8AC9", stops("gale"));
+  check("art: Angry orb red #F6B3AC -> #E5534B -> #C2403A", stops("angry") === "#F6B3AC,#E5534B,#C2403A", stops("angry"));
+  check("art: Worried has no sweat drop (eyes only, black)", CREW_ART.eyes.cheif.worried.every((e) => (e.attrs.stroke ?? e.attrs.fill) === "#0A0A0A"));
+  check("art: Excited eyes have a white glint; Neutral are round ellipses", CREW_ART.eyes.cheif.excited.some((e) => e.attrs.fill === "white") && CREW_ART.eyes.cheif.neutral.every((e) => e.tag === "ellipse"));
+
+  // Positions (Figma scene drafts 100:1940, 100:1969, 100:2022, 100:2077, 100:2138, 100:2190).
+  check("home: 200 px at x 1624, y 784 (96 px from the right and bottom edges)", C.CREW_SIZE === 200 && C.HOME.x === 1624 && C.HOME.y === 784 && 1920 - C.HOME.x - 200 === 96 && 1080 - C.HOME.y - 200 === 96);
+  const full = C.crewSlots({ layout: "full", ltPhase: "hidden" });
+  const fullLt = C.crewSlots({ layout: "full", ltPhase: "visible" });
+  check("full-frame scenes: y 784, raised to y 736 while the lower third is up (entering too)", full.y === 784 && fullLt.y === 736 && C.crewSlots({ ltPhase: "entering" }).y === 736 && !fullLt.aside);
+  check("Gale sits 24 px left of Cheif, same size (x 1400)", full.galeX === 1400 && full.cheifX - full.galeX - 200 === 24);
+  // Lower third pill: x 152-1824, y 952-1016 (96:3557). Bug: x 96-307, y 964-1004.
+  const overlaps = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  const LT = { x: 152, y: 952, w: 1672, h: 64 };
+  const BUG = { x: 96, y: 964, w: 211, h: 40 };
+  for (const who of ["cheif", "gale"]) {
+    const x = who === "cheif" ? fullLt.cheifX : fullLt.galeX;
+    check(`${who} clears the lower third with the ring at full voice (1.06)`, !overlaps(C.crewBox(x, fullLt.y, 1.06), LT), C.crewBox(x, fullLt.y, 1.06));
+    check(`${who} never covers the bug`, !overlaps(C.crewBox(x, full.y, 1.06), BUG));
+  }
+  // Credits: radar / outlook map credit chips sit bottom-right at 16 px (y >= 1038).
+  check("crew clears the map credit chips (bottom 16 px) at full voice", C.crewBox(C.HOME.x, C.HOME.y, 1.06).y + C.crewBox(C.HOME.x, C.HOME.y, 1.06).h < 1080 - 16 - 26);
+  // Outlook legend: right 96, top 118, 380 wide; at most ~7 rows -> under y 500.
+  check("crew clears the Outlook legend", !overlaps(C.crewBox(C.HOME.x, C.HOME_RAISED_Y, 1.06), { x: 1920 - 96 - 380, y: 118, w: 380, h: 382 }));
+  // Panel scenes: Split View panels to y 758, Multi-Cam tiles to y 766, credit chips in their bottom-right corner.
+  check("layout: /5 Split View and /4 Multi-Cam are panel scenes; /7 /6 /3 /2 /streamout are full", C.crewLayoutFor("/5") === "panels" && C.crewLayoutFor("/4") === "panels" && ["/7", "/6", "/3", "/2", "/streamout", "/previewout", ""].every((p) => C.crewLayoutFor(p) === "full"));
+  const pan = C.crewSlots({ layout: "panels", ltPhase: "hidden" });
+  const panLt = C.crewSlots({ layout: "panels", ltPhase: "visible" });
+  check("panel scenes: crew at y 784, below the Multi-Cam tiles (766) at full voice", pan.y === 784 && !pan.aside && C.crewBox(pan.cheifX, pan.y, 1.06).y > C.PANELS_BOTTOM && C.crewBox(pan.galeX, pan.y, 1.06).y > C.PANELS_BOTTOM);
+  check("panel scenes: the crew steps aside while the lower third is up (no room between tiles and bar)", panLt.aside === true && panLt.y === 784);
+  check("the crew is drawn on scenes 1-6 (their overlay outputs) and never on Standby", C.crewScenes().length === 6 && !C.crewScenes().includes("Standby") && DERECHO_SCENES.find((s) => s.name === "Standby").overlayUrl === null);
+  check("no scene config hides the crew (on by default on every per-scene output)", DERECHO_SCENES.every((s) => !s.hide.includes("crew") && sceneConfig(s)?.overlays?.crew?.enabled !== false));
+
+  // Speaking state (hub voice:get-status).
+  const v0 = C.crewVoice({ current: { id: "l1", speaker: "cheif", alertId: "A1" }, queue: [{ speaker: "gale" }], onAir: "cheif" });
+  check("voice mapping: speaking, on air, queue and the line's alert", v0.speaking === "cheif" && v0.onAir === "cheif" && v0.queued.join() === "gale" && v0.alertId === "A1", v0);
+  check("voice mapping: nothing / muted / junk -> nobody", C.crewVoice(null).speaking === null && C.crewVoice({ onAir: null }).onAir === null && C.crewVoice({ current: { speaker: "x" }, onAir: "bob" }).speaking === null);
+  check("Gale wanted: on air, speaking or queued; not when only Cheif is", C.galeWanted({ onAir: "gale" }) && C.galeWanted({ speaking: "gale" }) && C.galeWanted({ queued: ["gale"] }) && !C.galeWanted({ onAir: "cheif", speaking: "cheif", queued: ["cheif"] }));
+
+  // Gale enter / leave.
+  let g = C.galePresence(null, false, 0);
+  check("Gale starts offstage", g.in === false);
+  g = C.galePresence(g, true, 1000);
+  check("Gale enters when on air or speaking", g.in === true);
+  g = C.galePresence(g, false, 2000);
+  check("Gale stays between lines (inside 3 s)", g.in === true);
+  g = C.galePresence(g, true, 2500);
+  g = C.galePresence(g, false, 3000);
+  check("a new line resets the linger", C.galePresence(g, false, 5400).in === true);
+  check("Gale leaves 3 s after the last line", C.galePresence(g, false, 5600).in === false);
+
+  // Expression fallback.
+  check("expression: auto -> Neutral", C.resolveExpression("auto") === "neutral" && C.resolveExpression(undefined) === "neutral" && C.resolveExpression("smirk") === "neutral");
+  check("expression: a set face wins when no warning is read", C.resolveExpression("happy") === "happy" && C.resolveExpression("angry", "watch") === "angry");
+  check("expression: auto while a Tornado / Severe Thunderstorm warning is read -> Determined", C.resolveExpression("auto", C.readKind("Tornado Warning")) === "determined" && C.resolveExpression("auto", C.readKind("Severe Thunderstorm Warning")) === "determined" && C.resolveExpression("auto", C.readKind("Tornado Emergency")) === "determined");
+  check("expression: auto while a tornado / severe watch is read -> Worried", C.resolveExpression("auto", C.readKind("Tornado Watch")) === "worried" && C.resolveExpression("auto", C.readKind("Severe Thunderstorm Watch")) === "worried");
+  check("expression: other alerts leave auto Neutral", C.resolveExpression("auto", C.readKind("Flood Warning")) === "neutral" && C.readKind(null) === null);
+  check("expression: no joking during a warning (playful faces give way to Determined; serious ones stay)", ["happy", "excited", "wink", "laughing", "sleepy", "angry"].every((e) => C.resolveExpression(e, "warning") === "determined") && ["worried", "surprised", "thinking", "neutral"].every((e) => C.resolveExpression(e, "warning") === e));
+  const data = { warnings: { items: [{ id: "urn:1", key: "K1", event: "Tornado Warning" }] }, ticker: { items: [{ id: "urn:2", key: "K2", event: "Tornado Watch", emergencyLabel: null }] }, box: { queue: [] } };
+  check("the line's alert is found in the sync data by id or key", C.alertEvent(data, "urn:1") === "Tornado Warning" && C.alertEvent(data, "K2") === "Tornado Watch" && C.alertEvent(data, "nope") === null && C.alertEvent(null, "urn:1") === null);
+
+  // Ring and motion.
+  check("ring: 1.00 silent, 1.06 at full voice, clamped", C.ringScale(0) === 1 && C.ringScale(1) === 1.06 && C.ringScale(5) === 1.06 && C.ringScale(-1) === 1 && C.ringScale(0.5) === 1.03);
+  check("approximate level stays in 0-1 (ring never past 1.06)", Array.from({ length: 200 }, (_, i) => C.approxLevel(i * 37)).every((l) => l >= 0 && l <= 1));
+  check("blink every 3-6 s, 100 ms", C.nextBlinkDelay(() => 0) === 3000 && C.nextBlinkDelay(() => 1) === 6000 && C.MOTION.blinkMs === 100);
+  check("breathing 2 px over 4 s, ease standard", C.MOTION.breathPx === 2 && C.MOTION.breathMs === 4000 && C.EASE_STANDARD === "cubic-bezier(0.4, 0, 0.2, 1)");
+
+  // Server render.
+  const base = { layout: "full", ...full, cheif: { expression: "neutral", ring: 1, blink: false }, gale: { in: false, expression: "neutral", ring: 1, blink: false }, breathe: false };
+  const html = render(h(M.CrewView, base));
+  check("render: Cheif at home, Gale out", /data-overlay="crew"/.test(html) && /data-y="784"/.test(html) && /data-gale="out"/.test(html) && /left:1624px;top:784px/.test(html) && /left:1400px/.test(html), html.slice(0, 400));
+  check("render: both are the same 200 px", (html.match(/width="200" height="200"/g) ?? []).length === 2);
+  const speaking = render(h(M.CrewView, { ...base, cheif: { expression: "determined", ring: C.ringScale(1), blink: false }, gale: { ...base.gale, in: true } }));
+  check("render: speaking scales the ring only (orb and eyes untouched), Gale in", /data-ring="1.060"/.test(speaking) && /data-part="ring"[^>]*scale\(1.06\)/.test(speaking) && !/data-part="orb"[^>]*transform/.test(speaking) && /data-gale="in"/.test(speaking) && /data-expression="determined"/.test(speaking));
+  const angry = render(h(M.CrewCharacter, { character: "gale", expression: "angry" }));
+  check("render: Angry uses the red orb on Gale too", /#E5534B/i.test(angry) && !/#4A98DB/i.test(angry));
+  const blink = render(h(M.CrewCharacter, { character: "cheif", expression: "neutral", blink: true }));
+  const noBlink = render(h(M.CrewCharacter, { character: "cheif", expression: "sleepy", blink: true }));
+  check("render: blink squashes open eyes; closed eyes (Sleepy) do not blink", /data-blink="true"/.test(blink) && /scale\(1 0.1\)/.test(blink) && /data-blink="false"/.test(noBlink));
+  check("render: an unknown face falls back to Neutral", /data-expression="neutral"/.test(render(h(M.CrewCharacter, { character: "cheif", expression: "bogus" }))));
+  const aside = render(h(M.CrewView, { ...base, layout: "panels", ...panLt }));
+  check("render: stepped aside is fully transparent", /data-aside="true"/.test(aside) && /opacity:0/.test(aside));
+  check("render: no mouth, no text in the art", !/<text/.test(html));
 }
 
 rmSync(tmp, { recursive: true, force: true });

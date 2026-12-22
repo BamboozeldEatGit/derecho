@@ -1,0 +1,17 @@
+<svg width="308" height="308" viewBox="0 0 308 308" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Character=Cheif, Expression=Thinking">
+<circle id="Ring" cx="154" cy="154" r="128.333" fill="#011B16"/>
+<circle id="Orb" cx="154" cy="154" r="92.2396" fill="url(#paint0_radial_46_15101)"/>
+<g id="Eyes">
+<path id="Vector" d="M108.281 168.437H134.75" stroke-width="13.2344" stroke-linecap="round" stroke-linejoin="round" stroke="#0A0A0A"/>
+<path id="Vector_2" d="M180.469 128.734L190.094 167.234" stroke-width="13.2344" stroke-linecap="round" stroke-linejoin="round" stroke="#0A0A0A"/>
+</g>
+</g>
+<defs>
+<radialGradient id="paint0_radial_46_15101" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(117.104 113.415) scale(108.517)">
+<stop stop-color="#A8EACC"/>
+<stop offset="0.5" stop-color="#4ADB94"/>
+<stop offset="1" stop-color="#3FC985"/>
+</radialGradient>
+</defs>
+</svg>

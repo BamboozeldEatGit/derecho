@@ -3,6 +3,7 @@
 // (GET /api/overlays/schema). Data overlays (radar, bug, alert-counter,
 // alert-box) are fed by code; the lower third and camera are editorial (presenters).
 import { LOWER_THIRD_ALERT_TYPES, TOPIC_ICONS } from "@/lib/overlays/format.mjs";
+import { CREW_EXPRESSIONS } from "@/lib/overlays/crew.mjs";
 export type OverlayPosition =
   | "top-left" | "top-center" | "top-right"
   | "center-left" | "center" | "center-right"
@@ -50,6 +51,8 @@ export interface OverlayConfig {
   selfAnimated?: boolean;
   /** Data overlays are fed by code (the alert sync); presenters never stage them. Editorial ones are theirs. */
   kind?: "data" | "editorial";
+  /** On in the master live state by default (a fresh controller, or a saved state from before the overlay existed). */
+  defaultLive?: boolean;
   import: () => Promise<any>;
 }
 
@@ -230,6 +233,24 @@ export const overlays: OverlayConfig[] = [
       { key: "cameraId", label: "Camera id", type: "string", default: "" },
     ],
     import: () => import("@/user/overlays/camera/CameraOverlay").then((m) => ({ default: m.default })),
+  },
+  {
+    id: "crew",
+    name: "Crew (Cheif and Gale)",
+    description:
+      "Editorial. Cheif in the bottom-right corner (200 px, 96 px in; raised above the lower third), Gale 24 px to his left while Gale is on air or speaking. The ring pulses with their voice. cheifExpression / galeExpression set a face (auto: Neutral; Determined while a Tornado or Severe Thunderstorm warning is read, Worried for those watches). On by default.",
+    position: "bottom-right",
+    priority: 25,
+    animation: { enter: 400, leave: 400 },
+    selfAnimated: true,
+    kind: "editorial",
+    defaultLive: true,
+    retainPropsDuringTransition: true,
+    props: [
+      { key: "cheifExpression", label: "Cheif expression", type: "select", default: "auto", options: [{ label: "Auto", value: "auto" }, ...CREW_EXPRESSIONS.map((e: string) => ({ label: titleCase(e), value: e }))] },
+      { key: "galeExpression", label: "Gale expression", type: "select", default: "auto", options: [{ label: "Auto", value: "auto" }, ...CREW_EXPRESSIONS.map((e: string) => ({ label: titleCase(e), value: e }))] },
+    ],
+    import: () => import("@/user/overlays/crew/CrewOverlay").then((m) => ({ default: m.default })),
   },
 ];
 
