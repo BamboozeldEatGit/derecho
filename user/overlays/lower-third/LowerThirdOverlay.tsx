@@ -2,18 +2,23 @@
 
 // Lower third (Figma section 69:5292, component set 69:5291, motion spec
 // 72:527). Editorial: the presenter on air sets it through the overlay tools.
-// One 64 px bar from x 152 to 1824 at y 952, right of the bug's mark:
-// a 40 px topic tile, the headline (Geist Medium 30, one line), then the
-// place and local time (Regular 22, muted, 20 px icons, hairline divider).
+// One 64 px fully rounded pill (Figma 96:3557, "Lower third/Tile7 updated")
+// from x 152 to 1824 at y 952, right of the bug's mark: a 40 px round topic
+// tile, the headline (Geist Medium 30, one line), then two dark pill chips,
+// place and local time (Regular 22, muted, 20 px icons).
 // The tile takes the alert colour with a black icon only while an alert of
 // the chosen type is active (per the alert sync); otherwise the default tile.
 // The time is the alert sync's clock (replay time in replay mode); with no
 // data it is left out, never made up. While it is up the bug is Mark only.
+// Texture: a dot matrix in the tile's colour behind the right of the pill,
+// fading out toward the left, clipped to the pill; the chips sit over it.
+// Static.
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { AnimationPhase } from "@/user/overlays/registry";
 import Stage1080 from "@/user/overlays/shared/Stage1080";
 import DerechoIcon from "@/user/overlays/shared/DerechoIcon";
+import DotMatrix from "@/user/overlays/shared/DotMatrix";
 import { COLOR, SHADOW, bugTimeText, dataState, formatInIana, lowerThirdTile, syncClockMs } from "@/lib/overlays/format.mjs";
 import { useNow, useOverlayData } from "@/lib/overlays/useOverlayData";
 import { setLowerThirdPhase, type LowerThirdPhase } from "@/lib/overlays/stage";
@@ -38,7 +43,21 @@ export interface LowerThirdViewProps {
   headlineRef?: React.Ref<HTMLSpanElement>;
 }
 
+/** Dot-matrix texture behind the right of the bar (Figma 96:3557): 10 px pitch, 8 px cells. */
+export const LT_TEXTURE = { width: 560, height: 62, pitch: 10, cell: 8 } as const;
+
 const META_TEXT = { fontWeight: 400, fontSize: 22, lineHeight: "28.6px", color: COLOR.textMuted, whiteSpace: "nowrap" as const };
+
+/** One meta chip (Figma "Until" frames in 96:3557): dark pill, padding 12/8, icon + text gap 8. */
+const CHIP_STYLE = {
+  display: "flex",
+  alignItems: "center",
+  gap: 8,
+  flex: "none",
+  padding: "8px 12px",
+  borderRadius: 9999,
+  background: COLOR.surfaceRaised,
+} as const;
 
 /** The lower third in 1920x1080 coordinates. Pure. */
 export function LowerThirdView({ headline, place, timeText, tile, mode, drop = 0, headlineRef }: LowerThirdViewProps) {
@@ -60,23 +79,26 @@ export function LowerThirdView({ headline, place, timeText, tile, mode, drop = 0
             boxSizing: "border-box",
             background: COLOR.surface,
             border: `1px solid ${COLOR.border}`,
-            borderRadius: 12,
+            borderRadius: 9999,
             boxShadow: SHADOW,
             overflow: "hidden",
             display: "flex",
             alignItems: "center",
-            gap: 16,
+            gap: 8,
             paddingLeft: 12,
-            paddingRight: 24,
+            paddingRight: 12,
           }}
         >
-          <div aria-hidden style={{ position: "absolute", inset: 0, overflow: "hidden", borderRadius: 12, pointerEvents: "none" }}>
+          <div aria-hidden style={{ position: "absolute", inset: 0, overflow: "hidden", borderRadius: 9999, pointerEvents: "none" }}>
+            <div data-part="texture" style={{ position: "absolute", right: 0, top: 0 }}>
+              <DotMatrix color={tile.background} fade="left" {...LT_TEXTURE} />
+            </div>
             <div className="derecho-lt-shimmer" style={{ position: "absolute", top: -20, left: 0, width: 300, height: 104, background: "rgba(255,255,255,0.075)", filter: "blur(22px)" }} />
           </div>
-          <div data-part="tile" style={{ position: "relative", width: 40, height: 40, borderRadius: 8, background: tile.background, display: "flex", alignItems: "center", justifyContent: "center", flex: "none" }}>
+          <div data-part="tile" style={{ position: "relative", width: 40, height: 40, borderRadius: 9999, background: tile.background, display: "flex", alignItems: "center", justifyContent: "center", flex: "none" }}>
             <DerechoIcon name={tile.icon} size={24} color={tile.iconColor} />
           </div>
-          <div className={textClass} style={{ position: "relative", flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 16 }}>
+          <div className={textClass} style={{ position: "relative", flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 8 }}>
             <span
               ref={headlineRef}
               data-part="headline"
@@ -84,21 +106,16 @@ export function LowerThirdView({ headline, place, timeText, tile, mode, drop = 0
             >
               {headline}
             </span>
-            {(showPlace || showTime) && (
-              <div data-part="meta" style={{ display: "flex", alignItems: "center", gap: 16, flex: "none" }}>
-                {showPlace && (
-                  <div data-part="place" style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                    <DerechoIcon name="map/location" size={20} color={COLOR.textMuted} />
-                    <span style={META_TEXT}>{place}</span>
-                  </div>
-                )}
-                {showPlace && showTime && <div style={{ width: 2, height: 20, background: COLOR.border }} />}
-                {showTime && (
-                  <div data-part="time" style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                    <DerechoIcon name="broadcast/hourly" size={20} color={COLOR.textMuted} />
-                    <span style={META_TEXT}>{timeText}</span>
-                  </div>
-                )}
+            {showPlace && (
+              <div data-part="place" style={CHIP_STYLE}>
+                <DerechoIcon name="map/location" size={20} color={COLOR.textMuted} />
+                <span style={META_TEXT}>{place}</span>
+              </div>
+            )}
+            {showTime && (
+              <div data-part="time" style={CHIP_STYLE}>
+                <DerechoIcon name="broadcast/hourly" size={20} color={COLOR.textMuted} />
+                <span style={META_TEXT}>{timeText}</span>
               </div>
             )}
           </div>

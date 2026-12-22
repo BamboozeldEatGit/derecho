@@ -3,11 +3,14 @@
 // New alert box (Figma section 65:3683, component set 65:3944). Top centre,
 // y 54, min width 560 (hugs wider content): a 36 px icon tile in the alert
 // colour with a black icon, the NWS alert name in the alert colour (Medium
-// 26), the place in white (Regular 48, one line), then an "Until <time>
+// 20, Figma 96:3419), the place in white (Regular 48, one line), then an "Until <time>
 // <zone>" chip and one NWS tag chip (20% alert tint, alert-colour text).
 // It shows the most severe queued new warning from the alert sync, one at a
 // time. Motion (65:5017): enters sliding down from above the top edge with a
 // fade, exits sliding up with a fade; the next alert follows the exit.
+// Texture (Figma 96:3419): a dot matrix in the alert colour on the right of
+// the box, fading out diagonally toward the left and top, clipped to the
+// box radius, behind the content. Static.
 // It never covers the counter: when the counter reaches under it, the box
 // drops below the counter (still top centre). Nothing to show: nothing drawn.
 
@@ -16,6 +19,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import type { AnimationPhase } from "@/user/overlays/registry";
 import Stage1080 from "@/user/overlays/shared/Stage1080";
 import DerechoIcon from "@/user/overlays/shared/DerechoIcon";
+import DotMatrix from "@/user/overlays/shared/DotMatrix";
 import { COLOR, STALE_STYLE, boxContent, dataState } from "@/lib/overlays/format.mjs";
 import { useOverlayData } from "@/lib/overlays/useOverlayData";
 import "@/user/overlays/shared/overlays.css";
@@ -38,6 +42,8 @@ export const BOX_TOP = 54;
 export const BOX_TOP_BELOW_COUNTER = 54 + 32 + 16;
 export const BOX_MAX_WIDTH = 1120;
 const PAD = 24;
+/** Dot-matrix texture on the right of the box (Figma 96:3419): 10 px pitch, 8 px cells. */
+export const BOX_TEXTURE = { width: 180, height: 196, pitch: 10, cell: 8 } as const;
 
 const CHIP = {
   height: 32,
@@ -68,18 +74,25 @@ export function AlertBoxCard({ box, place }: { box: BoxContent; place: string | 
         background: COLOR.surface,
         border: `1px solid ${COLOR.border}`,
         borderRadius: 12,
+        position: "relative",
+        isolation: "isolate",
       }}
     >
+      <div aria-hidden data-part="texture" style={{ position: "absolute", inset: 0, borderRadius: 11, overflow: "hidden", zIndex: -1, pointerEvents: "none" }}>
+        <div style={{ position: "absolute", right: 0, bottom: 0 }}>
+          <DotMatrix color={box.color} fade="diagonal" {...BOX_TEXTURE} />
+        </div>
+      </div>
       <div style={{ display: "flex", alignItems: "center", gap: 12, height: 36 }}>
         <div data-part="icon-tile" style={{ width: 36, height: 36, borderRadius: 8, background: box.color, display: "flex", alignItems: "center", justifyContent: "center", flex: "none" }}>
           <DerechoIcon name={box.icon} size={24} color={COLOR.black} />
         </div>
-        <span data-part="name" style={{ color: box.color, fontWeight: 500, fontSize: 26, lineHeight: "33.8px", whiteSpace: "nowrap" }}>
+        <span data-part="name" style={{ color: box.color, fontWeight: 500, fontSize: 20, lineHeight: "26px", whiteSpace: "nowrap" }}>
           {box.name}
         </span>
       </div>
       {place && (
-        <div data-part="place" style={{ color: COLOR.textPrimary, fontWeight: 400, fontSize: 48, lineHeight: "56px", whiteSpace: "nowrap", overflow: "hidden" }}>
+        <div data-part="place" style={{ color: COLOR.textPrimary, fontWeight: 400, fontSize: 48, lineHeight: "52.8px", letterSpacing: "-0.96px", whiteSpace: "nowrap", overflow: "hidden" }}>
           {place}
         </div>
       )}
@@ -158,7 +171,7 @@ export default function AlertBoxOverlay({ phase }: { phase?: AnimationPhase }) {
   const lift = -(top + 260);
   return (
     <Stage1080>
-      <div ref={measureRef} aria-hidden style={{ position: "absolute", visibility: "hidden", left: 0, top: 0, fontSize: 48, fontWeight: 400, whiteSpace: "nowrap" }}>
+      <div ref={measureRef} aria-hidden style={{ position: "absolute", visibility: "hidden", left: 0, top: 0, fontSize: 48, fontWeight: 400, letterSpacing: "-0.96px", whiteSpace: "nowrap" }}>
         {(box?.places ?? []).map((p) => (
           <span key={p} style={{ display: "inline-block", position: "absolute" }}>
             {p}

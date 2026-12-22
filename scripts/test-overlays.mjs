@@ -48,7 +48,9 @@ writeFileSync(
 export { BugView } from "@/user/overlays/bug/BugOverlay";
 export { AlertCounterView } from "@/user/overlays/alert-counter/AlertCounterOverlay";
 export { AlertBoxView, AlertBoxCard, BOX_TOP, BOX_TOP_BELOW_COUNTER } from "@/user/overlays/alert-box/AlertBoxOverlay";
-export { LowerThirdView } from "@/user/overlays/lower-third/LowerThirdOverlay";
+export { LowerThirdView, LT_TEXTURE } from "@/user/overlays/lower-third/LowerThirdOverlay";
+export { BOX_TEXTURE } from "@/user/overlays/alert-box/AlertBoxOverlay";
+export { dotMatrixCells } from "@/user/overlays/shared/DotMatrix";
 `,
 );
 const outfile = join(tmp, "bundle.mjs");
@@ -177,7 +179,7 @@ console.log("\n5. New alert box");
   const html = render(h(M.AlertBoxView, { box: b, place: b.places[0], stale: false }));
   check("render: card min 560, padding 24, radius 12, surface + border", /min-width:560px/.test(html) && /padding:24px/.test(html) && /border-radius:12px/.test(html) && html.includes("#0F1513") && html.includes("1px solid #1D2522"));
   check("render: 36 px icon tile in the alert colour with a black icon", /width:36px;height:36px;border-radius:8px;background:#F54842/.test(html) && /stroke="#000000"/.test(html));
-  check("render: name Medium 26 in alert colour; place Regular 48 white, one line", /color:#F54842;font-weight:500;font-size:26px/.test(html) && /color:#F6F9F8;font-weight:400;font-size:48px;line-height:56px;white-space:nowrap/.test(html));
+  check("render: name Medium 20 in alert colour (Figma 96:3419); place Regular 48 white, -2% tracking, one line", /color:#F54842;font-weight:500;font-size:20px;line-height:26px/.test(html) && /color:#F6F9F8;font-weight:400;font-size:48px;line-height:52.8px;letter-spacing:-0.96px;white-space:nowrap/.test(html));
   check("render: until chip surface-raised + muted; tag chip 20% tint + alert colour", html.includes("background:#151C1A;color:#9EA7A4") && html.includes("background:#3D1F1C;color:#F54842"));
   check("render: top centre at y 54", /top:54px;display:flex;justify-content:center/.test(html));
   const below = render(h(M.AlertBoxView, { box: b, place: b.places[0], top: M.BOX_TOP_BELOW_COUNTER, stale: false }));
@@ -187,6 +189,17 @@ console.log("\n5. New alert box");
   check("stale: the real box stays, dimmed", st?.name === "Tornado Warning" && /opacity:0.55/.test(render(h(M.AlertBoxView, { box: st, place: st.places[0], stale: true }))));
   const emergency = F.boxContent({ ...during, box: { queue: [{ ...during.box.queue[0], emergency: true, emergencyLabel: "Tornado Emergency", tier: "emergency" }] } });
   check("emergency label and colour (Figma Tornado Emergency)", emergency.name === "Tornado Emergency" && emergency.color === "#E724AB" && emergency.tagBg === "#3A1831");
+  // Dot-matrix texture (Figma 96:3419)
+  check("texture: dot matrix in the alert colour, clipped to the box radius, behind the content", /data-part="texture"[^>]*position:absolute;inset:0;border-radius:11px;overflow:hidden;z-index:-1/.test(html) && /<svg data-part="dot-matrix" width="180" height="196"/.test(html) && /<g fill="#F54842"/.test(html) && /isolation:isolate/.test(html) && html.indexOf('data-part="texture"') < html.indexOf('data-part="icon-tile"'));
+  const emHtml = render(h(M.AlertBoxView, { box: emergency, place: "x", stale: false }));
+  check("texture follows the tier colour (emergency magenta)", /<g fill="#E724AB"/.test(emHtml) && !/<g fill="#F54842"/.test(emHtml));
+  const cells = M.dotMatrixCells({ ...M.BOX_TEXTURE, fade: "diagonal" });
+  const mean = (xs) => xs.reduce((t, c) => t + c.a, 0) / Math.max(1, xs.length);
+  const W = M.BOX_TEXTURE.width, Hh = M.BOX_TEXTURE.height;
+  const br = cells.filter((c) => c.x > W * 0.66 && c.y > Hh * 0.5);
+  const tl = cells.filter((c) => c.x < W * 0.33 && c.y < Hh * 0.5);
+  check("texture: square 8 px cells on a 10 px pitch inside the area; deterministic", cells.length > 100 && cells.every((c) => c.x >= -10 && c.y >= -10 && c.x + 8 <= W && c.y + 8 <= Hh && c.a > 0 && c.a <= 1) && JSON.stringify(cells) === JSON.stringify(M.dotMatrixCells({ ...M.BOX_TEXTURE, fade: "diagonal" })));
+  check("texture: strong at the bottom right, fading out toward the top left", mean(br) > 0.6 && mean(br) > mean(tl) * 3 && tl.length < br.length, { br: mean(br), tl: mean(tl), nbr: br.length, ntl: tl.length });
 }
 
 // ---------------------------------------------------------------------------
@@ -225,13 +238,26 @@ console.log("\n7. Lower third");
   check("chosen topic icon is used", F.lowerThirdTile(during, { alertType: "none", icon: "severe/supercell" }).icon === "severe/supercell");
   const html = render(h(M.LowerThirdView, { headline: "Storms firing along the dryline", place: "Western Oklahoma", timeText: "4:12 PM CT", tile: general, mode: "visible" }));
   check("render: bar x 152-1824 at y 952, 64 high (mask at x 136, bar at +16)", /left:136px;top:952px;width:1688px;height:64px/.test(html) && /left:16px;top:0;width:1672px;height:64px/.test(html));
-  check("render: surface, border, radius 12, padding 12/24, gap 16", html.includes("background:#0F1513;border:1px solid #1D2522;border-radius:12px") && /gap:16px;padding-left:12px;padding-right:24px/.test(html));
-  check("render: 40 px tile, 24 px icon; headline Medium 30 one line", /width:40px;height:40px;border-radius:8px/.test(html) && /<svg width="24" height="24"/.test(html) && /font-weight:500;font-size:30px;line-height:39px;color:#F6F9F8;white-space:nowrap/.test(html));
-  check("render: place and time Regular 22 muted with 20 px icons and a divider", /font-weight:400;font-size:22px;line-height:28.6px;color:#9EA7A4/.test(html) && /<svg width="20" height="20"[^>]*data-icon="map\/location"/.test(html) && /data-icon="broadcast\/hourly"/.test(html) && /width:2px;height:20px;background:#1D2522/.test(html));
+  check("render: fully rounded pill (Figma 96:3557): surface, border, shadow, padding 12/12, gap 8", html.includes("background:#0F1513;border:1px solid #1D2522;border-radius:9999px;box-shadow:0 2px 12px rgba(1, 27, 22, 0.45)") && /gap:8px;padding-left:12px;padding-right:12px/.test(html));
+  check("render: 40 px round tile, 24 px icon; headline Medium 30 one line", /data-part="tile" style="position:relative;width:40px;height:40px;border-radius:9999px/.test(html) && /<svg width="24" height="24"/.test(html) && /font-weight:500;font-size:30px;line-height:39px;color:#F6F9F8;white-space:nowrap/.test(html));
+  const chipRe = (part) => new RegExp(`data-part="${part}" style="display:flex;align-items:center;gap:8px;flex:none;padding:8px 12px;border-radius:9999px;background:#151C1A"`);
+  check("render: place and time are two separate dark pill chips (padding 12/8, gap 8)", chipRe("place").test(html) && chipRe("time").test(html) && html.indexOf('data-part="headline"') < html.indexOf('data-part="place"') && html.indexOf('data-part="place"') < html.indexOf('data-part="time"'));
+  check("render: chips Regular 22 muted with 20 px location / hourly icons", /font-weight:400;font-size:22px;line-height:28.6px;color:#9EA7A4/.test(html) && /<svg width="20" height="20"[^>]*data-icon="map\/location"/.test(html) && /data-icon="broadcast\/hourly"/.test(html));
+  check("render: no hairline divider and no combined meta pill", !/width:2px;height:20px/.test(html) && !/data-part="meta/.test(html));
   check("render: shimmer layer behind the content, 7.5% white, 22 px blur", html.includes("derecho-lt-shimmer") && /rgba\(255,255,255,0.075\);filter:blur\(22px\)/.test(html) && html.indexOf("derecho-lt-shimmer") < html.indexOf('data-part="tile"'));
   check("render: no 'Live' tag", !/\bLive\b|\bLIVE\b/.test(html));
+  // Dot-matrix texture (Figma 96:3557)
+  check("texture: default tile colour on a general story, behind the content, right side", /data-part="texture" style="position:absolute;right:0;top:0"/.test(html) && /<svg data-part="dot-matrix" width="560" height="62"/.test(html) && /<g fill="#151C1A"/.test(html) && html.indexOf('data-part="texture"') < html.indexOf('data-part="tile"'));
+  const alertHtml = render(h(M.LowerThirdView, { headline: "x", place: "Western Oklahoma", timeText: "4:12 PM CT", tile, mode: "visible" }));
+  check("texture: alert colour when the tile is in the alert colour", /<g fill="#F54842"/.test(alertHtml));
+  check("chips sit over the texture (texture drawn first, chips opaque)", alertHtml.indexOf('data-part="texture"') < alertHtml.indexOf('data-part="place"') && chipRe("place").test(alertHtml));
+  const ltCells = M.dotMatrixCells({ ...M.LT_TEXTURE, fade: "left" });
+  const avg = (xs) => xs.reduce((t, c) => t + c.a, 0) / Math.max(1, xs.length);
+  const right = ltCells.filter((c) => c.x > M.LT_TEXTURE.width * 0.66);
+  const left = ltCells.filter((c) => c.x < M.LT_TEXTURE.width * 0.33);
+  check("texture: fades out toward the left", avg(right) > 0.7 && right.length > left.length, { right: avg(right), left: avg(left) });
   const noTime = render(h(M.LowerThirdView, { headline: "x", place: "Western Oklahoma", timeText: null, tile: general, mode: "visible" }));
-  check("no data: the time is left out, never made up", !/data-part="time"/.test(noTime) && /data-part="place"/.test(noTime));
+  check("no data / showTime off: the time chip is left out, never made up; place chip stays", !/data-part="time"/.test(noTime) && chipRe("place").test(noTime));
   const entering = render(h(M.LowerThirdView, { headline: "x", place: null, timeText: null, tile: general, mode: "entering" }));
   const exiting = render(h(M.LowerThirdView, { headline: "x", place: null, timeText: null, tile: general, mode: "exiting" }));
   check("motion classes: mask opens then text fades in; exit reverses", entering.includes("derecho-lt-mask--entering") && entering.includes("derecho-lt-text--entering") && exiting.includes("derecho-lt-mask--exiting") && exiting.includes("derecho-lt-text--exiting"));
