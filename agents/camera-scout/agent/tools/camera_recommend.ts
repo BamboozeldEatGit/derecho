@@ -19,6 +19,7 @@ export default defineTool({
       .min(1)
       .max(5),
     stormNote: z.string().max(200).optional().describe("Which storm, e.g. the alert name and area"),
+    alertId: z.string().max(200).optional().describe("The NWS alert id of the warning these cameras are near, when you know it"),
   }),
   async execute(input) {
     return guarded(() => cameraRecommend(input));

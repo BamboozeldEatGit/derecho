@@ -193,7 +193,14 @@ It never fights people or presenters (`lib/scenes/watchdog.mjs`):
 
 `obs.scene` (Agent Mode) reaches every scene in `AGENT_ALLOWED_SCENES`
 (`.env.example` lists all seven). Multi-Cam is refused with a fallback as
-above. The presenters' instructions and skills are not changed in this PR;
+above. The presenters switch scenes with their `obs_scene` tool
+(`agents/<presenter>/agent/tools/obs_scene.ts`, `lib/show-runner/scenes-tool.mjs`):
+on air only, the seven scenes, Standby only with a reason, the scene already
+on program is not switched again, and every refusal (403, 409 with the
+Multi-Cam fallback, 502, 503) says to keep talking and not retry. Without a
+scene it reads the program scene (hub `obs.program`). The Derecho stinger is
+the default transition, so it plays on every switch; there is no separate
+transition command. The presenters' instructions and skills are not changed in this PR;
 the proposed text is in the PR description.
 
 ## Data rules

@@ -376,6 +376,7 @@ try {
     check("ranked list carries the cached attribution for every camera", r.items.length === 2 && r.items.every((it) => it.attribution === "Image: U.S. Geological Survey") && (b.text.match(/Credit on screen: "Image: U.S. Geological Survey"/g) ?? []).length === 2);
     check("auto-approval on: says the presenter may put one on air with sourceId and cameraId only", /You may put one on air yourself: overlay_stage the camera overlay with only its sourceId and cameraId/.test(b.text) && /sourceId usgs-nims, cameraId OK_Test_Inside/.test(b.text));
     check("frame time and what it shows are passed on", /Frame time: 2026-12-19T21:55:00.000Z/.test(b.text) && /Shows: heavy rain, low visibility/.test(b.text));
+    check("the camera ids go along for the camera cut queue (with the vision note's frame time)", Array.isArray(b.cameras) && b.cameras.length >= 1 && b.cameras.every((c) => c.sourceId && c.cameraId) && b.cameras.some((c) => c.shows === "heavy rain, low visibility" && /2026-12-19T21:55/.test(c.frameTime)), b.cameras);
     posted.length = 0;
     await cameraRecommend({ cameras: [{ sourceId: "usgs-nims", cameraId: "OK_Test_Stale", why: "closest to the south" }] }, o);
     check("a stale camera is marked STALE with its age", /STALE: newest frame 240 min old/.test(posted[0]?.text ?? ""), posted[0]?.text);

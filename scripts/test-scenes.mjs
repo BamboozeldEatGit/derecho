@@ -228,6 +228,11 @@ console.log("\n3. Multi-Cam: live approved feeds only");
   };
   const near = await liveFeedsNear({ rings: [[[-86, 31], [-85, 31], [-85, 32], [-86, 31]]] }, deps);
   check("feeds near a polygon: listed-stale and probe-stale cameras are left out", near.feeds.map((f) => f.cameraId).join() === "1", near.feeds);
+  const deps2 = { ...deps, cameraView: async ({ cameraId }) => ({ show: true, live: true, credit: "USGS", sourceId: "usgs-nims", cameraId }) };
+  const pref = await liveFeedsNear({ rings: [[[-86, 31], [-85, 31], [-85, 32], [-86, 31]]], limit: 1, preferred: [{ sourceId: "usgs-nims", cameraId: "3" }] }, deps2);
+  check("a camera in the hub's camera cut queue goes first (Split View panel B)", pref.feeds.map((f) => f.cameraId).join() === "3", pref.feeds);
+  const prefFar = await liveFeedsNear({ rings: [[[-86, 31], [-85, 31], [-85, 32], [-86, 31]]], limit: 1, preferred: [{ sourceId: "usgs-nims", cameraId: "99" }] }, deps2);
+  check("a queued camera that is not near this polygon is not forced in", prefFar.feeds.map((f) => f.cameraId).join() === "1", prefFar.feeds);
 
   const { d } = dataAt(set.snapshots.find((s) => dataAt(s).d.warnings.items.length >= 1));
   const live = { ...d, mode: "live", status: { ...d.status, mode: "live" } };

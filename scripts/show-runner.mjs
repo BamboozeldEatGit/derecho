@@ -19,6 +19,8 @@
 // SHOW_RUNNER_ASK_METEOROLOGIST (on), SHOW_RUNNER_GALE_MET_URL (http://127.0.0.1:2104),
 // SHOW_RUNNER_ASK_CAMERA_SCOUT (on), SHOW_RUNNER_CAMERA_SCOUT_URL (http://127.0.0.1:2105);
 // camera-scout is asked once per warning unless camera auto-approval is off (CAMERAS_AUTO / Settings).
+// SHOW_RUNNER_FILLERS (on), SHOW_RUNNER_FILLER_SEVERE_SECONDS (20), SHOW_RUNNER_FILLER_QUIET_SECONDS (45),
+// SHOW_RUNNER_FILLER_STOP_HOLD_SECONDS (300), SHOW_RUNNER_APP_URL (http://localhost:3001, SPC's next risk day);
 // SHOW_RUNNER_STATE_FILE (.show-runner-state.json in the repo root, gitignored) keeps what was
 // announced and which ends were handled across restarts; SHOW_RUNNER_STATE=off keeps it in memory only.
 
@@ -69,6 +71,29 @@ if ((env.SHOW_RUNNER || "").toLowerCase() === "off") {
     segments: (env.SHOW_RUNNER_GALE_SEGMENTS || "on").toLowerCase() !== "off",
     handbackMs: num(env.SHOW_RUNNER_HANDBACK_SECONDS, 20) * 1000,
     galeSegmentMs: num(env.SHOW_RUNNER_GALE_SEGMENT_SECONDS, 60) * 1000,
+    // No dead air (docs/SHOW-RUNNER.md, "No dead air").
+    fillers: (env.SHOW_RUNNER_FILLERS || "on").toLowerCase() !== "off",
+    severeSilenceMs: num(env.SHOW_RUNNER_FILLER_SEVERE_SECONDS, 20) * 1000,
+    quietSilenceMs: num(env.SHOW_RUNNER_FILLER_QUIET_SECONDS, 45) * 1000,
+    fillerStopHoldMs: num(env.SHOW_RUNNER_FILLER_STOP_HOLD_SECONDS, 300) * 1000,
+    // SPC's next risk day (Day 2/3 categorical, Slight or higher), from the app's Quiet Weather route. Live only.
+    async nextRisk() {
+      const base = (env.SHOW_RUNNER_APP_URL || "http://localhost:3001").replace(/\/$/, "");
+      const ctl = new AbortController();
+      const t = setTimeout(() => ctl.abort(), 8000);
+      try {
+        const r = await fetch(`${base}/api/scenes/next-risk`, { signal: ctl.signal });
+        if (!r.ok) return null;
+        const j = await r.json();
+        if (!j?.ok || (j.status !== "risk" && j.status !== "none")) return null;
+        const { ok: _ok, ...rest } = j;
+        return rest;
+      } catch {
+        return null;
+      } finally {
+        clearTimeout(t);
+      }
+    },
     async hub(command, args, o = {}) {
       const k = o.admin ? env.AGENT_ADMIN_KEY : env.AGENT_API_KEY;
       return hubCommand({ url: hubUrl, key: k, command, args });
