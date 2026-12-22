@@ -3,7 +3,7 @@
 // New alert box (Figma section 65:3683, component set 65:3944). Top centre,
 // y 54, min width 560 (hugs wider content): a 36 px icon tile in the alert
 // colour with a black icon, the NWS alert name in the alert colour (Medium
-// 26), the place in white (Regular 48, one line), then an "Until <time>
+// 20, Figma 96:3419), the place in white (Regular 48, one line), then an "Until <time>
 // <zone>" chip and one NWS tag chip (20% alert tint, alert-colour text).
 // It shows the most severe queued new warning from the alert sync, one at a
 // time. Motion (65:5017): enters sliding down from above the top edge with a
@@ -87,12 +87,12 @@ export function AlertBoxCard({ box, place }: { box: BoxContent; place: string | 
         <div data-part="icon-tile" style={{ width: 36, height: 36, borderRadius: 8, background: box.color, display: "flex", alignItems: "center", justifyContent: "center", flex: "none" }}>
           <DerechoIcon name={box.icon} size={24} color={COLOR.black} />
         </div>
-        <span data-part="name" style={{ color: box.color, fontWeight: 500, fontSize: 26, lineHeight: "33.8px", whiteSpace: "nowrap" }}>
+        <span data-part="name" style={{ color: box.color, fontWeight: 500, fontSize: 20, lineHeight: "26px", whiteSpace: "nowrap" }}>
           {box.name}
         </span>
       </div>
       {place && (
-        <div data-part="place" style={{ color: COLOR.textPrimary, fontWeight: 400, fontSize: 48, lineHeight: "56px", whiteSpace: "nowrap", overflow: "hidden" }}>
+        <div data-part="place" style={{ color: COLOR.textPrimary, fontWeight: 400, fontSize: 48, lineHeight: "52.8px", letterSpacing: "-0.96px", whiteSpace: "nowrap", overflow: "hidden" }}>
           {place}
         </div>
       )}
@@ -171,7 +171,7 @@ export default function AlertBoxOverlay({ phase }: { phase?: AnimationPhase }) {
   const lift = -(top + 260);
   return (
     <Stage1080>
-      <div ref={measureRef} aria-hidden style={{ position: "absolute", visibility: "hidden", left: 0, top: 0, fontSize: 48, fontWeight: 400, whiteSpace: "nowrap" }}>
+      <div ref={measureRef} aria-hidden style={{ position: "absolute", visibility: "hidden", left: 0, top: 0, fontSize: 48, fontWeight: 400, letterSpacing: "-0.96px", whiteSpace: "nowrap" }}>
         {(box?.places ?? []).map((p) => (
           <span key={p} style={{ display: "inline-block", position: "absolute" }}>
             {p}
