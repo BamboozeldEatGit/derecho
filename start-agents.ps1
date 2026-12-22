@@ -24,7 +24,13 @@ $agents = @(
 Write-Host "Starting 5 Derecho agents in separate PowerShell windows..." -ForegroundColor Cyan
 
 foreach ($agent in $agents) {
-    Write-Host "Starting $($agent.Name) on port $(($agent.Command -match '--port (\d+)').Groups[1].Value)..." -ForegroundColor Green
+    # Extract port from command
+    if ($agent.Command -match '--port (\d+)') {
+        $port = $matches[1]
+    } else {
+        $port = "unknown"
+    }
+    Write-Host "Starting $($agent.Name) on port $port..." -ForegroundColor Green
     Start-Process powershell -ArgumentList "-NoExit", "-Command", "cd '$repoRoot'; $($agent.Command)"
     Start-Sleep -Milliseconds 500
 }
