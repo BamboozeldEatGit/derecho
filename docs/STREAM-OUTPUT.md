@@ -110,13 +110,23 @@ nothing extra lands on the output. For a long show, `npm run build` then
 runner, as in `npm run dev`) is lighter on the PC. The 24/7 live test on the
 mini PC: docs/LIVE-TEST.md.
 
-## OBS: the browser source
+## OBS: the browser sources
 
-1. In OBS, add a **Browser** source to every scene that carries graphics
-   (usually one scene, with the camera or footage below it). Name it
-   "Derecho overlays".
+With the Derecho scene collection (obs/README.md, docs/SCENES.md) each scene
+has its **own** overlay output, `http://localhost:3001/<N>`
+(`app/[inputNumber]/page.tsx`): the same overlays as `/streamout`, minus what
+that scene's config hides (the radar on scenes whose content draws its own
+map), plus its own props after the stinger. N is the scene's position in
+obs-websocket's scene list, counted from the bottom of OBS's Scenes dock
+(Radar Wide /7 ... Quiet Weather /2); reordering scenes changes the numbers.
+`/streamout` stays as the single shared output for a setup without per-scene
+configs. The settings below apply to every overlay source either way.
+
+1. In OBS, add a **Browser** source to every scene that carries graphics,
+   with the scene's content below it (the Derecho collection already has
+   them: "Derecho overlays <scene> (/N)").
 2. Settings:
-   - **URL**: `http://localhost:3001/streamout`
+   - **URL**: `http://localhost:3001/<N>` (Derecho collection) or `http://localhost:3001/streamout`
    - **Width**: `1920`, **Height**: `1080`
    - **Use custom frame rate**: on, **FPS**: `30`
    - **Custom CSS**: `body { background-color: rgba(0, 0, 0, 0); margin: 0px auto; overflow: hidden; }`

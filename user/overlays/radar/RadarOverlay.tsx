@@ -6,6 +6,7 @@ import type { MultiLineString } from "geojson";
 import { mesh } from "topojson-client";
 import {
   RadarOverlayProps,
+  RadarEmbedProps,
   DEFAULT_RADAR_OVERLAY_PROPS,
   RadarLatest,
   RadarFrameInfo,
@@ -18,6 +19,7 @@ import { RADAR_PALETTE } from "@/lib/radar/palette";
 import { formatUpdatedLabel, frameAgeSeconds, radarStaleness } from "@/lib/radar/label.mjs";
 import { loopFrames, loopStep } from "@/lib/radar/loop.mjs";
 import { radarWarnings, drawOrder, STALE_ALPHA } from "@/lib/radar/warnings.mjs";
+import { sceneWarnings, pickFocus } from "@/lib/scenes/warnings.mjs";
 import { radarMode, replayClockMs, radarFramesUrl, acceptReplayFrames, REPLAY_POLL_MS } from "@/lib/radar/replay.mjs";
 import { useNow, useOverlayData } from "@/lib/overlays/useOverlayData";
 import {
@@ -178,15 +180,19 @@ async function loadMapLibre() {
   return m;
 }
 
-/** Scale of the 1920x1080 map frame to the page (1:1 in OBS at 1920x1080). */
-function useStageScale() {
-  const [scale, setScale] = useState(1);
+/** Scale of the 1920x1080 map frame to the page (1:1 in OBS at 1920x1080); a fixed scale when embedded. */
+function useStageScale(fixed?: number) {
+  const [scale, setScale] = useState(fixed ?? 1);
   useEffect(() => {
+    if (fixed != null) {
+      setScale(fixed);
+      return;
+    }
     const update = () => setScale(Math.min(window.innerWidth / CANVAS_W, window.innerHeight / CANVAS_H) || 1);
     update();
     window.addEventListener("resize", update);
     return () => window.removeEventListener("resize", update);
-  }, []);
+  }, [fixed]);
   return scale;
 }
 
@@ -199,11 +205,19 @@ export default function RadarOverlay({
   loop = DEFAULT_RADAR_OVERLAY_PROPS.loop,
   warnings = DEFAULT_RADAR_OVERLAY_PROPS.warnings,
   product = DEFAULT_RADAR_OVERLAY_PROPS.product,
-}: Partial<RadarOverlayProps>) {
+  focus = DEFAULT_RADAR_OVERLAY_PROPS.focus,
+  focusAlert = DEFAULT_RADAR_OVERLAY_PROPS.focusAlert,
+  bounds: embedBounds = null,
+  frameWidth = CANVAS_W,
+  frameHeight = CANVAS_H,
+  fixedScale,
+  snapshots = true,
+  timeZone: embedTimeZone,
+}: Partial<RadarOverlayProps> & RadarEmbedProps) {
+  const FW = Math.max(16, Math.round(frameWidth));
+  const FH = Math.max(16, Math.round(frameHeight));
   const viewId = view ?? DEFAULT_RADAR_OVERLAY_PROPS.view;
   const preset = getRadarView(viewId);
-  const bounds: Bounds = preset?.bounds ?? CONUS_BOUNDS;
-  const timeZone = preset?.timeZone ?? "America/Chicago";
 
   const [latest, setLatest] = useState<RadarLatest | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -218,6 +232,17 @@ export default function RadarOverlay({
   );
   const alerts = warningLayer.alerts;
   const warningsStale = warningLayer.state === "stale";
+  // Warning Focus: zoom on the most severe active warning polygon (or the one
+  // named in focusAlert), from the same alert sync data. No warning: the preset.
+  const focused = useMemo(() => {
+    if (focus !== "most-severe" || embedBounds) return null;
+    const sw = sceneWarnings(alertData, receivedAt, alertNow) as { warnings: { key: string; id: string; event: string; bounds: Bounds | null; timeZone: string | null }[] };
+    return pickFocus(sw.warnings, focusAlert) as { key: string; bounds: Bounds | null; timeZone: string | null } | null;
+  }, [focus, focusAlert, embedBounds, alertData, receivedAt, alertNow]);
+  const bounds: Bounds = embedBounds ?? focused?.bounds ?? preset?.bounds ?? CONUS_BOUNDS;
+  const timeZone = embedTimeZone ?? focused?.timeZone ?? preset?.timeZone ?? "America/Chicago";
+  // Snapshots carry the preset's view id; a zoom is not that view, so it never posts one.
+  const postSnapshots = snapshots && !embedBounds && !focused;
   const [basemap, setBasemap] = useState<Basemap | null>(null);
   // Frame index lives in React state so each step re-renders the canvas.
   const [frameIndex, setFrameIndex] = useState(0);
@@ -246,7 +271,7 @@ export default function RadarOverlay({
   const [viewBox, setViewBox] = useState<Bounds | null>(null);
   // Radar frames redrawn for the current view in Mercator rows: blob URLs by frame.
   const radarImagesRef = useRef<{ key: string; urls: Map<string, Promise<string>> }>({ key: "", urls: new Map() });
-  const stageScale = useStageScale();
+  const stageScale = useStageScale(fixedScale);
   const shownRadarRef = useRef<string>("");
   // Label declutter (lib/radar/labels.mjs): an echo mask per prepared frame,
   // the small places in view, and the labels on the map with their fades.
@@ -537,11 +562,11 @@ export default function RadarOverlay({
     if (hit) return hit;
     const p = new Promise<string>((resolve, reject) => {
       const out = document.createElement("canvas");
-      out.width = CANVAS_W;
-      out.height = CANVAS_H;
+      out.width = FW;
+      out.height = FH;
       const ctx = out.getContext("2d");
       if (!ctx) return reject(new Error("no 2d context"));
-      const plan = mercatorRowPlan(frame.bounds, box, CANVAS_W, CANVAS_H, img.naturalWidth, img.naturalHeight);
+      const plan = mercatorRowPlan(frame.bounds, box, FW, FH, img.naturalWidth, img.naturalHeight);
       ctx.imageSmoothingEnabled = false; // keep palette steps exact
       if (plan.dw > 0) {
         for (let j = 0; j < plan.rows.length; j++) {
@@ -555,7 +580,7 @@ export default function RadarOverlay({
         // Echo mask for the label declutter: read once per frame and view, in
         // its own task after the encode, never from the WebGL canvas per frame.
         if (echoMasksRef.current.key === prepKey) {
-          echoMasksRef.current.masks.set(frame.textureUrl, echoMask(ctx.getImageData(0, 0, CANVAS_W, CANVAS_H).data, CANVAS_W, CANVAS_H));
+          echoMasksRef.current.masks.set(frame.textureUrl, echoMask(ctx.getImageData(0, 0, FW, FH).data, FW, FH));
           setMaskVersion((v) => v + 1);
         }
       }, "image/png");
@@ -622,7 +647,7 @@ export default function RadarOverlay({
       const p = placeFromFeature(f);
       if (!p || seen.has(p.id)) continue;
       const pt = map.project([p.lon, p.lat]);
-      if (pt.x < -40 || pt.y < -40 || pt.x > CANVAS_W + 40 || pt.y > CANVAS_H + 40) continue;
+      if (pt.x < -40 || pt.y < -40 || pt.x > FW + 40 || pt.y > FH + 40) continue;
       seen.set(p.id, { ...p, x: pt.x, y: pt.y });
     }
     setPlaces({ key, list: [...seen.values()] });
@@ -719,6 +744,7 @@ export default function RadarOverlay({
   });
 
   useEffect(() => {
+    if (!postSnapshots) return;
     const capture = async () => {
       const s = snapRef.current;
       const canvas = mapRef.current ? mapRef.current.getCanvas() : canvasRef.current;
@@ -761,7 +787,7 @@ export default function RadarOverlay({
       clearTimeout(first);
       clearInterval(id);
     };
-  }, [viewId]);
+  }, [viewId, postSnapshots]);
 
   return (
     <div className="absolute inset-0 overflow-hidden" style={{ background: RADAR_PALETTE.background, zIndex: 0 }}>
@@ -769,14 +795,14 @@ export default function RadarOverlay({
         <canvas
           ref={canvasRef}
           className="absolute inset-0"
-          width={CANVAS_W}
-          height={CANVAS_H}
+          width={FW}
+          height={FH}
           style={{ width: "100%", height: "100%", display: "block" }}
         />
       ) : (
         <div
           className="absolute left-0 top-0"
-          style={{ width: CANVAS_W, height: CANVAS_H, transform: `scale(${stageScale})`, transformOrigin: "0 0" }}
+          style={{ width: FW, height: FH, transform: `scale(${stageScale})`, transformOrigin: "0 0" }}
         >
           <div ref={mapBoxRef} data-radar-map={health.status} style={{ position: "absolute", inset: 0 }} />
         </div>
@@ -801,7 +827,7 @@ export default function RadarOverlay({
         </div>
       )}
       {error && !hidden && (
-        <div className="absolute top-4 left-4 text-[12px] px-2 py-1 rounded bg-black/60" style={{ color: RADAR_PALETTE.labels }}>
+        <div className={`absolute top-4 ${embedBounds ? "right-4" : "left-4"} text-[12px] px-2 py-1 rounded bg-black/60`} style={{ color: RADAR_PALETTE.labels }}>
           Radar: {error}
         </div>
       )}

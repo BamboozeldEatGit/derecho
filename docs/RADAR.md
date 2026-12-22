@@ -176,6 +176,8 @@ Below 5 dBZ is transparent. Colours and breakpoints live in one file, `lib/radar
   - `loop` (boolean, default true)
   - `warnings` (boolean, default true)
   - `product` (select, only "reflectivity" for v1)
+  - `focusAlert` (string): the warning Warning Focus zooms on, by event key, alert id or exact NWS event name; empty = the most severe
+  - not in the registry (scene pages only, docs/SCENES.md): `focus` (`"most-severe"`, set by the Warning Focus scene's per-scene config: the radar fits the warning polygon's box instead of the preset), and the embed props `bounds`, `frameWidth`/`frameHeight`, `fixedScale`, `snapshots`, `timeZone` used by the Split View and Quiet Weather pages. A zoomed or embedded radar posts no snapshots.
 - **Agent Mode:** works with `tab.stage`, `tab.go`, `live.patch` and `live.hide` unchanged. `"radar": ["view","loop","warnings","product"]` is in `AGENT_LIVE_PATCH_ALLOW`. `overlays.list` shows radar and its props.
 
 ### Presets (`lib/radar/presets.ts`)

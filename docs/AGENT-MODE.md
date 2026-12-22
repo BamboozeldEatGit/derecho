@@ -130,6 +130,7 @@ Failures carry `"ok": false` and an `error` message, with a matching HTTP status
 | Status | When |
 |--------|------|
 | `200` | Command succeeded (`ok: true`). Only successes return 200. |
+| `409` | `obs.scene` Multi-Cam without 2+ live approved camera feeds (body: `fallback`, `liveFeeds`) |
 | `400` | Bad request: invalid JSON or non-object body, missing or unknown `command`, missing args, unknown `tab`, unknown `overlayId`, unknown prop key, wrong prop type or out-of-range value, `tab.go` with no enabled overlays, invalid callback URL |
 | `401` | Missing `Authorization` header or wrong key |
 | `403` | `AGENT_API_KEY` not set on the hub; Agent Mode is off (enable it first); admin-only command sent with the agent key; scene not in `AGENT_ALLOWED_SCENES`; prop not in `AGENT_LIVE_PATCH_ALLOW` |
@@ -153,7 +154,7 @@ same key after unfreezing or waiting runs the command.
 | `tab.go` | `{ tab, animate? }` | Transition a tab to live (respects animation times) | No |
 | `live.patch` | `{ overlayId, props }` | Change props of a live overlay (no transition) | No |
 | `live.hide` | `{ overlayId }` | Play leave animation and remove from live | No |
-| `obs.scene` | `{ name }` | Switch OBS program scene (allowed scenes only) | No |
+| `obs.scene` | `{ name }` | Switch OBS program scene (allowed scenes only). `Multi-Cam` is refused (`409`, with `fallback` and `liveFeeds`) unless 2+ live approved camera feeds exist near the most severe warning (docs/SCENES.md; `SCENE_MULTICAM_GUARD=off` skips it) | No |
 | `obs.startStream` | — | Start OBS stream | **Yes** |
 | `obs.stopStream` | — | Stop OBS stream | **Yes** |
 | `obs.startRecord` | — | Start OBS recording | **Yes** |

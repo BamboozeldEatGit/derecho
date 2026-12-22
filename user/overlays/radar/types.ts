@@ -15,11 +15,40 @@ export type RadarViewId =
 
 export type RadarProduct = "reflectivity";
 
+export type RadarFocus = "off" | "most-severe";
+
 export interface RadarOverlayProps {
   view: RadarViewId;
   loop: boolean;
   warnings: boolean;
   product: RadarProduct;
+  /**
+   * Zoom on an active warning polygon (Warning Focus): "most-severe", or the
+   * one named in focusAlert. Not a registry prop: only the Warning Focus
+   * scene's per-scene config sets it.
+   */
+  focus: RadarFocus;
+  /** The warning to zoom on: its event key, alert id or exact NWS event name. Empty: the most severe. */
+  focusAlert: string;
+}
+
+/**
+ * Props only the scene pages pass (not in the registry, so presenters and the
+ * operator cannot set them): a zoom box, the frame size of a panel, no hub
+ * snapshots from a panel.
+ */
+export interface RadarEmbedProps {
+  /** [w, s, e, n] to fit instead of the view preset */
+  bounds?: [number, number, number, number] | null;
+  /** Frame size in broadcast pixels (default 1920x1080) */
+  frameWidth?: number;
+  frameHeight?: number;
+  /** Fixed scale instead of fitting the window (1 inside a page that already scales its 1920x1080 stage) */
+  fixedScale?: number;
+  /** Post snapshots to the hub for the agents (default true; false for panels and focus zooms) */
+  snapshots?: boolean;
+  /** Zone for the Updated label (default: the view preset's) */
+  timeZone?: string;
 }
 
 export const DEFAULT_RADAR_OVERLAY_PROPS: RadarOverlayProps = {
@@ -27,6 +56,8 @@ export const DEFAULT_RADAR_OVERLAY_PROPS: RadarOverlayProps = {
   loop: true,
   warnings: true,
   product: "reflectivity",
+  focus: "off",
+  focusAlert: "",
 };
 
 // Radar frame metadata (matches the ingester's meta.json shape).
