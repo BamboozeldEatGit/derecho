@@ -21,7 +21,7 @@ See [`docs/PREVIEW-TABS.md`](docs/PREVIEW-TABS.md) for the full feature guide.
 vmixoverlaycontroller/
 ├── app/                          # Next.js App Router pages & API routes
 │   ├── page.tsx                  # Landing: select vMix or OBS mode
-│   ├── controls/page.tsx         # Main operator console (PREVIEW / LIVE / transition)
+│   ├── controls/page.tsx         # Operator desk: live status, PREVIEW / PROGRAM, scenes, preview buses, voice, emergency
 │   ├── previewout/page.tsx       # Transparent preview output (OBS/vMix browser source)
 │   ├── settings/page.tsx         # OBS/vMix connection settings
 │   ├── streamout/page.tsx        # Live output monitor
@@ -134,12 +134,11 @@ Socket.io server on port 3002 relays:
 
 ## Using the Preview Tabs
 
-1. Open **Controls** (`/controls`).
-2. To the left of the PREVIEW pane is the **Preview Buses (M/E)** tab bar. Click a tab (Green / Yellow / Blue / Purple / Red).
-3. The **Staging Panel** shows that tab's overlays. Enable overlays, edit their props, set offsets — all staged only in that tab.
-4. Set the tab's **Next source** (the vMix input / OBS scene to transition to).
-5. Click **TRANSITION <Color>** to push that tab's staged state to the live bus. Other tabs are untouched.
-6. Click another tab to switch context with zero loss; your previous tab is preserved exactly.
+1. Open **Controls** (`/controls`). The top bar shows what is live: the program scene, who is speaking, Agent Mode (switch), and the alert sync (live/replay, active count, last good poll, stale).
+2. Under PREVIEW / TRANSITION / PROGRAM are the seven scenes in OBS order. Click one to make it the **next** scene.
+3. The **Preview bus** row holds the tabs (Green / Yellow / Blue / Purple / Red). Pick a tab and switch overlays on in it; **Props** opens each overlay's props, offsets and keyboard shortcuts. Everything is staged in that tab only.
+4. Click **TRANSITION** (or its key) to cut to the next scene, if one is set, and take the active tab's overlays live. Other tabs are untouched.
+5. The right column has **Emergency** (Cut to Standby, Stop voice now, Freeze agents), **Voice** (who is on air, mute) and the overlays on air.
 
 For the complete guide, see [`docs/PREVIEW-TABS.md`](docs/PREVIEW-TABS.md).
 

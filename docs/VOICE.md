@@ -52,6 +52,11 @@ When the Kokoro service is down the hub says so at startup (live mode) and each 
 | `voice.stop` | admin key | Stop now and clear the queue |
 | `voice.onAir { speaker }` | admin key | Set who is on air |
 
+The local operator page (`/controls`) uses the hub's default namespace, like
+Agent Mode and the freeze switch: `voice:get-status`, `voice:set-on-air`
+(`null` = nobody on air, which mutes the presenters) and `voice:stop-all`
+(same as `voice.stop`: stop now and clear the queue).
+
 Events (default namespace and `/agent` as `agent.event`): `voice.queued`, `voice.started`, `voice.done`, `voice.cut`, `voice.error`, `voice.warning`, `voice.mode`, `voice.stopped`, `voice.onAir`; `voice.level` on both namespaces.
 
 ## Ring

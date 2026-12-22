@@ -1,72 +1,55 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { ArrowRight, Check, Eye, EyeOff, Film, Pause, Play, RefreshCw, Search, Settings, StopCircle, Trash2 } from "lucide-react";
-import { io, type Socket } from "socket.io-client";
+// /controls: the human operator's desk. Built to be read at a glance and
+// worked fast during severe weather:
+//   top    what is live now (program scene, who speaks, Agent Mode, alert sync, links)
+//   centre PREVIEW | TRANSITION | PROGRAM, the scenes, the overlays of the preview bus
+//   right  on air now, voice, emergency (Standby, stop voice, freeze agents)
+// Every control drives the same store/hub commands as before: the preview
+// tabs (previewTabs / store.setTab*), TRANSITION (transition:go + preview ->
+// live), scenes (transition:preview-select), shortcuts, scene configs.
 
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { ArrowRight, ChevronDown, ChevronUp, Film, Keyboard, RefreshCw, Settings, Square, VolumeX, Volume2, Snowflake } from "lucide-react";
+
+import Link from "next/link";
 import BrowserAddDialog from "@/components/BrowserAddDialog";
 import ReplayProjectPicker from "@/components/ReplayProjectPicker";
 import SceneConfigDialog from "@/components/SceneConfigDialog";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { store, type AppState } from "@/lib/store";
-import { useVmixState, useObsState, useSocketStatus, selectPreview, goTransition, refreshOverlaySources, type HubVmixInput, type HubScene } from "@/lib/realtime";
+import {
+  useVmixState,
+  useObsState,
+  useSocketStatus,
+  selectPreview,
+  goTransition,
+  refreshOverlaySources,
+  type HubVmixInput,
+} from "@/lib/realtime";
+import { useAlertData, lastAlertDataAt } from "@/lib/alerts/useAlertData";
+import { useOperator } from "@/lib/controls/useOperator";
+import { sceneButtons, standbyScene, alertSyncSummary, voiceSummary, speakerName } from "@/lib/controls/operator.mjs";
 import { cn } from "@/lib/utils";
-import { overlays, overlayImports, type PropDefinition } from "@/user/overlays/registry";
-import PreviewTabs from "@/components/preview-tabs";
+import { overlays, type PropDefinition } from "@/user/overlays/registry";
 
-const DEFAULT_SIDEBAR_WIDTH = 224;
-const DEFAULT_PANEL_HEIGHT = 400;
-const DEFAULT_SCENES_WIDTH = 256;
-const SIDEBAR_KEY = "vmix-ov-controls-sidebar-width";
-const PANEL_KEY = "vmix-ov-controls-panel-height";
-const SCENES_KEY = "vmix-ov-controls-scenes-width";
+// ---------------------------------------------------------------------------
+// Derecho dark UI tokens. Mint is the only UI accent; alert colours are for alerts only.
+const C = {
+  canvas: "bg-[#011B16]",
+  s1: "bg-[#0F1513]",
+  s2: "bg-[#151C1A]",
+  border: "border-[#1D2522]",
+  text: "text-[#F6F9F8]",
+  muted: "text-[#9EA7A4]",
+  mint: "text-[#4ADB94]",
+};
+const LABEL = "text-[11px] font-medium uppercase tracking-[0.08em] text-[#9EA7A4]";
 
-function loadStored(key: string, fallback: number, min: number, max: number) {
-  if (typeof window === "undefined") return fallback;
-  const v = Number(localStorage.getItem(key));
-  return Number.isFinite(v) && v >= min && v <= max ? v : fallback;
-}
-
-function VerticalGrip() {
-  return (
-    <div className="h-full w-full flex items-stretch">
-      <div className="w-px bg-zinc-800 group-hover:bg-zinc-500 transition-colors" />
-      <div className="w-1 flex flex-col items-center justify-center gap-1">
-        <span className="w-0.5 h-0.5 rounded-full bg-zinc-500 group-hover:bg-zinc-300 transition-colors" />
-        <span className="w-0.5 h-0.5 rounded-full bg-zinc-500 group-hover:bg-zinc-300 transition-colors" />
-        <span className="w-0.5 h-0.5 rounded-full bg-zinc-500 group-hover:bg-zinc-300 transition-colors" />
-      </div>
-      <div className="w-px bg-zinc-800 group-hover:bg-zinc-500 transition-colors" />
-    </div>
-  );
-}
-
-function HorizontalGrip() {
-  return (
-    <div className="h-full w-full flex flex-col items-center">
-      <div className="h-px w-full bg-zinc-800 group-hover:bg-zinc-500 transition-colors" />
-      <div className="h-1 flex flex-row items-center justify-center gap-1">
-        <span className="w-0.5 h-0.5 rounded-full bg-zinc-500 group-hover:bg-zinc-300 transition-colors" />
-        <span className="w-0.5 h-0.5 rounded-full bg-zinc-500 group-hover:bg-zinc-300 transition-colors" />
-        <span className="w-0.5 h-0.5 rounded-full bg-zinc-500 group-hover:bg-zinc-300 transition-colors" />
-      </div>
-      <div className="h-px w-full bg-zinc-800 group-hover:bg-zinc-500 transition-colors" />
-    </div>
-  );
-}
-
-const ribbonSubscribe = (cb: () => void) => store.subscribe(cb);
-const ribbonGetSnapshot = () => store.getState();
-const ribbonServerSnapshot: AppState = {
+// ---------------------------------------------------------------------------
+const subscribe = (cb: () => void) => store.subscribe(cb);
+const getSnapshot = () => store.getState();
+const serverSnapshot: AppState = {
   preview: [],
   live: [],
   keybinds: {},
@@ -83,8 +66,14 @@ const ribbonServerSnapshot: AppState = {
   previewTabs: {},
   activePreviewTab: "green",
 };
+const getServerSnapshot = () => serverSnapshot;
+function useAppState() {
+  return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+}
 
-const DEFAULT_VMIX_URL = "http://127.0.0.1:8088/api";
+
+// ---------------------------------------------------------------------------
+// Keyboard shortcuts (unchanged actions; overlay toggles act on the active preview bus)
 
 function eventToShortcut(e: { key: string; ctrlKey: boolean; shiftKey: boolean; altKey: boolean; metaKey: boolean }): string {
   const parts: string[] = [];
@@ -94,80 +83,53 @@ function eventToShortcut(e: { key: string; ctrlKey: boolean; shiftKey: boolean; 
   if (e.metaKey) parts.push("meta");
   const key = e.key;
   if (key === "Control" || key === "Shift" || key === "Alt" || key === "Meta") return "";
-  if (key.length === 1) {
-    parts.push(key.toLowerCase());
-  } else {
-    parts.push(key);
-  }
+  parts.push(key.length === 1 ? key.toLowerCase() : key);
   return parts.join("+");
 }
 
 function formatShortcut(s: string): string {
+  const names: Record<string, string> = {
+    ctrl: "Ctrl", shift: "Shift", alt: "Alt", meta: "Meta", " ": "Space", enter: "Enter", escape: "Esc",
+    arrowup: "↑", arrowdown: "↓", arrowleft: "←", arrowright: "→", tab: "Tab", backspace: "Bksp", delete: "Del",
+  };
   return s
     .split("+")
-    .map((p) => {
-      if (p === "ctrl") return "Ctrl";
-      if (p === "shift") return "Shift";
-      if (p === "alt") return "Alt";
-      if (p === "meta") return "Meta";
-      if (p === " ") return "Space";
-      if (p === "enter") return "Enter";
-      if (p === "escape") return "Esc";
-      if (p === "arrowup") return "↑";
-      if (p === "arrowdown") return "↓";
-      if (p === "arrowleft") return "←";
-      if (p === "arrowright") return "→";
-      if (p === "tab") return "Tab";
-      if (p === "backspace") return "Bksp";
-      if (p === "delete") return "Del";
-      return p.toUpperCase();
-    })
+    .map((p) => names[p] ?? names[p.toLowerCase()] ?? p.toUpperCase())
     .join("+");
 }
 
+function shortcutFor(state: AppState, action: string): string | null {
+  return Object.entries(state.keybinds).find(([, v]) => v === action)?.[0] ?? null;
+}
+
+function toggleInActiveTab(overlayId: string) {
+  const st = store.getState();
+  const tabId = st.activePreviewTab;
+  const tab = st.previewTabs[tabId];
+  if (!tab) return;
+  const cur = tab.overlays.find((o) => o.id === overlayId);
+  store.setTabOverlayEnabled(tabId, overlayId, !cur?.enabled);
+}
+
 function dispatchShortcut(action: string) {
-  let overlayId: string | null = null;
-  if (action === "__transition__") {
-    doTransition();
+  if (action === "__transition__") return doTransition();
+  if (action.startsWith("__toggle__:")) return toggleInActiveTab(action.slice("__toggle__:".length));
+  if (action.startsWith("__prop_toggle__:")) {
+    const [, id, propKey] = action.split(":");
+    const st = store.getState();
+    const cur = st.previewTabs[st.activePreviewTab]?.overlayProps[id]?.[propKey];
+    store.setTabOverlayProp(st.activePreviewTab, id, propKey, !cur);
     return;
   }
-  if (action.startsWith("__toggle__:")) {
-    overlayId = action.slice("__toggle__:".length);
-    const st = store.getState();
-    if ((st.addedOverlays ?? []).includes(overlayId)) store.togglePreview(overlayId);
-    else store.stageOverlay(overlayId);
-  } else if (action.startsWith("__prop_toggle__:")) {
+  if (action.startsWith("__action__:")) {
     const [, id, propKey] = action.split(":");
-    overlayId = id;
-    const cur = store.getState().previewOverlayProps[id]?.[propKey];
-    store.setOverlayProp(id, propKey, !cur);
-  } else if (action.startsWith("__action__:")) {
-    const [, id, propKey] = action.split(":");
-    overlayId = id;
     store.runPropAction(id, propKey);
-  } else {
-    overlayId = action;
-    const st = store.getState();
-    if ((st.addedOverlays ?? []).includes(overlayId)) store.togglePreview(overlayId);
-    else store.stageOverlay(overlayId);
+    return;
   }
-  if (overlayId) emitFlash(overlayId);
+  toggleInActiveTab(action);
 }
 
-// ---- sidebar flash: momentarily highlight the overlay row that a shortcut touched ----
-const flashListeners = new Set<(id: string) => void>();
-
-function subscribeFlash(fn: (id: string) => void) {
-  flashListeners.add(fn);
-  return () => {
-    flashListeners.delete(fn);
-  };
-}
-
-function emitFlash(id: string) {
-  flashListeners.forEach((fn) => fn(id));
-}
-
+/** TRANSITION: cut the broadcast software to the next source (if one is set), then preview -> live. */
 function doTransition() {
   const nextKey = store.getState().nextSourceKey ?? null;
   if (nextKey) {
@@ -177,323 +139,119 @@ function doTransition() {
   store.transitionToLive();
 }
 
-function StatusChip() {
-  const state = useSyncExternalStore(ribbonSubscribe, ribbonGetSnapshot, () => ribbonServerSnapshot);
-  const vmix = useVmixState();
-  const obs = useObsState();
-  const socketStatus = useSocketStatus();
-  const isObs = state.broadcastMode === "obs";
-
-  const serverConnected = isObs ? obs.connected : vmix.connected;
-  const connected = socketStatus === "connected" && serverConnected;
-  const url = isObs ? (obs.url || state.obsUrl || "ws://localhost:4455") : vmix.url || DEFAULT_VMIX_URL;
-
-  return (
-    <Badge
-      variant="outline"
-      title={connected ? "Connected" : "Disconnected"}
-      className="border-zinc-800 bg-zinc-900 text-zinc-200 gap-1.5 px-2.5 h-6 rounded-md font-normal"
-    >
-      <span className={`size-2 rounded-full ${connected ? "bg-emerald-500" : socketStatus === "connected" ? "bg-red-500" : "bg-yellow-400 animate-pulse"}`} />
-      <span className="text-[10px]">{isObs ? "OBS" : "vMix"}</span>
-      <span className="text-[10px] text-zinc-500 font-mono">{url}</span>
-    </Badge>
-  );
+function setNext(key: string) {
+  store.setNextSourceKey(key);
+  store.previewInputOverlayConfig(key);
+  selectPreview(key);
 }
 
-type BroadItem = {
-  key: string;
-  label: string;
-  subtitle: string;
-  number?: number;
-  isLive: boolean;
-};
+// ---------------------------------------------------------------------------
+// Small parts
 
-function ScenesInputsPanel() {
-  const state = useSyncExternalStore(ribbonSubscribe, ribbonGetSnapshot, () => ribbonServerSnapshot);
-  const vmix = useVmixState();
-  const obs = useObsState();
-  const isObs = state.broadcastMode === "obs";
-  const [configFor, setConfigFor] = useState<BroadItem | null>(null);
-  const nextKey = state.nextSourceKey ?? null;
-
-  const items: BroadItem[] = isObs
-    ? obs.scenes.map((s: HubScene, idx: number) => ({
-        key: s.sceneUuid,
-        label: s.sceneName,
-        subtitle: "Scene",
-        number: idx + 1,
-        isLive: s.sceneUuid === obs.programSceneUuid,
-      }))
-    : vmix.inputs.map((i: HubVmixInput) => ({
-        key: i.key,
-        label: i.title,
-        subtitle: i.type,
-        number: i.number,
-        isLive: i.key === vmix.activeInputKey,
-      }));
-
-  const status: "connecting" | "connected" | "disconnected" = isObs
-    ? obs.connected
-      ? "connected"
-      : "connecting"
-    : vmix.connected
-    ? "connected"
-    : "disconnected";
-
+function Pill({ tone = "neutral", children, className }: { tone?: "mint" | "neutral" | "warn" | "dim"; children: React.ReactNode; className?: string }) {
   return (
-    <div className="flex-1 min-w-0 flex flex-col">
-      <div className="flex items-center justify-between px-3 pt-3 shrink-0">
-        <span className="text-xs text-zinc-500 font-medium">
-          {isObs ? "Scenes" : "Inputs"} ({items.length})
-        </span>
-        <span className="text-[9px] text-zinc-600">Click a row to set as the next source</span>
-      </div>
-      <div className="flex-1 min-h-0 overflow-y-auto p-2 space-y-0.5">
-        {items.map((item) => {
-          const isPreview = item.key === nextKey;
-          return (
-          <div
-            key={item.key}
-            onClick={() => {
-              store.setNextSourceKey(item.key);
-              store.previewInputOverlayConfig(item.key);
-              selectPreview(item.key);
-            }}
-            title={`Set as next source and transition to ${item.label}`}
-            className={`group relative flex items-center gap-2 px-2 py-1.5 rounded text-left text-xs transition-colors cursor-pointer select-none ${
-              isPreview
-                ? "bg-zinc-800 ring-1 ring-sky-500/60"
-                : "hover:bg-zinc-800/70"
-            }`}
-          >
-            <span className={`size-2 rounded-full shrink-0 ${item.isLive ? "bg-emerald-500" : "bg-zinc-700"}`} />
-            {item.number != null && (
-              <span className="text-zinc-500 w-6 shrink-0 text-[10px]">#{item.number}</span>
-            )}
-            <div className="min-w-0 flex-1">
-              <div className="truncate text-zinc-200">{item.label}</div>
-              <div className="text-zinc-600 text-[10px] truncate">{item.subtitle}</div>
-            </div>
-            {isPreview && !item.isLive && (
-              <span className="text-[9px] px-1 py-0.5 rounded bg-sky-900/50 text-sky-400 shrink-0">NEXT</span>
-            )}
-            {!!state.inputOverlayConfigs[item.key] && !item.isLive && (
-              <span className="text-[9px] px-1 py-0.5 rounded bg-amber-900/50 text-amber-400 shrink-0">CFG</span>
-            )}
-            {item.isLive && (
-              <span className="text-[9px] px-1 py-0.5 rounded bg-emerald-900/50 text-emerald-400 shrink-0">LIVE</span>
-            )}
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                setConfigFor(item);
-              }}
-              title={`Configure ${item.label}`}
-              className="p-1 rounded text-zinc-500 hover:text-white hover:bg-zinc-700 transition-colors shrink-0 opacity-0 group-hover:opacity-100"
-            >
-              <Settings className="size-3.5" />
-            </button>
-          </div>
-          );
-        })}
-        {items.length === 0 && status === "connected" && (
-          <div className="px-2 py-1.5 text-xs text-zinc-600">{isObs ? "No scenes found" : "No inputs found"}</div>
-        )}
-        {status === "disconnected" && (
-          <div className="px-2 py-1.5 text-xs text-red-500">{isObs ? "OBS not connected" : "vMix not connected"}</div>
-        )}
-      </div>
-      <SceneConfigDialog
-        itemKey={configFor?.key ?? ""}
-        itemLabel={configFor?.label ?? ""}
-        isScene={isObs}
-        open={configFor != null}
-        onOpenChange={(open) => {
-          if (!open) setConfigFor(null);
-        }}
-      />
-    </div>
-  );
-}
-
-function useProgramBuses() {
-  const mode = useSyncExternalStore(ribbonSubscribe, ribbonGetSnapshot, () => ribbonServerSnapshot).broadcastMode;
-  const vmix = useVmixState();
-  const obs = useObsState();
-
-  if (mode === "obs") {
-    const indexOf = (uuid: string | null) =>
-      uuid ? obs.scenes.findIndex((s) => s.sceneUuid === uuid) + 1 : 0;
-    return {
-      preview: obs.previewSceneUuid ? indexOf(obs.previewSceneUuid) : null,
-      live: obs.programSceneUuid ? indexOf(obs.programSceneUuid) : null,
-    };
-  }
-
-  return { preview: vmix.previewInputNumber ?? null, live: vmix.activeInputNumber ?? null };
-}
-
-function StreamOutputPane({ label, src, hint }: { label: string; src: string | null; hint?: string }) {
-  return (
-    <div className="flex-1 flex flex-col min-w-0">
-      <div className="text-[10px] tracking-widest text-zinc-500 mb-1.5 px-0.5">{label}</div>
-      <div className="relative w-full aspect-video bg-zinc-900 overflow-hidden">
-        {src != null ? (
-          <iframe src={src} title={label} className="absolute inset-0 w-full h-full border-0" />
-        ) : (
-          <div className="absolute inset-0 flex items-center justify-center text-xs text-zinc-600">
-            No {label.toLowerCase()} source
-          </div>
-        )}
-        {hint && (
-          <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-            <span className="px-2 py-1 rounded bg-zinc-950/70 text-[11px] text-zinc-500">{hint}</span>
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
-
-function OverlayThumb({
-  id,
-  props,
-  className,
-}: {
-  id: string;
-  props: Record<string, any>;
-  className?: string;
-}) {
-  const [Component, setComponent] = useState<React.ComponentType | null>(null);
-
-  useEffect(() => {
-    let alive = true;
-    overlayImports[id]().then((mod) => {
-      if (alive) setComponent(() => mod.default ?? mod);
-    });
-    return () => {
-      alive = false;
-    };
-  }, [id]);
-
-  return (
-    <div className={cn("relative overflow-hidden bg-zinc-950", className)}>
-      {Component ? (
-        <div className="absolute inset-0 overflow-hidden pointer-events-none">
-          <Component {...props} />
-        </div>
-      ) : (
-        <div className="absolute inset-0 flex items-center justify-center">
-          <span className="w-3 h-3 rounded-full border-2 border-zinc-700 border-t-zinc-400 animate-spin" />
-        </div>
+    <span
+      className={cn(
+        "inline-flex items-center gap-1.5 rounded-md px-2 h-6 text-[12px] font-semibold uppercase tracking-[0.06em] whitespace-nowrap",
+        tone === "mint" && "bg-[#4ADB94] text-[#011B16]",
+        tone === "neutral" && "bg-[#151C1A] text-[#F6F9F8] border border-[#1D2522]",
+        tone === "warn" && "bg-[#F6F9F8] text-[#011B16]",
+        tone === "dim" && "bg-transparent text-[#9EA7A4] border border-[#1D2522]",
+        className,
       )}
+    >
+      {children}
+    </span>
+  );
+}
+
+function Dot({ on }: { on: boolean }) {
+  return <span className={cn("size-2.5 rounded-full shrink-0", on ? "bg-[#4ADB94]" : "bg-[#3A4441]")} />;
+}
+
+function Panel({ title, right, children, className }: { title: string; right?: React.ReactNode; children: React.ReactNode; className?: string }) {
+  return (
+    <section className={cn("rounded-xl border flex flex-col min-h-0", C.s1, C.border, className)}>
+      <header className="flex items-center justify-between gap-2 px-4 h-11 shrink-0">
+        <h2 className={LABEL}>{title}</h2>
+        {right}
+      </header>
+      <div className="px-4 pb-4 min-h-0 flex-1 flex flex-col">{children}</div>
+    </section>
+  );
+}
+
+function StatusBlock({ label, children, title }: { label: string; children: React.ReactNode; title?: string }) {
+  return (
+    <div className="flex flex-col justify-center gap-0.5 px-4 border-l border-[#1D2522] min-w-0" title={title}>
+      <span className={LABEL}>{label}</span>
+      <div className="flex items-center gap-2 min-w-0 text-[15px] font-semibold text-[#F6F9F8]">{children}</div>
     </div>
   );
 }
 
 function KeybindInput({ action, state }: { action: string; state: AppState }) {
   const [capturing, setCapturing] = useState(false);
-  const binding = Object.entries(state.keybinds).find(([, v]) => v === action)?.[0] ?? null;
-
-  function onKeyDown(e: React.KeyboardEvent) {
-    e.preventDefault();
-    e.stopPropagation();
-    const short = eventToShortcut(e);
-    if (short) {
-      store.setKeybind(short, action);
-      setCapturing(false);
-      (e.target as HTMLElement).blur();
-    }
-  }
-
+  const binding = shortcutFor(state, action);
   return (
     <div className="flex items-center gap-1 shrink-0">
       <input
         readOnly
         value={capturing ? "press keys…" : binding ? formatShortcut(binding) : ""}
-        placeholder="key"
+        placeholder="Set key"
         title="Click, then press a key or combo"
         onFocus={() => setCapturing(true)}
         onBlur={() => setCapturing(false)}
-        onKeyDown={onKeyDown}
+        onKeyDown={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const short = eventToShortcut(e);
+          if (short) {
+            store.setKeybind(short, action);
+            setCapturing(false);
+            (e.target as HTMLElement).blur();
+          }
+        }}
         className={cn(
-          "h-6 w-20 rounded bg-zinc-800 text-[10px] text-center text-zinc-300 border focus:outline-none cursor-pointer",
-          capturing ? "border-emerald-600" : "border-zinc-700",
-          binding && "uppercase"
+          "h-8 w-28 rounded-md bg-[#011B16] text-[12px] text-center text-[#F6F9F8] border focus:outline-none cursor-pointer placeholder:text-[#9EA7A4]",
+          capturing ? "border-[#4ADB94]" : "border-[#1D2522]",
         )}
       />
       {binding && (
-        <button
-          onClick={() => store.clearKeybind(action)}
-          className="text-zinc-600 hover:text-zinc-400 text-[10px] shrink-0"
-        >
-          &times;
+        <button onClick={() => store.clearKeybind(action)} className="h-8 px-2 text-[12px] text-[#9EA7A4] hover:text-[#F6F9F8]" title="Clear shortcut">
+          Clear
         </button>
       )}
     </div>
   );
 }
 
-function PropField({
-  overlayId,
-  prop,
-  value,
-  onValue,
-}: {
-  overlayId: string;
-  prop: PropDefinition;
-  value: any;
-  onValue: (v: any) => void;
-}) {
-  const base =
-    "h-7 bg-zinc-800 rounded text-xs text-zinc-300 border border-zinc-700 focus:outline-none focus:border-zinc-500";
+function PropField({ prop, value, onValue }: { prop: PropDefinition; value: unknown; onValue: (v: unknown) => void }) {
+  const base = "h-9 rounded-md bg-[#011B16] text-[13px] text-[#F6F9F8] border border-[#1D2522] focus:outline-none focus:border-[#4ADB94]";
   const fallback = prop.default;
-
   switch (prop.type) {
     case "number":
       return (
-        <input
-          type="number"
-          value={value ?? fallback ?? 0}
-          min={prop.min}
-          max={prop.max}
-          step={prop.step}
-          onChange={(e) => onValue(Number(e.target.value))}
-          className={`${base} w-full px-1.5 text-center`}
-        />
+        <input type="number" value={Number(value ?? fallback ?? 0)} min={prop.min} max={prop.max} step={prop.step} onChange={(e) => onValue(Number(e.target.value))} className={`${base} w-full px-2`} />
       );
     case "boolean":
       return (
         <button
+          role="switch"
+          aria-checked={!!value}
           onClick={() => onValue(!value)}
-          className={`w-9 h-5 rounded-full relative transition-colors ${value ? "bg-emerald-600" : "bg-zinc-700"}`}
+          className={cn("w-12 h-7 rounded-full relative transition-colors", value ? "bg-[#4ADB94]" : "bg-[#2A3330]")}
         >
-          <span
-            className={`absolute top-0.5 w-4 h-4 rounded-full bg-white transition-transform ${
-              value ? "translate-x-[18px]" : "translate-x-0.5"
-            }`}
-          />
+          <span className={cn("absolute left-0 top-1 size-5 rounded-full bg-[#F6F9F8] transition-transform", value ? "translate-x-6" : "translate-x-1")} />
         </button>
       );
     case "color":
-      return (
-        <input
-          type="color"
-          value={value ?? fallback ?? "#000000"}
-          onChange={(e) => onValue(e.target.value)}
-          className="h-7 w-12 bg-zinc-800 rounded border border-zinc-700 cursor-pointer"
-        />
-      );
+      return <input type="color" value={String(value ?? fallback ?? "#000000")} onChange={(e) => onValue(e.target.value)} className="h-9 w-14 rounded-md border border-[#1D2522] bg-[#011B16] cursor-pointer" />;
     case "select":
       return (
-        <select
-          value={value ?? ""}
-          onChange={(e) => onValue(e.target.value)}
-          className={`${base} w-full px-1`}
-        >
+        <select value={String(value ?? fallback ?? "")} onChange={(e) => onValue(e.target.value)} className={`${base} w-full px-2`}>
           {(prop.options ?? []).map((opt) => (
-            <option key={String(opt.value)} value={opt.value as any}>
+            <option key={String(opt.value)} value={String(opt.value)}>
               {opt.label}
             </option>
           ))}
@@ -501,144 +259,467 @@ function PropField({
       );
     case "string":
     default:
-      return (
-        <Input
-          value={value ?? ""}
-          onChange={(e) => onValue(e.target.value)}
-          className="h-7 bg-zinc-800 border-zinc-700 text-zinc-300 text-xs w-full px-2"
-        />
-      );
+      return <input value={String(value ?? "")} onChange={(e) => onValue(e.target.value)} className={`${base} w-full px-2`} />;
   }
 }
 
-function ShortcutRow({ label, action, state }: { label: string; action: string; state: AppState }) {
+// ---------------------------------------------------------------------------
+// Top bar: what is live now
+
+function TopBar({
+  state,
+  programName,
+  connected,
+  hubConnected,
+  op,
+  onReplay,
+  onShortcut,
+}: {
+  state: AppState;
+  programName: string | null;
+  connected: boolean;
+  hubConnected: boolean;
+  op: ReturnType<typeof useOperator>;
+  onReplay: () => void;
+  onShortcut: () => void;
+}) {
+  const data = useAlertData();
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const iv = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(iv);
+  }, []);
+  const sync = alertSyncSummary(data, data ? lastAlertDataAt() || now : 0, now);
+  const v = voiceSummary(op.voice);
+  const agent = op.agent;
+  const [refreshing, setRefreshing] = useState(false);
+  const isObs = state.broadcastMode === "obs";
+  const lastSuccess = sync.lastSuccessAt ? new Date(sync.lastSuccessAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" }) : null;
+
   return (
-    <div className="flex items-center justify-between gap-2">
-      <span className="text-[11px] text-zinc-400 truncate flex-1">{label}</span>
-      <KeybindInput action={action} state={state} />
+    <header className={cn("flex items-stretch h-16 shrink-0 border-b", C.border, C.s1)}>
+      <div className="flex items-center gap-3 px-5 shrink-0">
+        <span className="text-[18px] font-semibold tracking-[-0.01em] text-[#F6F9F8]">Derecho</span>
+        <span className={cn("text-[13px]", C.muted)}>Control</span>
+      </div>
+
+      <StatusBlock label="Program" title={connected ? `${isObs ? "OBS" : "vMix"} connected` : `${isObs ? "OBS" : "vMix"} not connected`}>
+        {connected ? (
+          <>
+            <Pill tone="mint">Live</Pill>
+            <span className="truncate max-w-[220px]" data-testid="program-name">{programName ?? "—"}</span>
+          </>
+        ) : (
+          <Pill tone="warn">{isObs ? "OBS offline" : "vMix offline"}</Pill>
+        )}
+      </StatusBlock>
+
+      <StatusBlock label="Speaking" title={v.engine ? `Voice engine ${v.engine}, mode ${v.mode}` : undefined}>
+        {v.speaking ? (
+          <>
+            <Pill tone="mint" className="normal-case tracking-normal text-[13px]">{v.speaking}</Pill>
+            <span className={cn("text-[13px] font-normal", C.muted)}>
+              {v.urgent ? "warning read · " : ""}
+              {v.sentence}
+              {v.queued ? ` · ${v.queued} queued` : ""}
+            </span>
+          </>
+        ) : (
+          <span className={cn("font-normal", C.muted)}>{op.voice ? (v.queued ? `Nobody · ${v.queued} queued` : "Nobody") : "—"}</span>
+        )}
+        {v.muted && <Pill tone="warn">Muted</Pill>}
+        {v.dryRun && <Pill tone="dim">Dry run</Pill>}
+      </StatusBlock>
+
+      <StatusBlock label="Agent Mode" title={agent?.agentApiKeySet === false ? "The hub has no agent key, so agents cannot connect" : undefined}>
+        {agent ? (
+          <>
+            <button
+              role="switch"
+              aria-checked={agent.agentMode}
+              onClick={() => op.setAgentMode(!agent.agentMode)}
+              className={cn("w-12 h-7 rounded-full relative transition-colors shrink-0", agent.agentMode ? "bg-[#4ADB94]" : "bg-[#2A3330]")}
+              title={agent.agentMode ? "Turn Agent Mode off" : "Turn Agent Mode on"}
+            >
+              <span className={cn("absolute left-0 top-1 size-5 rounded-full bg-[#F6F9F8] transition-transform", agent.agentMode ? "translate-x-6" : "translate-x-1")} />
+            </button>
+            <span>{agent.agentMode ? "On" : "Off"}</span>
+            {agent.frozen && <Pill tone="warn">Frozen</Pill>}
+          </>
+        ) : (
+          <span className={cn("font-normal", C.muted)}>—</span>
+        )}
+      </StatusBlock>
+
+      <StatusBlock
+        label="Alert sync"
+        title={[sync.error ? `Last error: ${sync.error}` : null, sync.failures ? `${sync.failures} failed polls` : null, sync.hubSilent ? "The hub has not heard from the alert sync for over 3 minutes" : null].filter(Boolean).join("\n") || undefined}
+      >
+        {sync.state === "waiting" ? (
+          <span className={cn("font-normal", C.muted)}>Waiting for data</span>
+        ) : (
+          <>
+            <Pill tone={sync.mode === "replay" ? "neutral" : "mint"}>{sync.mode === "replay" ? `Replay ${sync.rate !== 1 ? `${sync.rate}×` : ""}` : "Live"}</Pill>
+            {sync.state === "ok" ? (
+              <span className="whitespace-nowrap">{sync.active ?? "—"} active</span>
+            ) : (
+              <Pill tone="warn">{sync.state === "error" ? "Error" : "Stale"}</Pill>
+            )}
+            <span className={cn("text-[13px] font-normal whitespace-nowrap", C.muted)} data-testid="sync-last-poll">
+              {lastSuccess ? `poll ${lastSuccess}` : "no good poll"}
+            </span>
+          </>
+        )}
+      </StatusBlock>
+
+      <div className="flex-1" />
+
+      <div className="flex items-center gap-1 px-3 border-l border-[#1D2522]">
+        <span className="flex items-center gap-2 px-2 text-[12px] text-[#9EA7A4]" title={hubConnected ? "Hub connected (localhost:3002)" : "Hub not connected"}>
+          <Dot on={hubConnected} /> Hub
+        </span>
+        <IconButton
+          label="Refresh sources"
+          onClick={async () => {
+            setRefreshing(true);
+            try {
+              const r = await refreshOverlaySources();
+              op.report(r.ok ? `Refreshed ${r.count ?? ""} overlay sources`.replace("  ", " ") : `Refresh failed: ${r.error ?? ""}`, r.ok);
+            } finally {
+              setRefreshing(false);
+            }
+          }}
+          disabled={refreshing}
+        >
+          <RefreshCw className={cn("size-4", refreshing && "animate-spin")} />
+        </IconButton>
+        <IconButton label="Shortcut" onClick={onShortcut}>
+          <Keyboard className="size-4" />
+        </IconButton>
+        <IconButton label="Replay" onClick={onReplay}>
+          <Film className="size-4" />
+        </IconButton>
+        <Link href="/settings" className="flex flex-col items-center justify-center gap-0.5 w-16 h-12 rounded-lg text-[#9EA7A4] hover:text-[#F6F9F8] hover:bg-[#151C1A]">
+          <Settings className="size-4" />
+          <span className="text-[10px]">Settings</span>
+        </Link>
+      </div>
+    </header>
+  );
+}
+
+function IconButton({ label, onClick, disabled, children }: { label: string; onClick: () => void; disabled?: boolean; children: React.ReactNode }) {
+  return (
+    <button onClick={onClick} disabled={disabled} className="flex flex-col items-center justify-center gap-0.5 w-16 h-12 rounded-lg text-[#9EA7A4] hover:text-[#F6F9F8] hover:bg-[#151C1A] disabled:opacity-50">
+      {children}
+      <span className="text-[10px] whitespace-nowrap">{label}</span>
+    </button>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Monitors + TRANSITION
+
+function Monitor({ label, sub, src, hint, live }: { label: string; sub?: string | null; src: string | null; hint?: string; live?: boolean }) {
+  return (
+    <div className="flex-1 min-w-0 flex flex-col gap-2">
+      <div className="flex items-center gap-2 min-w-0 h-6">
+        {live ? <Pill tone="mint">{label}</Pill> : <Pill tone="neutral">{label}</Pill>}
+        {sub && <span className="truncate text-[14px] font-medium text-[#F6F9F8]">{sub}</span>}
+      </div>
+      <div className={cn("relative w-full aspect-video overflow-hidden rounded-lg border bg-black", live ? "border-[#4ADB94]" : "border-[#1D2522]")}>
+        {src != null ? (
+          <iframe src={src} title={label} className="absolute inset-0 w-full h-full border-0 pointer-events-none" />
+        ) : (
+          <div className="absolute inset-0 flex items-center justify-center text-[13px] text-[#9EA7A4]">No {label.toLowerCase()} source</div>
+        )}
+        {hint && (
+          <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+            <span className="px-3 py-1.5 rounded-md bg-[#011B16]/80 text-[13px] text-[#9EA7A4]">{hint}</span>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
 
-function OverlayPropsEditor({ overlay, state }: { overlay: (typeof overlays)[number]; state: AppState }) {
-  const props = state.previewOverlayProps[overlay.id] ?? {};
-  const bindable = (overlay.props ?? []).filter((p) => p.type === "button" || p.type === "boolean");
+// ---------------------------------------------------------------------------
+// Scenes (OBS: the 7 Derecho scenes in OBS's order; vMix: its inputs)
+
+type SceneBtn = { key: string | null; name: string; number: number | null; program: boolean; preview: boolean; missing: boolean; standby?: boolean };
+
+function ScenesRow({ state, items, onConfigure, connected }: { state: AppState; items: SceneBtn[]; onConfigure: (b: SceneBtn) => void; connected: boolean }) {
+  const nextKey = state.nextSourceKey ?? null;
+  return (
+    <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${Math.max(items.length, 1)}, minmax(0, 1fr))` }}>
+      {items.map((s) => {
+        const isNext = !!s.key && s.key === nextKey;
+        return (
+          <div key={s.key ?? s.name} className="relative min-w-0">
+            <button
+              disabled={!s.key || !connected}
+              onClick={() => s.key && setNext(s.key)}
+              data-testid={`scene-${s.name}`}
+              title={s.missing ? `${s.name} is not in OBS (run npm run scenes:setup)` : `Set ${s.name} as next, then press TRANSITION`}
+              className={cn(
+                "w-full h-[72px] rounded-lg border text-left px-3 flex flex-col justify-center gap-1 transition-colors",
+                s.program ? "bg-[#4ADB94] border-[#4ADB94] text-[#011B16]" : isNext ? "bg-[#151C1A] border-[#4ADB94] text-[#F6F9F8] ring-1 ring-[#4ADB94]" : "bg-[#151C1A] border-[#1D2522] text-[#F6F9F8] hover:border-[#9EA7A4]",
+                s.missing && "border-dashed opacity-50",
+              )}
+            >
+              <span className="text-[15px] font-semibold leading-tight pr-6 line-clamp-2 break-words" title={s.name}>{s.name}</span>
+              <span className={cn("text-[11px] font-semibold uppercase tracking-[0.08em]", s.program ? "text-[#011B16]" : isNext ? "text-[#4ADB94]" : "text-[#9EA7A4]")}>
+                {s.program ? "On air" : isNext ? "Next" : s.missing ? "Missing in OBS" : s.number != null ? `Overlay /${s.number}` : "\u00a0"}
+              </span>
+            </button>
+            {s.key && (
+              <button
+                onClick={() => onConfigure(s)}
+                title={`Scene overlay config for ${s.name}`}
+                className={cn("absolute top-1.5 right-1.5 p-1.5 rounded-md", s.program ? "text-[#011B16]/70 hover:bg-[#011B16]/10" : "text-[#9EA7A4] hover:text-[#F6F9F8] hover:bg-[#0F1513]")}
+              >
+                <Settings className="size-3.5" />
+              </button>
+            )}
+          </div>
+        );
+      })}
+      {items.length === 0 && <div className="text-[13px] text-[#9EA7A4] py-4">{connected ? "No scenes found" : "Not connected to the broadcast software"}</div>}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Preview buses (tabs) and their overlays
+
+function TabsRow({ state }: { state: AppState }) {
+  const tabs = Object.values(state.previewTabs);
+  return (
+    <div className="flex gap-1.5 flex-wrap" role="tablist">
+      {tabs.map((t) => {
+        const active = t.id === state.activePreviewTab;
+        const n = t.overlays.filter((o) => o.enabled).length;
+        return (
+          <button
+            key={t.id}
+            role="tab"
+            aria-selected={active}
+            onClick={() => store.setActivePreviewTab(t.id)}
+            data-testid={`tab-${t.id}`}
+            title={`${t.name}: stage overlays here, then TRANSITION`}
+            className={cn(
+              "h-10 px-4 rounded-lg border text-[14px] font-medium flex items-center gap-2",
+              active ? "bg-[#151C1A] border-[#4ADB94] text-[#F6F9F8]" : "bg-transparent border-[#1D2522] text-[#9EA7A4] hover:text-[#F6F9F8]",
+            )}
+          >
+            {t.name.replace(/^Preview\s+/i, "")}
+            <span className={cn("min-w-5 h-5 px-1.5 rounded text-[11px] font-semibold inline-flex items-center justify-center", n ? "bg-[#4ADB94] text-[#011B16]" : "bg-[#0F1513] text-[#9EA7A4]")}>{n}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function OverlayCard({ overlay, state, tabId, expanded, onExpand }: { overlay: (typeof overlays)[number]; state: AppState; tabId: string; expanded: boolean; onExpand: () => void }) {
+  const tab = state.previewTabs[tabId];
+  const os = tab?.overlays.find((o) => o.id === overlay.id);
+  const enabled = !!os?.enabled;
+  const onAir = !!state.live.find((o) => o.id === overlay.id)?.enabled;
+  const props = tab?.overlayProps[overlay.id] ?? {};
+  const fields = (overlay.props ?? []).filter((p) => p.type !== "button");
+  const buttons = (overlay.props ?? []).filter((p) => p.type === "button");
+  const key = shortcutFor(state, `__toggle__:${overlay.id}`);
 
   return (
-    <div className="space-y-2">
-      {(overlay.props ?? []).filter((p) => p.type !== "button").length > 0 && (
-        <>
-          <div className="text-[10px] font-medium text-zinc-500 uppercase tracking-wider">Props</div>
+    <div className={cn("rounded-lg border flex flex-col", expanded ? "col-span-full" : "", enabled ? "border-[#4ADB94]/60 bg-[#151C1A]" : "border-[#1D2522] bg-[#151C1A]")}>
+      <div className="flex items-center gap-3 px-3 h-[60px]">
+        <button
+          role="switch"
+          aria-checked={enabled}
+          aria-label={`${overlay.name} in ${tab?.name ?? tabId}`}
+          data-testid={`overlay-toggle-${overlay.id}`}
+          onClick={() => tab && store.setTabOverlayEnabled(tabId, overlay.id, !enabled)}
+          className={cn("w-12 h-7 rounded-full relative transition-colors shrink-0", enabled ? "bg-[#4ADB94]" : "bg-[#2A3330]")}
+        >
+          <span className={cn("absolute left-0 top-1 size-5 rounded-full bg-[#F6F9F8] transition-transform", enabled ? "translate-x-6" : "translate-x-1")} />
+        </button>
+        <div className="min-w-0 flex-1">
+          <div className="text-[15px] font-semibold text-[#F6F9F8] truncate" title={overlay.description}>{overlay.name}</div>
+          <div className="flex items-center gap-2 min-w-0 text-[12px] text-[#9EA7A4]">
+            {onAir && <Pill tone="mint" className="h-[18px] px-1.5 text-[10px]">On air</Pill>}
+            <span className="truncate">
+              {enabled ? "In preview" : "Off"}
+              {overlay.kind === "data" ? " · data" : ""}
+              {key ? ` · key ${formatShortcut(key)}` : ""}
+            </span>
+          </div>
+        </div>
+        <button onClick={onExpand} data-testid={`overlay-expand-${overlay.id}`} className="h-9 px-2.5 rounded-md text-[12px] text-[#9EA7A4] hover:text-[#F6F9F8] hover:bg-[#0F1513] flex items-center gap-1" title={expanded ? "Hide settings" : "Settings and shortcuts"}>
+          {expanded ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
+          {fields.length + buttons.length > 0 ? "Props" : "Keys"}
+        </button>
+      </div>
+      {expanded && (
+        <div className="border-t border-[#1D2522] p-3 grid gap-x-6 gap-y-2" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))" }}>
+          {fields.map((p) => (
+            <label key={p.key} className="flex items-center justify-between gap-3 min-h-9">
+              <span className="text-[13px] text-[#9EA7A4] truncate" title={p.key}>
+                {p.label}
+              </span>
+              <span className="w-40 shrink-0 flex justify-end">
+                <PropField prop={p} value={props[p.key]} onValue={(v) => store.setTabOverlayProp(tabId, overlay.id, p.key, v)} />
+              </span>
+            </label>
+          ))}
+          {buttons.map((p) => (
+            <button key={p.key} onClick={() => store.runPropAction(overlay.id, p.key)} className="h-9 rounded-md bg-[#0F1513] border border-[#1D2522] text-[13px] text-[#F6F9F8] hover:border-[#9EA7A4]">
+              {p.label}
+            </button>
+          ))}
+          <div className="flex items-center justify-between gap-3 min-h-9">
+            <span className="text-[13px] text-[#9EA7A4]">Offset x / y</span>
+            <span className="flex gap-1.5">
+              <input type="number" value={os?.offsetX ?? 0} onChange={(e) => store.setTabOverlayOffset(tabId, overlay.id, Number(e.target.value), os?.offsetY ?? 0)} className="h-9 w-[76px] rounded-md bg-[#011B16] text-[13px] text-center text-[#F6F9F8] border border-[#1D2522]" />
+              <input type="number" value={os?.offsetY ?? 0} onChange={(e) => store.setTabOverlayOffset(tabId, overlay.id, os?.offsetX ?? 0, Number(e.target.value))} className="h-9 w-[76px] rounded-md bg-[#011B16] text-[13px] text-center text-[#F6F9F8] border border-[#1D2522]" />
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-3 min-h-9">
+            <span className="text-[13px] text-[#9EA7A4]">Toggle key</span>
+            <KeybindInput action={`__toggle__:${overlay.id}`} state={state} />
+          </div>
           {(overlay.props ?? [])
-            .filter((p) => p.type !== "button")
+            .filter((p) => p.type === "button" || p.type === "boolean")
             .map((p) => (
-              <div key={p.key} className="flex items-center justify-between gap-2">
-                <label className="text-[11px] text-zinc-400 shrink-0 flex-1 truncate" title={p.key}>
-                  {p.label}
-                </label>
-                <div className="w-28 shrink-0">
-                  <PropField
-                    overlayId={overlay.id}
-                    prop={p}
-                    value={props[p.key]}
-                    onValue={(v) => store.setOverlayProp(overlay.id, p.key, v)}
-                  />
-                </div>
+              <div key={`k-${p.key}`} className="flex items-center justify-between gap-3 min-h-9">
+                <span className="text-[13px] text-[#9EA7A4] truncate">Key: {p.label}</span>
+                <KeybindInput action={p.type === "button" ? `__action__:${overlay.id}:${p.key}` : `__prop_toggle__:${overlay.id}:${p.key}`} state={state} />
               </div>
             ))}
-        </>
+        </div>
       )}
-
-      {(overlay.props ?? []).filter((p) => p.type === "button").map((p) => (
-        <Button
-          key={p.key}
-          onClick={() => store.runPropAction(overlay.id, p.key)}
-          size="sm"
-          variant="ghost"
-          className="bg-zinc-800 text-zinc-200 hover:bg-zinc-700 w-full"
-        >
-          {p.label}
-        </Button>
-      ))}
-
-      <div className="text-[10px] font-medium text-zinc-500 uppercase tracking-wider pt-1">Shortcuts</div>
-      <ShortcutRow label="Toggle visibility" action={`__toggle__:${overlay.id}`} state={state} />
-      {bindable.map((p) => (
-        <ShortcutRow
-          key={p.key}
-          label={p.label}
-          action={p.type === "button" ? `__action__:${overlay.id}:${p.key}` : `__prop_toggle__:${overlay.id}:${p.key}`}
-          state={state}
-        />
-      ))}
     </div>
   );
 }
 
-function OverlayPropDialog({
-  overlay,
-  open,
-  onOpenChange,
-}: {
-  overlay: (typeof overlays)[number];
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-}) {
-  const state = useSyncExternalStore(ribbonSubscribe, ribbonGetSnapshot, () => ribbonServerSnapshot);
+// ---------------------------------------------------------------------------
+// Right rail: on air now, voice, emergency
 
+function OnAirList({ state }: { state: AppState }) {
+  const live = overlays.filter((o) => state.live.find((s) => s.id === o.id)?.enabled);
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        showCloseButton
-        className="sm:max-w-lg bg-zinc-900 text-zinc-100 ring-zinc-800"
-      >
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2 text-zinc-100">
-            <OverlayThumb
-              id={overlay.id}
-              props={state.previewOverlayProps[overlay.id] ?? {}}
-              className="w-10 h-6 rounded ring-1 ring-zinc-800"
-            />
-            {overlay.name}
-          </DialogTitle>
-          <DialogDescription className="text-zinc-500">
-            {overlay.description} · {overlay.position} · P{overlay.priority}
-          </DialogDescription>
-        </DialogHeader>
-        <div className="max-h-[55vh] overflow-y-auto">
-          <OverlayPropsEditor overlay={overlay} state={state} />
-        </div>
-      </DialogContent>
-    </Dialog>
+    <Panel title="Overlays on air" right={<span className="text-[13px] font-semibold text-[#F6F9F8]">{live.length}</span>}>
+      {live.length === 0 ? (
+        <p className="text-[14px] text-[#9EA7A4]">No overlays on air.</p>
+      ) : (
+        <ul className="flex flex-col gap-1.5" data-testid="on-air-list">
+          {live.map((o) => (
+            <li key={o.id} className="flex items-center gap-2.5 h-9 px-3 rounded-md bg-[#151C1A] text-[14px] text-[#F6F9F8]">
+              <Dot on />
+              <span className="truncate flex-1">{o.name}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Panel>
   );
 }
 
-function TransitionShortcutDialog({
-  open,
-  onOpenChange,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-}) {
-  const state = useSyncExternalStore(ribbonSubscribe, ribbonGetSnapshot, () => ribbonServerSnapshot);
+function VoicePanel({ op, lastSpeaker }: { op: ReturnType<typeof useOperator>; lastSpeaker: string }) {
+  const v = voiceSummary(op.voice);
+  return (
+    <Panel title="Voice" right={v.mode ? <span className="text-[12px] text-[#9EA7A4]">{v.engine} · {v.mode}</span> : null}>
+      <div className="flex flex-col gap-3">
+        <div>
+          <div className="text-[12px] text-[#9EA7A4] mb-1.5">Presenter on air</div>
+          <div className="grid grid-cols-3 gap-1.5">
+            {(["cheif", "gale", null] as const).map((sp) => {
+              const sel = op.voice ? (op.voice.onAir ?? null) === sp : false;
+              return (
+                <button
+                  key={String(sp)}
+                  onClick={() => op.setOnAir(sp)}
+                  className={cn("h-10 rounded-md border text-[14px] font-medium", sel ? "bg-[#4ADB94] border-[#4ADB94] text-[#011B16]" : "bg-[#151C1A] border-[#1D2522] text-[#F6F9F8] hover:border-[#9EA7A4]")}
+                >
+                  {speakerName(sp)}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        <div className="flex items-center gap-2 text-[14px] text-[#F6F9F8] min-h-6">
+          {v.speaking ? (
+            <>
+              <Dot on /> {v.speaking} speaking {v.sentence ? `(${v.sentence})` : ""}
+            </>
+          ) : (
+            <span className="text-[#9EA7A4]">Nobody speaking</span>
+          )}
+          <span className="ml-auto text-[#9EA7A4] text-[13px]">{v.queued} queued</span>
+        </div>
+        <button
+          onClick={() => op.setOnAir(v.muted ? lastSpeaker : null)}
+          className="h-11 rounded-md border border-[#1D2522] bg-[#151C1A] text-[14px] font-medium text-[#F6F9F8] hover:border-[#9EA7A4] flex items-center justify-center gap-2"
+          title={v.muted ? `Put ${speakerName(lastSpeaker)} back on air` : "Nobody on air: presenters can't speak until unmuted"}
+        >
+          {v.muted ? <Volume2 className="size-4" /> : <VolumeX className="size-4" />}
+          {v.muted ? `Unmute (${speakerName(lastSpeaker)})` : "Mute presenters"}
+        </button>
+      </div>
+    </Panel>
+  );
+}
 
+function EmergencyPanel({ op, standbyKey, standbyOnAir, connected }: { op: ReturnType<typeof useOperator>; standbyKey: string | null; standbyOnAir: boolean; connected: boolean }) {
+  const frozen = !!op.agent?.frozen;
+  return (
+    <section className="rounded-xl border-2 border-[#F6F9F8]/25 bg-[#0F1513] p-4 flex flex-col gap-2" aria-label="Emergency">
+      <h2 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#F6F9F8] mb-1">Emergency</h2>
+      <button
+        disabled={!standbyKey || !connected}
+        onClick={() => {
+          if (!standbyKey) return;
+          goTransition(standbyKey);
+          op.report("Cut to Standby", true);
+        }}
+        data-testid="emergency-standby"
+        className={cn("h-14 rounded-lg text-[16px] font-semibold flex items-center justify-center gap-2 disabled:opacity-40", standbyOnAir ? "bg-[#151C1A] text-[#9EA7A4] border border-[#1D2522]" : "bg-[#F6F9F8] text-[#011B16] hover:bg-white")}
+        title={standbyKey ? "Cut the program to the Standby scene now" : "No Standby scene in OBS"}
+      >
+        <Square className="size-4" /> {standbyOnAir ? "Standby is on air" : "Cut to Standby"}
+      </button>
+      <button
+        onClick={() => op.stopVoice()}
+        data-testid="emergency-stop-voice"
+        className="h-12 rounded-lg border border-[#F6F9F8]/40 bg-[#151C1A] text-[15px] font-semibold text-[#F6F9F8] hover:border-[#F6F9F8] flex items-center justify-center gap-2"
+        title="Stop the line on air now and clear the voice queue"
+      >
+        <VolumeX className="size-4" /> Stop voice now
+      </button>
+      <button
+        onClick={() => op.setFrozen(!frozen)}
+        data-testid="emergency-freeze"
+        className={cn("h-12 rounded-lg border text-[15px] font-semibold flex items-center justify-center gap-2", frozen ? "bg-[#F6F9F8] text-[#011B16] border-[#F6F9F8]" : "bg-[#151C1A] text-[#F6F9F8] border-[#F6F9F8]/40 hover:border-[#F6F9F8]")}
+        title={frozen ? "Agents are frozen: their commands are refused. Click to unfreeze." : "Freeze Agent Mode: refuse every agent command (kill switch)"}
+      >
+        <Snowflake className="size-4" /> {frozen ? "Agents frozen · Unfreeze" : "Freeze agents"}
+      </button>
+    </section>
+  );
+}
+
+function TransitionShortcutDialog({ open, onOpenChange, state }: { open: boolean; onOpenChange: (o: boolean) => void; state: AppState }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        showCloseButton
-        className="bg-zinc-900 text-zinc-100 ring-zinc-800"
-      >
+      <DialogContent showCloseButton className="bg-[#0F1513] text-[#F6F9F8] ring-[#1D2522]">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2 text-zinc-100">
-            <ArrowRight className="size-4 text-emerald-400" />
-            Transition shortcut
+          <DialogTitle className="flex items-center gap-2 text-[#F6F9F8]">
+            <ArrowRight className="size-4 text-[#4ADB94]" /> Transition shortcut
           </DialogTitle>
-          <DialogDescription className="text-zinc-500">
-            Bind a keyboard shortcut that triggers the preview → live transition.
-          </DialogDescription>
+          <DialogDescription className="text-[#9EA7A4]">Bind a keyboard shortcut that triggers the preview → live transition.</DialogDescription>
         </DialogHeader>
-        <div className="flex items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-zinc-950/40 px-3 py-2">
-          <span className="text-xs text-zinc-300">Trigger transition</span>
+        <div className="flex items-center justify-between gap-2 rounded-lg border border-[#1D2522] bg-[#011B16] px-3 py-2">
+          <span className="text-[13px] text-[#F6F9F8]">Trigger transition</span>
           <KeybindInput action="__transition__" state={state} />
         </div>
       </DialogContent>
@@ -646,215 +727,31 @@ function TransitionShortcutDialog({
   );
 }
 
-function SidebarRow({
-  overlay,
-  state,
-  expanded,
-  onToggle,
-  flash,
-}: {
-  overlay: (typeof overlays)[number];
-  state: AppState;
-  expanded: boolean;
-  onToggle: () => void;
-  flash?: boolean;
-}) {
-  const props = state.previewOverlayProps[overlay.id] ?? {};
-  const st = state.preview.find((s) => s.id === overlay.id);
-  const enabled = !!st?.enabled;
-
-  return (
-    <div
-      className={`rounded-lg border overflow-hidden transition-shadow ${
-        flash
-          ? "border-emerald-400 shadow-[0_0_0_1px_rgba(52,211,153,0.7),0_0_12px_rgba(52,211,153,0.35)]"
-          : "border-zinc-800 bg-zinc-900"
-      }`}
-    >
-      <div
-        className="flex items-center gap-1.5 px-1.5 py-1.5 cursor-pointer select-none"
-        onClick={onToggle}
-      >
-        <OverlayThumb id={overlay.id} props={props} className="w-12 h-8 rounded-md ring-1 ring-zinc-800 shrink-0" />
-        <div className="min-w-0 flex-1">
-          <div className="text-xs font-medium truncate text-zinc-200">{overlay.name}</div>
-          <div className="text-[9px] text-zinc-500">
-            {enabled ? "shown" : "hidden"} · {overlay.position}
-          </div>
-        </div>
-        <button
-          onClick={(e) => {
-            e.stopPropagation();
-            store.togglePreview(overlay.id);
-          }}
-          title={enabled ? "Hide" : "Show"}
-          className={`p-1 rounded hover:bg-zinc-800 transition-colors ${enabled ? "text-emerald-400" : "text-zinc-500"}`}
-        >
-          {enabled ? <Eye className="size-3.5" /> : <EyeOff className="size-3.5" />}
-        </button>
-        <button
-          onClick={(e) => {
-            e.stopPropagation();
-            store.unstageOverlay(overlay.id);
-          }}
-          title="Remove"
-          className="p-1 rounded text-zinc-500 hover:text-red-400 hover:bg-zinc-800 transition-colors"
-        >
-          <Trash2 className="size-3.5" />
-        </button>
-      </div>
-      {expanded && (
-        <div className="border-t border-zinc-800 p-2 max-h-72 overflow-y-auto">
-          <OverlayPropsEditor overlay={overlay} state={state} />
-        </div>
-      )}
-    </div>
-  );
-}
-
-function SidebarPanel() {
-  const state = useSyncExternalStore(ribbonSubscribe, ribbonGetSnapshot, () => ribbonServerSnapshot);
-  const [expandedId, setExpandedId] = useState<string | null>(null);
-  const [flashId, setFlashId] = useState<string | null>(null);
-  const flashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const active = overlays.filter((o) => {
-    if ((state.addedOverlays ?? []).includes(o.id)) return true;
-    const st = state.preview.find((s) => s.id === o.id);
-    return !!st?.enabled;
-  });
-
-  useEffect(() => {
-    const unsub = subscribeFlash((id) => {
-      if (!active.some((o) => o.id === id)) return;
-      setFlashId(id);
-      if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
-      flashTimerRef.current = setTimeout(() => setFlashId(null), 1000);
-    });
-    return () => {
-      unsub();
-      if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
-    };
-  }, [active]);
-
-  return (
-    <div className="h-full flex flex-col">
-      <div className="px-3 pt-3 pb-1.5 text-xs text-zinc-500 font-medium">Overlays ({active.length})</div>
-      <div className="flex-1 min-h-0 overflow-y-auto p-2 space-y-1.5">
-        {active.length === 0 && (
-          <div className="px-2 py-1.5 text-xs text-zinc-600">
-            Click an overlay in the bottom panel to stage it.
-          </div>
-        )}
-        {active.map((o) => (
-          <SidebarRow
-            key={o.id}
-            overlay={o}
-            state={state}
-            expanded={expandedId === o.id}
-            onToggle={() => setExpandedId(expandedId === o.id ? null : o.id)}
-            flash={flashId === o.id}
-          />
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function OverlayChip({ overlay }: { overlay: (typeof overlays)[number] }) {
-  const state = useSyncExternalStore(ribbonSubscribe, ribbonGetSnapshot, () => ribbonServerSnapshot);
-  const staged = (state.addedOverlays ?? []).includes(overlay.id);
-  const [dialogOpen, setDialogOpen] = useState(false);
-
-  return (
-    <div className="relative group shrink-0">
-      <button
-        onClick={() => store.stageOverlay(overlay.id)}
-        title={overlay.description}
-        className={`flex items-center gap-2 pl-1 pr-3 h-10 rounded-lg border bg-zinc-900 text-zinc-200 transition-colors hover:bg-zinc-800 ${
-          staged ? "border-emerald-500/40" : "border-zinc-800"
-        }`}
-      >
-        <OverlayThumb
-          id={overlay.id}
-          props={state.previewOverlayProps[overlay.id] ?? {}}
-          className="w-16 h-9 rounded-md ring-1 ring-zinc-800"
-        />
-        <span className="text-xs font-medium">{overlay.name}</span>
-        {staged && <Check className="size-3 text-emerald-400" />}
-      </button>
-      <button
-        onClick={() => setDialogOpen(true)}
-        title={`Configure ${overlay.name}`}
-        className="absolute -top-1.5 -right-1.5 p-1 rounded-full bg-zinc-800 ring-1 ring-zinc-700 text-zinc-300 opacity-0 group-hover:opacity-100 transition-opacity hover:text-white"
-      >
-        <Settings className="size-3" />
-      </button>
-      <OverlayPropDialog overlay={overlay} open={dialogOpen} onOpenChange={setDialogOpen} />
-    </div>
-  );
-}
+// ---------------------------------------------------------------------------
 
 export default function ControlsPage() {
-  const state = useSyncExternalStore(ribbonSubscribe, ribbonGetSnapshot, () => ribbonServerSnapshot);
-  const [sidebarWidth, setSidebarWidth] = useState(() =>
-    loadStored(SIDEBAR_KEY, DEFAULT_SIDEBAR_WIDTH, 140, 480)
-  );
-  const [panelHeight, setPanelHeight] = useState(() =>
-    loadStored(PANEL_KEY, DEFAULT_PANEL_HEIGHT, 80, 600)
-  );
-  const [query, setQuery] = useState("");
-  const [scenesWidth, setScenesWidth] = useState(() =>
-    loadStored(SCENES_KEY, DEFAULT_SCENES_WIDTH, 160, 480)
-  );
+  const state = useAppState();
+  const vmix = useVmixState();
+  const obs = useObsState();
+  const socketStatus = useSocketStatus();
+  const op = useOperator();
+  const isObs = state.broadcastMode === "obs";
+  const connected = socketStatus === "connected" && (isObs ? obs.connected : vmix.connected);
+
   const [transitionDialogOpen, setTransitionDialogOpen] = useState(false);
   const [replayPickerOpen, setReplayPickerOpen] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
-  const buses = useProgramBuses();
-  const stagedCount = state.addedOverlays?.length ?? 0;
-  const [freeze, setFreeze] = useState(false);
-  const [hubStatus, setHubStatus] = useState<{ frozen?: boolean }>({});
-  let ctrlSocket: Socket | null = null;
+  const [configFor, setConfigFor] = useState<SceneBtn | null>(null);
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const [flash, setFlash] = useState(false);
 
-  function ensureCtrlSocket() {
-    if (ctrlSocket || typeof window === "undefined") return;
-    ctrlSocket = io("http://localhost:3002", {
-      transports: ["websocket", "polling"],
-    });
-  }
-
-  useEffect(() => {
-    ensureCtrlSocket();
-    if (!ctrlSocket) return;
-    ctrlSocket.on("agent:frozen", (frozen: boolean) => {
-      setFreeze(!!frozen);
-      setHubStatus({ frozen: !!frozen });
-    });
-    return () => {
-      if (ctrlSocket) {
-        ctrlSocket.off("agent:frozen");
-      }
-    };
-  }, []);
-
-  const filteredOverlays = overlays.filter((o) => {
-    const q = query.trim().toLowerCase();
-    if (!q) return true;
-    return (
-      o.name.toLowerCase().includes(q) ||
-      o.id.toLowerCase().includes(q) ||
-      o.description.toLowerCase().includes(q)
-    );
-  });
+  // Remember the last presenter on air, so Unmute puts them back.
+  const lastSpeaker = op.lastOnAir;
+  const lastAction = op.lastAction;
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       const t = e.target as HTMLElement | null;
-      if (
-        t &&
-        (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)
-      ) {
-        return;
-      }
+      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
       const shortcut = eventToShortcut(e);
       if (!shortcut) return;
       const action = store.getState().keybinds[shortcut];
@@ -866,223 +763,128 @@ export default function ControlsPage() {
     return () => document.removeEventListener("keydown", onKey);
   }, []);
 
-  useEffect(() => {
-    localStorage.setItem(SIDEBAR_KEY, String(sidebarWidth));
-  }, [sidebarWidth]);
+  const items: SceneBtn[] = useMemo(() => {
+    if (isObs) return sceneButtons(obs.scenes, obs.programSceneUuid, obs.previewSceneUuid).map((s) => ({ key: s.uuid, name: s.name, number: s.number, program: s.program, preview: s.preview, missing: s.missing, standby: s.standby }));
+    return vmix.inputs.map((i: HubVmixInput) => ({ key: i.key, name: i.title, number: i.number, program: i.key === vmix.activeInputKey, preview: i.number === vmix.previewInputNumber, missing: false }));
+  }, [isObs, obs.scenes, obs.programSceneUuid, obs.previewSceneUuid, vmix.inputs, vmix.activeInputKey, vmix.previewInputNumber]);
 
-  useEffect(() => {
-    localStorage.setItem(PANEL_KEY, String(panelHeight));
-  }, [panelHeight]);
+  const program = items.find((s) => s.program) ?? null;
+  const nextItem = items.find((s) => s.key && s.key === state.nextSourceKey) ?? null;
+  const standby = isObs ? standbyScene(obs.scenes) : null;
+  // The LIVE monitor shows this scene's overlay output (/N, 1-based in the hub's list).
+  const liveNumber = isObs
+    ? obs.programSceneUuid
+      ? obs.scenes.findIndex((s) => s.sceneUuid === obs.programSceneUuid) + 1
+      : null
+    : vmix.activeInputNumber ?? null;
+  const activeTab = state.previewTabs[state.activePreviewTab];
+  const stagedCount = activeTab?.overlays.filter((o) => o.enabled).length ?? 0;
+  const transitionKey = shortcutFor(state, "__transition__");
 
-  useEffect(() => {
-    localStorage.setItem(SCENES_KEY, String(scenesWidth));
-  }, [scenesWidth]);
-
-  const draggingRef = useRef<"v" | "h" | "s" | null>(null);
-  const offsetRef = useRef(0);
-  const valueRef = useRef(0);
-
-  const onSeparatorDown = useCallback(
-    (axis: "v" | "h" | "s") => (e: React.MouseEvent) => {
-      e.preventDefault();
-      draggingRef.current = axis;
-      offsetRef.current = axis === "h" ? e.clientY : e.clientX;
-      valueRef.current =
-        axis === "v" ? sidebarWidth : axis === "h" ? panelHeight : scenesWidth;
-
-      function onMove(ev: MouseEvent) {
-        if (draggingRef.current === "v") {
-          setSidebarWidth(
-            Math.max(140, Math.min(480, valueRef.current + (ev.clientX - offsetRef.current)))
-          );
-        } else if (draggingRef.current === "h") {
-          setPanelHeight(
-            Math.max(80, Math.min(600, valueRef.current - (ev.clientY - offsetRef.current)))
-          );
-        } else if (draggingRef.current === "s") {
-          setScenesWidth(
-            Math.max(160, Math.min(480, valueRef.current + (ev.clientX - offsetRef.current)))
-          );
-        }
-      }
-
-      function onUp() {
-        draggingRef.current = null;
-        window.removeEventListener("mousemove", onMove);
-        window.removeEventListener("mouseup", onUp);
-      }
-
-      window.addEventListener("mousemove", onMove);
-      window.addEventListener("mouseup", onUp);
-    },
-    [sidebarWidth, panelHeight, scenesWidth]
-  );
+  const transition = useCallback(() => {
+    doTransition();
+    setFlash(true);
+    setTimeout(() => setFlash(false), 400);
+  }, []);
 
   return (
-    <div className="h-full flex flex-col bg-zinc-950 text-zinc-100">
+    <div className={cn("h-full flex flex-col overflow-hidden", C.canvas, C.text)} style={{ fontFamily: "var(--font-geist-sans), system-ui, sans-serif" }}>
       <BrowserAddDialog />
-      <TransitionShortcutDialog
-        open={transitionDialogOpen}
-        onOpenChange={setTransitionDialogOpen}
+      <TransitionShortcutDialog open={transitionDialogOpen} onOpenChange={setTransitionDialogOpen} state={state} />
+      <ReplayProjectPicker open={replayPickerOpen} onOpenChange={setReplayPickerOpen} />
+      <SceneConfigDialog
+        itemKey={configFor?.key ?? ""}
+        itemLabel={configFor?.name ?? ""}
+        isScene={isObs}
+        open={configFor != null}
+        onOpenChange={(open) => {
+          if (!open) setConfigFor(null);
+        }}
       />
-      <ReplayProjectPicker
-        open={replayPickerOpen}
-        onOpenChange={setReplayPickerOpen}
+
+      <TopBar
+        state={state}
+        programName={program?.name ?? (isObs ? obs.programSceneName : null)}
+        connected={connected}
+        hubConnected={socketStatus === "connected"}
+        op={op}
+        onReplay={() => setReplayPickerOpen(true)}
+        onShortcut={() => setTransitionDialogOpen(true)}
       />
-      <header className="flex items-center justify-end gap-2 px-2 h-8 shrink-0 border-b border-zinc-800">
-        <button
-          onClick={async () => {
-            setRefreshing(true);
-            try {
-              await refreshOverlaySources();
-            } finally {
-              setRefreshing(false);
-            }
-          }}
-          disabled={refreshing}
-          title="Refresh all overlay browser sources"
-          className="p-1 rounded text-zinc-500 hover:text-zinc-100 hover:bg-zinc-800 transition-colors disabled:opacity-50"
-        >
-          <RefreshCw className={`size-4 ${refreshing ? "animate-spin" : ""}`} />
-        </button>
-        <button
-          onClick={() => setReplayPickerOpen(true)}
-          title="Replay Mode (open project)"
-          className="p-1 rounded text-zinc-500 hover:text-blue-400 hover:bg-zinc-800 transition-colors"
-        >
-          <Film className="size-4" />
-        </button>
-        <a
-          href="/settings"
-          title="Settings"
-          className="p-1 rounded text-zinc-500 hover:text-zinc-100 hover:bg-zinc-800 transition-colors"
-        >
-          <Settings className="size-4" />
-        </a>
-        <StatusChip />
-        {hubStatus !== undefined && (
-          <button
-            onClick={() => {
-              const next = !freeze;
-              setFreeze(next);
-              if (ctrlSocket) {
-                ctrlSocket.emit("agent:freeze", next);
-              }
-            }}
-            title={freeze ? "Unfreeze agent mode" : "Freeze agent mode (kill switch)"}
-            className={`p-1 rounded transition-colors ${
-              freeze
-                ? "bg-red-600 text-white hover:bg-red-500"
-                : "text-zinc-500 hover:text-red-400 hover:bg-zinc-800"
-            }`}
-          >
-            {freeze ? <StopCircle className="size-4" /> : <Pause className="size-4" />}
-          </button>
-        )}
-      </header>
 
-      <div className="flex flex-1 min-h-0">
-        <aside
-          style={{ width: sidebarWidth }}
-          className="shrink-0 bg-zinc-950 flex flex-col min-w-0"
-        >
-          <SidebarPanel />
-        </aside>
-
-        <div
-          onMouseDown={onSeparatorDown("v")}
-          className="group shrink-0 w-1.5 cursor-col-resize"
-        >
-          <VerticalGrip />
-        </div>
-
-        <main className="flex-1 min-w-0 bg-zinc-950 p-4 flex flex-col gap-4 min-h-0">
-          <div className="flex gap-4 flex-shrink-0 min-h-0 items-stretch">
-            <aside style={{ width: 300 }} className="shrink-0 flex flex-col min-w-0">
-              <PreviewTabs />
-            </aside>
-            <StreamOutputPane
-              label="PREVIEW"
+      <div className="flex-1 min-h-0 flex gap-4 p-4">
+        <main className="flex-1 min-w-0 flex flex-col gap-4 min-h-0 overflow-y-auto">
+          {/* Monitors */}
+          <section className={cn("rounded-xl border p-4 flex items-stretch gap-4 shrink-0", C.s1, C.border)}>
+            <Monitor
+              label="Preview"
+              sub={`${activeTab?.name ?? ""}${nextItem && !nextItem.program ? ` → ${nextItem.name}` : ""}`}
               src="/previewout"
-              hint={stagedCount === 0 ? "Stage overlays in a preview bus (left) to appear here" : undefined}
+              hint={stagedCount === 0 ? "Nothing staged in this preview bus" : undefined}
             />
-            <div className="flex flex-col items-center gap-2 shrink-0">
-              <div className="relative group/trans flex items-start">
-                <Button
-                  onClick={() => doTransition()}
-                  size="lg"
-                  variant="ghost"
-                  className="bg-white text-zinc-900 hover:bg-zinc-200 font-semibold px-5 mt-4"
-                >
-                  <ArrowRight className="size-4" />
-                  TRANSITION
-                </Button>
-                <button
-                  onClick={() => setTransitionDialogOpen(true)}
-                  title="Configure transition shortcut"
-                  className="absolute -top-1.5 -right-1.5 p-1 rounded-full bg-zinc-800 ring-1 ring-zinc-700 text-zinc-300 opacity-0 group-hover/trans:opacity-100 transition-opacity hover:text-white"
-                >
-                  <Settings className="size-3" />
-                </button>
+            <div className="flex flex-col items-center justify-center gap-2 shrink-0 w-[150px]">
+              <button
+                onClick={transition}
+                data-testid="transition"
+                className={cn("w-full h-24 rounded-xl text-[17px] font-bold tracking-[0.04em] flex flex-col items-center justify-center gap-1 transition-colors", flash ? "bg-white text-[#011B16]" : "bg-[#4ADB94] text-[#011B16] hover:bg-[#6BE5A9]")}
+                title="Take preview to live (and cut to the next scene if one is set)"
+              >
+                <ArrowRight className="size-6" />
+                TRANSITION
+              </button>
+              <span className="text-[12px] text-[#9EA7A4] text-center leading-tight">
+                {nextItem && !nextItem.program ? (
+                  <>
+                    cuts to <span className="text-[#F6F9F8]">{nextItem.name}</span>
+                  </>
+                ) : (
+                  "overlays only"
+                )}
+              </span>
+              <button onClick={() => setTransitionDialogOpen(true)} className="text-[12px] text-[#9EA7A4] hover:text-[#F6F9F8] underline-offset-2 hover:underline">
+                {transitionKey ? `key ${formatShortcut(transitionKey)}` : "set a key"}
+              </button>
+            </div>
+            <Monitor label="Program" sub={program?.name ?? null} src={liveNumber != null && liveNumber > 0 ? `/${liveNumber}` : null} live={connected && !!program} />
+          </section>
+
+          {/* Scenes */}
+          <section className={cn("rounded-xl border p-4 shrink-0", C.s1, C.border)}>
+            <div className="flex items-center justify-between mb-3">
+              <h2 className={LABEL}>{isObs ? "Scenes" : "Inputs"}</h2>
+              <span className="text-[12px] text-[#9EA7A4]">Pick the next scene, then TRANSITION</span>
+            </div>
+            <ScenesRow state={state} items={items} onConfigure={setConfigFor} connected={connected} />
+          </section>
+
+          {/* Preview bus overlays */}
+          <section className={cn("rounded-xl border p-4 flex flex-col gap-3 min-h-[240px]", C.s1, C.border)}>
+            <div className="flex items-center justify-between gap-4 flex-wrap">
+              <div className="flex items-center gap-4">
+                <h2 className={LABEL}>Preview bus</h2>
+                <TabsRow state={state} />
               </div>
-              <span className="text-[9px] text-zinc-600">
-                {(() => {
-                  const binding = Object.entries(state.keybinds).find(([, v]) => v === "__transition__")?.[0];
-                  return binding ? formatShortcut(binding) : "no shortcut";
-                })()}
-              </span>
+              <span className="text-[12px] text-[#9EA7A4]">Switch overlays on in the bus, check PREVIEW, then TRANSITION</span>
             </div>
-            <StreamOutputPane label="LIVE" src={buses.live != null ? `/${buses.live}` : null} />
-          </div>
+            <div className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))" }}>
+              {overlays.map((o) => (
+                <OverlayCard key={o.id} overlay={o} state={state} tabId={state.activePreviewTab} expanded={expanded === o.id} onExpand={() => setExpanded(expanded === o.id ? null : o.id)} />
+              ))}
+            </div>
+          </section>
         </main>
-      </div>
 
-      <div
-        onMouseDown={onSeparatorDown("h")}
-        className="group shrink-0 h-1.5 cursor-row-resize"
-      >
-        <HorizontalGrip />
-      </div>
-
-      <section
-        style={{ height: panelHeight }}
-        className="shrink-0 bg-zinc-950 flex min-h-0"
-      >
-        <div style={{ width: scenesWidth }} className="shrink-0 flex">
-          <div className="flex-1 min-w-0">
-            <ScenesInputsPanel />
-          </div>
-          <div
-            onMouseDown={onSeparatorDown("s")}
-            className="group shrink-0 w-1.5 cursor-col-resize"
-          >
-            <VerticalGrip />
-          </div>
-        </div>
-        <div className="flex-1 min-w-0 flex flex-col">
-          <div className="flex items-center gap-2 px-3 pt-3 shrink-0">
-            <div className="relative w-full max-w-sm">
-              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 size-4 text-zinc-500 pointer-events-none" />
-              <Input
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search overlays…"
-                className="bg-zinc-900 border-zinc-800 pl-8 text-zinc-100 placeholder:text-zinc-500"
-              />
+        <aside className="w-[340px] shrink-0 flex flex-col gap-4 min-h-0 overflow-y-auto">
+          <EmergencyPanel op={op} standbyKey={standby?.sceneUuid ?? null} standbyOnAir={!!standby && standby.sceneUuid === obs.programSceneUuid} connected={connected} />
+          <VoicePanel op={op} lastSpeaker={lastSpeaker} />
+          <OnAirList state={state} />
+          {lastAction && (
+            <div role="status" className={cn("rounded-lg px-3 py-2 text-[13px] border", lastAction.ok ? "border-[#1D2522] bg-[#151C1A] text-[#F6F9F8]" : "border-[#F6F9F8] bg-[#F6F9F8] text-[#011B16]")}>
+              {lastAction.text}
             </div>
-          </div>
-          <div className="flex flex-wrap items-start gap-2 p-3 overflow-y-auto">
-            {filteredOverlays.map((overlay) => (
-              <OverlayChip key={overlay.id} overlay={overlay} />
-            ))}
-            {filteredOverlays.length === 0 && (
-              <span className="text-xs text-zinc-600">
-                No overlays match “{query}”
-              </span>
-            )}
-          </div>
-        </div>
-      </section>
+          )}
+        </aside>
+      </div>
     </div>
   );
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { io, type Socket } from "socket.io-client";
 import { store } from "./store";
 
@@ -183,6 +183,13 @@ export function getObsState() {
   return obsState;
 }
 
+// Server snapshots must be the same object on every call: a fresh `[]` each
+// time makes React re-render forever during hydration ("getServerSnapshot
+// should be cached"). The client snapshots are the module values, which change
+// only when the hub sends new ones.
+const NO_BROWSERS: BrowserNeededItem[] = [];
+const NO_ADD_RESULTS: { id: string; ok: boolean; error?: string }[] = [];
+
 export function getBrowserNeeded() {
   return browserNeeded;
 }
@@ -193,7 +200,7 @@ export function getLastAddResults() {
 
 export function useBrowserAddResults() {
   ensureSocket();
-  return useSyncExternalStore(subscribe, getLastAddResults, () => []);
+  return useSyncExternalStore(subscribe, getLastAddResults, () => NO_ADD_RESULTS);
 }
 
 export function getLastPing() {
@@ -231,9 +238,7 @@ export function useObsState() {
 
 export function useBrowserNeeded() {
   ensureSocket();
-  const snapshotRef = useRef<BrowserNeededItem[]>(browserNeeded);
-  snapshotRef.current = browserNeeded;
-  return useSyncExternalStore(subscribe, () => snapshotRef.current, () => []);
+  return useSyncExternalStore(subscribe, getBrowserNeeded, () => NO_BROWSERS);
 }
 
 export function useHubConnected() {

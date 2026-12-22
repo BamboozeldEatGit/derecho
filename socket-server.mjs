@@ -1928,6 +1928,14 @@ io.on("connection", (socket) => {
     if (typeof respond === "function") respond({ ok: true, onAir: voiceOnAir });
   });
 
+  // Local operator: stop the line on air now and clear the queue (/controls
+  // emergency button). Same as the admin command voice.stop, on the default
+  // namespace like the other local operator controls (agent:freeze).
+  socket.on("voice:stop-all", (respond) => {
+    const r = { ...voiceService.stop(), ok: true };
+    if (typeof respond === "function") respond(r);
+  });
+
   socket.on("agent:freeze", (frozen) => {
     // Local human operator kill switch on the default namespace (fix #8)
     agentFrozen = !!frozen;
