@@ -106,8 +106,9 @@ To take it down, stage it off on another tab and take that tab:
 
 In dev mode the Next.js dev badge is switched off (`next.config.ts`), so
 nothing extra lands on the output. For a long show, `npm run build` then
-`npm run start` (with the hub, sync and runner started as in `npm run dev`)
-is lighter on the PC.
+`npm run start:live` (`next start -p 3001` with the hub, live sync and
+runner, as in `npm run dev`) is lighter on the PC. The 24/7 live test on the
+mini PC: docs/LIVE-TEST.md.
 
 ## OBS: the browser source
 

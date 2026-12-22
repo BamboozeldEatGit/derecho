@@ -29,3 +29,8 @@ agents/camera-scout/data/camera-audit.jsonl
 # show runner state across restarts (docs/SHOW-RUNNER.md, Restarts)
 .show-runner-state.json
 .show-runner-state.json.*
+
+# Kokoro speech service: local model files and venv (docs/LIVE-TEST.md)
+voice/kokoro/models/
+voice/kokoro/.venv/
+.voice-usage-*.json

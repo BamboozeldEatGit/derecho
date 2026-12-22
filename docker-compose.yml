@@ -1,0 +1,34 @@
+# Derecho local services (Docker Desktop). Both publish on 127.0.0.1 only.
+#   docker compose up -d --build        radar ingester (8077) + Kokoro voice (8880)
+#   docker compose logs -f kokoro       watch the voice service
+#   docker compose down                 stop both
+# restart: unless-stopped brings them back after a crash or a reboot
+# (Docker Desktop must start with Windows: Settings > General).
+services:
+  radar-ingester:
+    # Same image and settings as `npm run radar:ingest` (live MRMS loop).
+    build:
+      context: .
+      dockerfile: radar/ingester/Dockerfile
+    image: derecho-radar-ingester
+    environment:
+      RADAR_PORT: "8077"
+    ports:
+      - "127.0.0.1:8077:8077"
+    volumes:
+      - derecho-radar-replay:/app/replay
+    restart: unless-stopped
+
+  kokoro:
+    # Kokoro-82M text-to-speech on CPU (VOICE_ENGINE=kokoro). docs/VOICE.md.
+    build:
+      context: ./voice/kokoro
+    image: derecho-kokoro
+    ports:
+      - "127.0.0.1:8880:8880"
+    restart: unless-stopped
+
+volumes:
+  derecho-radar-replay:
+    # The same named volume `npm run radar:fetch-replay` fills.
+    name: derecho-radar-replay
