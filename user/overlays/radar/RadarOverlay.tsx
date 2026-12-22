@@ -49,6 +49,7 @@ import {
   DECLUTTER_CLASSES,
   LABEL_FADE_MS,
 } from "@/lib/radar/labels.mjs";
+import { publishRadarView } from "@/lib/radar/view-store";
 import type { Map as MapLibreMap, ImageSource, GeoJSONSource } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 
@@ -788,6 +789,31 @@ export default function RadarOverlay({
       clearInterval(id);
     };
   }, [viewId, postSnapshots]);
+
+  // -------------------------------------------------------------------------
+  // The view on screen, for overlays drawn over the full-frame radar (the crew
+  // pointing at a warning or a place: lib/overlays/crew-point.mjs). Panel
+  // radars (embedBounds) do not publish.
+  // -------------------------------------------------------------------------
+  const publishedPlacesKey = places.key === viewKey ? `${places.key}|${places.list.length}` : "";
+  useEffect(() => {
+    if (embedBounds || renderer === "pending") return;
+    const box = renderer === "map" ? viewBox : bounds;
+    if (!box) return;
+    const list = places.key === viewKey ? places.list : [];
+    publishRadarView({
+      viewBox: [box[0], box[1], box[2], box[3]],
+      width: FW,
+      height: FH,
+      projection: renderer === "map" ? "mercator" : "linear",
+      places: renderer === "map" ? list.map((p) => ({ name: p.name_en || p["name:en"] || p.name || "", lon: p.lon, lat: p.lat, rank: p.rank })).filter((p) => p.name) : null,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [embedBounds, renderer, viewKey, boundsKey, publishedPlacesKey, FW, FH]);
+  useEffect(() => {
+    if (embedBounds) return;
+    return () => publishRadarView(null);
+  }, [embedBounds]);
 
   return (
     <div className="absolute inset-0 overflow-hidden" style={{ background: RADAR_PALETTE.background, zIndex: 0 }}>

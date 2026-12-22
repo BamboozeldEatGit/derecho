@@ -54,3 +54,69 @@ Determined (page 34: no joking during a warning).
 The registry entry has `defaultLive: true`: a fresh controller state, or a saved one from
 before the crew existed, has it on in the master live state. No scene config hides it, so
 every per-scene output (/2 to /7) draws it.
+
+## Pointing (Hussain, 2026-12-22)
+
+The presenter on air can send Cheif or Gale from home to point at a warning or a place on the
+radar map with the ring-arrow. Logic in `lib/overlays/crew-point.mjs`; the presenters' tool is
+`crew_point` (`lib/show-runner/crew-point.mjs`).
+
+### Props (flat, so the hub's prop validation and /controls take them)
+
+| Prop | Type | Meaning |
+| --- | --- | --- |
+| `pointTarget` | string | `alert:<id>` (NWS id or the sync's event key), `place:<name>`, or `<lat>,<lon>` |
+| `pointWho` | select | `cheif` (default) or `gale` |
+| `pointHoldMs` | number 0-12000 | 0: until that presenter's current line ends (max 12 s) |
+| `pointId` | string | a new id starts a point; the id live when the overlay loads is never replayed |
+
+`crew_point` stages these on the crew (keeping its expression props) into a tab and takes it with
+`tab.go afterLine`, so the point starts with the presenter's line. An operator can do the same
+from /controls with a new `pointId`.
+
+### Where the target is on screen
+
+- Radar Wide (/7), Warning Focus (/6), and /streamout: the full-frame radar on the same page
+  publishes what it really shows (`lib/radar/view-store.ts`: MapLibre's bounds after `fitBounds`,
+  Web Mercator, plus the places it read from the basemap for its label declutter). The crew reads
+  that, so it uses the same bounds as the radar.
+- Split View (/5): panel A (x 96, y 118, 856x640), fitted to the first warning's zoom exactly as
+  MapLibre fits it (`mercatorFit`). With one warning the panel is half or full width depending
+  on the live camera, which the overlay cannot see: refused.
+- Other scenes (Multi-Cam, Outlook, Quiet Weather) and Standby: refused.
+- `alert:` points at the area-weighted centroid of the warning polygon's largest ring.
+  `place:` matches the radar map's own place list (case, punctuation and a ", ST" suffix
+  ignored); no list on that output (Split View) or not on it: refused. A target within 24 px of
+  the map's edge, or outside the safe frame, is off view: refused, never guessed.
+- The server tool checks the same way with the map fitted from the live radar view preset /
+  the Warning Focus zoom. It cannot see the browser's place labels, so `place:` is staged
+  unverified (the overlay refuses it if the place is not on the map).
+- A refusal in the overlay is logged (`[crew] point ... refused`) and set as
+  `data-point-refused` on the overlay; the character stays home.
+
+### Where the character goes
+
+200 px box beside the target, 196 px centre-to-target (240 / 300 when crowded): inside the safe
+frame (x 96-1824, y 54-1026), never over the alert box (x 400-1520, y 54-274), the alert counter,
+the bug, the lower third while it is up, a Split View panel's warning label or credit chips, or
+the other character at home. Closest to home wins; warnings are approached from the side, places
+from above or below (their label runs sideways). The arrow's tip stops 28 px short of the target.
+
+### Motion (Derecho Motion guidelines)
+
+| Step | Time | What |
+| --- | --- | --- |
+| leave | 0-200 ms | the forest disc fades out; the coloured voice ring (mint Cheif, #4A98DB Gale) takes over |
+| travel | from 100 ms, 600-1200 ms by distance | glide to the spot, ease standard, no overshoot |
+| unfold | 400 ms | the ring unfolds into the arrow pointing at the target |
+| hold | until the line ends (min 1.5 s) or `pointHoldMs`; max 12 s | the arrow's stroke pulses with the voice |
+| fold | 300 ms | the arrow folds back into the ring |
+| return | from 200 ms into the fold, 600-1200 ms | glide home |
+| disc | 200 ms around arrival | the forest disc fades back in |
+
+While away the ring-arrow has a thin forest halo and the orb a soft forest shadow, so they read
+on bright echoes. One character away at a time: a second point sends the first one home and
+starts when it is back. A new warning (a polygon warning key not seen before) pre-empts: the
+arrow folds in 200 ms and the glide home starts at once; a waiting point is dropped. Stepping
+aside (panel scenes with the lower third up) or the overlay leaving also sends them home. Gale
+comes on screen to point.

@@ -238,7 +238,7 @@ export const overlays: OverlayConfig[] = [
     id: "crew",
     name: "Crew (Cheif and Gale)",
     description:
-      "Editorial. Cheif in the bottom-right corner (200 px, 96 px in; raised above the lower third), Gale 24 px to his left while Gale is on air or speaking. The ring pulses with their voice. cheifExpression / galeExpression set a face (auto: Neutral; Determined while a Tornado or Severe Thunderstorm warning is read, Worried for those watches). On by default.",
+      "Editorial. Cheif in the bottom-right corner (200 px, 96 px in; raised above the lower third), Gale 24 px to his left while Gale is on air or speaking. The ring pulses with their voice. cheifExpression / galeExpression set a face (auto: Neutral; Determined while a Tornado or Severe Thunderstorm warning is read, Worried for those watches). Pointing: a new pointId sends pointWho (cheif or gale) beside pointTarget (alert:<id>, place:<name> or lat,lon on the radar map of Radar Wide, Warning Focus or Split View panel A); the dark disc fades, the ring unfolds into an arrow, holds while that presenter speaks (or pointHoldMs, max 12 s), then they return home. On by default.",
     position: "bottom-right",
     priority: 25,
     animation: { enter: 400, leave: 400 },
@@ -249,6 +249,11 @@ export const overlays: OverlayConfig[] = [
     props: [
       { key: "cheifExpression", label: "Cheif expression", type: "select", default: "auto", options: [{ label: "Auto", value: "auto" }, ...CREW_EXPRESSIONS.map((e: string) => ({ label: titleCase(e), value: e }))] },
       { key: "galeExpression", label: "Gale expression", type: "select", default: "auto", options: [{ label: "Auto", value: "auto" }, ...CREW_EXPRESSIONS.map((e: string) => ({ label: titleCase(e), value: e }))] },
+      // Pointing (lib/overlays/crew-point.mjs): a new pointId sends pointWho to point at pointTarget.
+      { key: "pointTarget", label: "Point at (alert:<id> | place:<name> | lat,lon)", type: "string", default: "" },
+      { key: "pointWho", label: "Who points", type: "select", default: "cheif", options: [{ label: "Cheif", value: "cheif" }, { label: "Gale", value: "gale" }] },
+      { key: "pointHoldMs", label: "Hold ms (0: until their line ends; max 12000)", type: "number", default: 0, min: 0, max: 12000 },
+      { key: "pointId", label: "Point id (new id = point again)", type: "string", default: "" },
     ],
     import: () => import("@/user/overlays/crew/CrewOverlay").then((m) => ({ default: m.default })),
   },
