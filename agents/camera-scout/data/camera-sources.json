@@ -35,7 +35,7 @@
       "reviewedVerdict": "allowed_with_attribution",
       "reviewedTermsSha256": "34bb7c682c71024927aa821aae7f69ee73870fd82c84d8a33dfb18cee7f63e4f",
       "reviewNote": "Approved by Hussain 2026-12-21 2:21 PM CST, accepting the 'permission may be required' line",
-      "termsRecheckedAt": "2026-12-22T20:10:58.237Z"
+      "termsRecheckedAt": "2026-12-22T22:38:09.091Z"
     },
     {
       "id": "odot-tripcheck",
@@ -108,6 +108,55 @@
       "restrictiveLanguage": [
         "and/or visual identifier are protected under trademark law and may not be used without permission from the NWS. Use of the NWS name and/ or visual identifier to identify unalter"
       ],
+      "checkedBy": "camera-scout"
+    },
+    {
+      "id": "oktraffic-org",
+      "name": "OK Traffic / ODOT traffic cameras",
+      "operator": "Oklahoma Department of Transportation",
+      "homepage": "https://www.oktraffic.org",
+      "termsUrl": "https://oktraffic.org/terms",
+      "termsFinalUrl": "https://oktraffic.org/terms",
+      "verdict": "unclear",
+      "quote": "OK Traffic",
+      "attribution": "none recorded",
+      "reasoning": "The page publishes no terms of use, licence, or reuse statement (only the site title), so rebroadcast permission for a monetizable livestream cannot be confirmed; unclear is never usable. No enumerable camera list feed exists for this source.",
+      "checkedAt": "2026-12-22T22:15:07.805Z",
+      "expiresAt": "2027-01-21T22:15:07.805Z",
+      "termsSha256": "96be5384244473308b2816917a7261b6feeaeefd215922c79a04b36f3b484658",
+      "feed": {
+        "type": "single",
+        "camera": {
+          "id": "oktraffic-map",
+          "name": "OKTraffic camera map",
+          "lat": 35.0208,
+          "lon": -99.0267,
+          "imageUrl": "https://www.oktraffic.org/%23/map?area=statewide"
+        }
+      },
+      "imageHosts": [
+        "www.oktraffic.org"
+      ],
+      "cameraCount": 1,
+      "checkedBy": "camera-scout"
+    },
+    {
+      "id": "road511",
+      "name": "Road511 traffic data API",
+      "operator": "Roman Kotenko (sole proprietorship)",
+      "homepage": "https://road511.com",
+      "termsUrl": "https://road511.com/terms.html",
+      "termsFinalUrl": "https://road511.com/terms.html",
+      "verdict": "not_allowed",
+      "quote": "To use the API, you must create an account and obtain an API key, unless Road511 expressly permits otherwise.",
+      "attribution": "none — not usable",
+      "reasoning": "Road511 requires account registration and an API key to access its camera data. That fails Hussain's rule (no registration, licence, or agreement required), so it is not_allowed.",
+      "checkedAt": "2026-12-22T22:48:10.708Z",
+      "expiresAt": "2027-01-21T22:48:10.708Z",
+      "termsSha256": "a2905de1a24c8b10765329b01fbb0e85db033b72e14035f39b4699d1c346897f",
+      "feed": null,
+      "imageHosts": [],
+      "cameraCount": null,
       "checkedBy": "camera-scout"
     }
   ]

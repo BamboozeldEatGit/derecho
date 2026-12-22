@@ -19,7 +19,8 @@ import * as F from "../lib/overlays/format.mjs";
 import { buildOverlayData, boxItem, areasTimeZone } from "../lib/alerts/overlay-data.mjs";
 import { loadReplaySet, snapshotBody } from "../lib/alerts/feed.mjs";
 import { createAlertTracker } from "../lib/alerts/diff.mjs";
-import { isDataOverlay, extraDataIds, overlayList, overlayStage, headlineProblem } from "../lib/show-runner/overlays.mjs";
+import { isDataOverlay, extraDataIds, overlayList, overlayStage, overlayTakeCheck, headlineProblem, HEADLINE_MAX_CHARS } from "../lib/show-runner/overlays.mjs";
+import { lowerThird, lowerThirdOwner, createLowerThirdStore } from "../lib/show-runner/lower-third.mjs";
 
 const hexOf = (ev) => F.NWS_COLORS.events.find((e) => e.event === ev)?.hex;
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -328,26 +329,108 @@ console.log("\n8. Presenter overlay tools");
   };
   const ctx = { speaker: "cheif", command, extra: [] };
   const list = await overlayList(ctx);
-  check("overlay_list: lower third and camera editorial; bug, counter, box, radar data", list.ok && list.editorial.map((o) => o.id).join() === "lower-third,camera" && ["bug", "alert-counter", "alert-box", "radar"].every((id) => list.dataOverlays.includes(id)), list);
-  const ok = await overlayStage(ctx, { tab: "blue", overlayId: "lower-third", props: { headline: "Test" } });
-  check("overlay_stage stages the lower third", ok.ok === true, ok);
+  check("overlay_list: camera editorial; the lower third is the meteorologists' (read-only); bug, counter, box, radar data", list.ok && list.editorial.map((o) => o.id).join() === "camera" && list.meteorologistOverlays?.join() === "lower-third" && ["bug", "alert-counter", "alert-box", "radar"].every((id) => list.dataOverlays.includes(id)), list);
   for (const id of ["bug", "alert-counter", "alert-box"]) {
     const r = await overlayStage(ctx, { tab: "blue", overlayId: id });
     check(`overlay_stage refuses the data overlay ${id}`, r.ok === false && r.refused === true && r.status === 403, r);
   }
-  // Headlines use the NWS name only.
-  for (const headline of ["Tornado Warning (Updated)", "Tornado Warning Expired", "Tornado Warning Update", "New Tornado Warning", "Tornado Warning Cancelled"]) {
-    const r = await overlayStage(ctx, { tab: "red", overlayId: "lower-third", props: { headline, details: "Jackson, AL", alertType: "Tornado Warning" } });
-    check(`overlay_stage refuses the headline "${headline}" (NWS name only)`, r.ok === false && r.refused && /NWS/.test(r.error), r);
-  }
-  const good = await overlayStage(ctx, { tab: "red", overlayId: "lower-third", props: { headline: "Tornado Warning", details: "Jackson, AL", alertType: "Tornado Warning" } });
-  check("overlay_stage accepts the exact NWS name", good.ok === true, good);
-  check("headlineProblem: a name other than the alertType is refused; non-alert headlines are free", !!headlineProblem({ headline: "Severe Thunderstorm Warning", alertType: "Tornado Warning" }) && headlineProblem({ headline: "Tonight's storms" }) === null && headlineProblem({ headline: "Tornado Emergency", alertType: "Tornado Warning" }) === null);
+  const n0 = sent.filter((c) => c === "tab.stage").length;
+  const pres = await overlayStage(ctx, { tab: "red", overlayId: "lower-third", props: { headline: "Damaging winds pushing into Lubbock" } });
+  check("presenter overlay_stage of the lower third is refused: the meteorologists run it", pres.ok === false && pres.refused && pres.status === 403 && /meteorologists run the lower third/.test(pres.error) && sent.filter((c) => c === "tab.stage").length === n0, pres);
+  // A presenter take that would change the lower third (an operator tab holding one) is refused too.
+  state.tabs.green = { name: "Green", overlays: ["camera", "lower-third"], explicitOff: [], overlayProps: { "lower-third": { headline: "Old" } } };
+  const tk = await overlayTakeCheck(ctx, { tab: "green" });
+  check("presenter take of a tab that would put the lower third on air is refused", tk?.refused && /meteorologists run the lower third/.test(tk.error) && /lower-third \(would go on air\)/.test(tk.error), tk);
+  state.tabs.green = { name: "Green", overlays: [], explicitOff: ["lower-third"], overlayProps: {} };
+  state.live.push({ id: "lower-third" });
+  const tk2 = await overlayTakeCheck(ctx, { tab: "green" });
+  check("... or take it off air", tk2?.refused && /lower-third \(would go off air\)/.test(tk2.error), tk2);
+  state.live.pop();
+  state.tabs.green = { name: "Green", overlays: ["camera"], explicitOff: [], overlayProps: {} };
+  check("a presenter take with only their own editorial overlay passes the check", (await overlayTakeCheck(ctx, { tab: "green" })) === null);
+
+  // The headline rule: a short summary, never only an alert name, exact NWS names, no invented numbers.
+  const hp = (headline, facts) => headlineProblem({ headline }, { facts });
+  check("headline: a present-tense summary is accepted", hp("Damaging winds pushing into Lubbock") === null && hp("Tornado Warning: rotation heading for Jackson") === null && hp("Storms to watch tonight across Texas") === null);
+  for (const h of ["Wind Advisory", "Tornado Warning", "Wind Advisory for Lubbock", "Tornado Emergency"]) check(`headline: the bare alert name "${h}" is refused`, /only an alert name/.test(hp(h) ?? ""), hp(h));
+  for (const h of ["Wind Advisory (Updated): gusts hit Lubbock", "Tornado Warning Expired near Jackson", "Expired Tornado Warning near Jackson", "New Tornado Warning: rotation near Jackson", "Tornado Warning Update for Jackson storms", "Tornado Warning Cancelled, storms weakening"]) check(`headline: the mangled alert name in "${h}" is refused`, /NWS name only/.test(hp(h) ?? ""), hp(h));
+  for (const h of ["Severe T-storm Warning near Jackson", "wind advisory gusts hit Lubbock", "Severe Storm Warning near Jackson"]) check(`headline: "${h}" is not an exact NWS name`, /exact NWS|NWS name only/.test(hp(h) ?? ""), hp(h));
+  check(`headline: longer than ${HEADLINE_MAX_CHARS} characters is refused (one line)`, /characters/.test(hp("Rotating storm near Jackson under a Tornado Warning") ?? ""));
+  check("headline: numbers only when a cited alert has them", /not in the cited alerts/.test(hp("Gusts to 60 mph pushing into Lubbock") ?? "") && hp("Gusts to 60 mph pushing into Lubbock", '{"maxWindGust":"60 MPH"}') === null && hp("Rotation near Jackson until 4:45 PM", '{"expires":{"spoken":"4:45 PM"}}') === null);
 }
 
 // ---------------------------------------------------------------------------
-// 9. Alert box auto-hide (ALERT_BOX_SECONDS), through the real alert sync
-console.log("\n9. Alert box auto-hide (ALERT_BOX_SECONDS)");
+console.log("\n9. Meteorologists' lower_third tool");
+{
+  const ALERTS = {
+    "urn:wind": { state: "active", factSheet: { event: "Wind Advisory", emergencyLabel: null, maxWindGust: "60 MPH", counties: ["Lubbock, TX"] } },
+    "urn:tor": { state: "active", factSheet: { event: "Tornado Warning", emergencyLabel: null, expires: { spoken: "4:45 PM" } } },
+    "urn:tor2": { state: "active", factSheet: { event: "Tornado Warning", emergencyLabel: null } },
+    "urn:old": { state: "expired", factSheet: { event: "Tornado Warning" } },
+  };
+  const hub = { onAir: "gale", live: [], liveOverlayProps: {}, tabs: { purple: { overlays: [], overlayProps: {} } } };
+  const sent = [];
+  const command = async (c, args = {}) => {
+    sent.push([c, args]);
+    if (c === "voice.status") return { ok: true, status: 200, body: { onAir: hub.onAir } };
+    if (c === "state.get") return { ok: true, status: 200, body: { live: hub.live, liveOverlayProps: hub.liveOverlayProps, tabs: hub.tabs } };
+    if (c === "alerts.fact") return ALERTS[args.id] ? { ok: true, status: 200, body: ALERTS[args.id] } : { ok: false, status: 404, body: { error: "No alert" } };
+    if (c === "alerts.recap") return { ok: true, status: 200, body: { active: [], inEffect: [] } };
+    if (c === "tab.clear") return { ok: true, status: 200, body: { tab: args.tab } };
+    if (c === "tab.stage") { hub.tabs[args.tab] = { overlays: [args.overlayId], overlayProps: { [args.overlayId]: args.props } }; return { ok: true, status: 200, body: {} }; }
+    if (c === "tab.go") { const t = hub.tabs[args.tab]; hub.live = [...hub.live.filter((o) => !t.overlays.includes(o.id)), ...t.overlays.map((id) => ({ id }))]; hub.liveOverlayProps = { ...hub.liveOverlayProps, ...t.overlayProps }; return { ok: true, status: 200, body: { tab: args.tab } }; }
+    if (c === "live.hide") { hub.live = hub.live.filter((o) => o.id !== args.overlayId); delete hub.liveOverlayProps[args.overlayId]; return { ok: true, status: 200, body: {} }; }
+    return { ok: false, status: 400, body: { error: "?" } };
+  };
+  let clock = 1_000_000;
+  const store = createLowerThirdStore("off");
+  const met = (m) => ({ met: m, command, store, now: () => clock, sleep: async () => {} });
+  const writes = () => sent.filter(([c]) => ["tab.clear", "tab.stage", "tab.go", "live.hide"].includes(c)).length;
+
+  check("owner: on-air presenter's meteorologist; warnings are Cheif's meteorologist's", lowerThirdOwner({ onAir: "gale" }) === "gale" && lowerThirdOwner({ onAir: "gale", requestedAlertType: "Tornado Warning" }) === "cheif" && lowerThirdOwner({ onAir: "gale", liveAlertType: "Flash Flood Emergency" }) === "cheif" && lowerThirdOwner({ onAir: "cheif", requestedAlertType: "Tornado Watch" }) === "cheif");
+  const bare = await lowerThird(met("gale"), { action: "set", headline: "Wind Advisory", details: "Lubbock, TX", alertIds: ["urn:wind"] });
+  check("met tool refuses a bare alert name and sends nothing", bare.refused && /only an alert name/.test(bare.error) && writes() === 0, bare);
+  const wrongMet = await lowerThird(met("cheif"), { action: "set", headline: "Damaging winds pushing into Lubbock", details: "Lubbock, TX", alertIds: ["urn:wind"] });
+  check("met tool: Cheif's meteorologist is refused while Gale is on air (no warning)", wrongMet.refused && wrongMet.status === 409 && /gale-meteorologist/.test(wrongMet.error) && writes() === 0, wrongMet);
+  const ungrounded = await lowerThird(met("gale"), { action: "set", headline: "Gusts to 70 mph pushing into Lubbock", details: "Lubbock, TX", alertIds: ["urn:wind"] });
+  check("met tool refuses a number that is not in the cited alert", ungrounded.refused && /70/.test(ungrounded.error), ungrounded);
+  const uncited = await lowerThird(met("gale"), { action: "set", headline: "Wind Advisory: gusts pushing into Lubbock", details: "Lubbock, TX" });
+  check("met tool refuses an alert name with no cited alert of that name", uncited.refused && /no cited alert/.test(uncited.error), uncited);
+  const expired = await lowerThird(met("gale"), { action: "set", headline: "Rotation weakening near Jackson", alertIds: ["urn:old"] });
+  check("met tool refuses a cited alert that is no longer in effect", expired.refused && /expired/.test(expired.error), expired);
+  const s1 = await lowerThird(met("gale"), { action: "set", headline: "Gusts to 60 mph pushing into Lubbock", details: "Lubbock, TX", alertIds: ["urn:wind"] });
+  check("met tool sets a grounded summary and takes it live on its own tab (clear, stage, go)", s1.ok && s1.live && hub.live.some((o) => o.id === "lower-third") && hub.liveOverlayProps["lower-third"].headline === "Gusts to 60 mph pushing into Lubbock" && s1.tab === "purple" && sent.filter(([c]) => c.startsWith("tab.")).map(([c]) => c).join() === "tab.clear,tab.stage,tab.go", s1);
+  const n1 = writes();
+  clock += 3000;
+  const dup = await lowerThird(met("gale"), { action: "set", headline: "Gusts to 60 mph pushing into Lubbock", details: "Lubbock, TX", alertIds: ["urn:wind"] });
+  check("met tool skips an identical update (nothing sent)", dup.ok && dup.unchanged && writes() === n1, dup);
+  const soon = await lowerThird(met("gale"), { action: "set", headline: "Damaging winds pushing into Lubbock", details: "Lubbock, TX", alertIds: ["urn:wind"] });
+  check("met tool rate limit: a second change within 20 s is refused (429, retryAfterMs)", soon.refused && soon.status === 429 && soon.retryAfterMs > 0 && writes() === n1, soon);
+  clock += 18_000;
+  const later = await lowerThird(met("gale"), { action: "set", headline: "Damaging winds pushing into Lubbock", details: "Lubbock, TX", alertIds: ["urn:wind"] });
+  check("... and allowed after 20 s", later.ok && hub.liveOverlayProps["lower-third"].headline === "Damaging winds pushing into Lubbock", later);
+  clock += 2000;
+  const galeWarn = await lowerThird(met("gale"), { action: "set", headline: "Rotation heading for Jackson", details: "Jackson, AL", alertType: "Tornado Warning", alertIds: ["urn:tor"] });
+  check("Gale's meteorologist cannot set a warning lower third (Cheif's meteorologist's)", galeWarn.refused && /cheif-meteorologist/.test(galeWarn.error), galeWarn);
+  const warn = await lowerThird(met("cheif"), { action: "set", headline: "Tornado Warning: rotation near Jackson", details: "Jackson, AL", alertType: "Tornado Warning", alertIds: ["urn:tor"] });
+  check("a new warning goes up at once, inside the 20 s window (Cheif's meteorologist)", warn.ok && hub.liveOverlayProps["lower-third"].alertType === "Tornado Warning", warn);
+  clock += 2000;
+  const galeOver = await lowerThird(met("gale"), { action: "set", headline: "Damaging winds still hitting Lubbock", details: "Lubbock, TX", alertIds: ["urn:wind"] });
+  const galeClear = await lowerThird(met("gale"), { action: "clear" });
+  check("while a warning lower third is live, Gale's meteorologist can neither replace nor clear it", galeOver.refused && galeClear.refused && hub.liveOverlayProps["lower-third"].alertType === "Tornado Warning", [galeOver, galeClear]);
+  const sameWarnSoon = await lowerThird(met("cheif"), { action: "set", headline: "Rotation moving toward Jackson", details: "Jackson, AL", alertType: "Tornado Warning", alertIds: ["urn:tor"] });
+  check("an update to the same warning inside 20 s is held back", sameWarnSoon.refused && sameWarnSoon.status === 429, sameWarnSoon);
+  const second = await lowerThird(met("cheif"), { action: "set", headline: "Second rotating storm near Selma", details: "Dallas County, AL", alertType: "Tornado Warning", alertIds: ["urn:tor2"] });
+  check("... but another new warning is not", second.ok, second);
+  const clr = await lowerThird(met("cheif"), { action: "clear" });
+  check("Cheif's meteorologist clears it (live.hide), never held back", clr.ok && clr.cleared && !hub.live.some((o) => o.id === "lower-third"), clr);
+  const clr2 = await lowerThird(met("gale"), { action: "clear" });
+  check("clearing when nothing is up is a no-op", clr2.ok && clr2.unchanged, clr2);
+}
+
+// ---------------------------------------------------------------------------
+// 10. Alert box auto-hide (ALERT_BOX_SECONDS), through the real alert sync
+console.log("\n10. Alert box auto-hide (ALERT_BOX_SECONDS)");
 {
   const { createAlertSync, DEFAULTS: SYNC_DEFAULTS } = await import("../lib/alerts/sync.mjs");
   const { parseArea } = await import("../lib/alerts/area.mjs");

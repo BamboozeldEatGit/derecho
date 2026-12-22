@@ -467,9 +467,11 @@ speaker is fixed by the agent.
 - **On air only.** Each call first reads `voice.status`; the presenter who is
   not on air gets a refusal ("gale is not on air (on air: cheif). Only the
   presenter on air may use the overlay tools.") and nothing is sent.
-- **NWS names only.** A lower third whose headline names an alert must be the
-  NWS name exactly ("Tornado Warning"), with nothing added ("(Updated)",
-  "Expired"); `overlay_stage` refuses anything else.
+- **Not the lower third.** The meteorologists run it (below). `overlay_list`
+  lists it under `meteorologistOverlays` (read-only), `overlay_stage` refuses
+  it ("The meteorologists run the lower third; presenters don't stage, change
+  or hide it."), and `overlay_take` (and `speak`'s `takeTab`) refuses a tab
+  that would put it on or off air or change its props.
 - **Editorial only.** Data overlays are `radar`, `alert-counter`,
   `alert-ticker`, `alert-box`, `new-alert-box`, `bug`, `bug-time`, any id
   that looks like radar, alert, ticker, counter or bug data (when unsure it
@@ -477,9 +479,59 @@ speaker is fixed by the agent.
   them. `overlay_take` refuses a tab that would put a data overlay on or off
   air or change its live props (Hussain's `tab.go` rule keeps everything the
   tab does not mention).
-- There are no designed editorial overlays yet, so every other registered
-  overlay counts as editorial. No `live.patch`, `live.hide` or `tab.clear`
-  wrapper yet, and no pinned-overlays wrapper (waiting on Hussain).
+- Every other registered overlay counts as editorial (today: `camera`). No
+  `live.patch`, `live.hide` or `tab.clear` wrapper for presenters, and no
+  pinned-overlays wrapper (waiting on Hussain).
+
+## Lower third: the meteorologists' `lower_third`
+
+Hussain, 2026-12-22: the lower third summarizes what is happening right now
+("Damaging winds pushing into Lubbock"), not the bare alert name, and the
+background meteorologists own it, not the presenters. Both meteorologists have
+`lower_third` (`agents/<met>/agent/tools/lower_third.ts`, logic in
+`lib/show-runner/lower-third.mjs`), through the hub with the agent key.
+
+- `action: "set"` puts it on air or updates it: `tab.clear` + `tab.stage`
+  (the lower third only) + `tab.go` on the meteorologists' own tab
+  (`LOWER_THIRD_TAB`, default `purple`; presenters never use it), so nothing
+  else in any tab moves. Props: `headline`, `details` (the place), `alertType`
+  (tile colour and icon, the NWS colours), `showTime`; `alertIds` cites the
+  alerts it is about. `action: "clear"` is `live.hide lower-third`.
+- **Who edits when** (one owner at a time): warnings and emergencies are
+  Cheif's meteorologist's, the same split as briefings. A lower third whose
+  `alertType` is a Warning or Emergency, and anything while one is on air,
+  can only be set, changed or cleared by `cheif-meteorologist`. Otherwise
+  the meteorologist whose presenter is on air (`voice.status`) runs it. The
+  other gets a 409 refusal naming the owner, and nothing is sent.
+- **Pace:** one change per 20 s across both meteorologists
+  (`LOWER_THIRD_MIN_INTERVAL_MS`, shared through `.lower-third-state.json`,
+  `LOWER_THIRD_STATE_FILE`, `off` for memory only), unless the change is a new
+  warning (a Warning or Emergency `alertType` citing an alert id the last
+  change did not). A refusal is a 429 with `retryAfterMs`. An update identical
+  to what is live is skipped (`unchanged: true`, nothing sent). A clear is
+  never held back.
+- **Headline rule** (`headlineProblem` in `lib/show-runner/overlays.mjs`, plus
+  grounding in `lowerThirdProblem`):
+  - a short present-tense summary, at most 48 characters (`HEADLINE_MAX_CHARS`:
+    one line at Geist Medium 30 beside the place and time chips; the bar drops
+    the time, then the place, before it would ever cut the headline), one line;
+  - never only an alert name: with the alert names taken out, at least two
+    words of its own remain ("Wind Advisory", "Wind Advisory for Lubbock"
+    are refused);
+  - an alert name in it is the exact NWS name (the 111 NWS events in
+    `lib/overlays/nws-colors.json`, plus Tornado / Flash Flood Emergency), with
+    nothing added: brackets and status words ("Updated", "Expired",
+    "Cancelled", "Extended"...) are refused anywhere in a headline that names
+    an alert, and "New", "Now", "Continues", hazard words ("Severe Storm
+    Warning") right next to the name are refused; a lower-case or mangled name
+    ("wind advisory", "Severe T-storm Warning") is refused;
+  - grounded: every cited alert must be in effect in the alert sync
+    (`alerts.fact`, else the sync's in-effect list); an alert name in the
+    headline, and a set `alertType`, need a cited alert of that name; numbers
+    are allowed only when they appear in a cited alert (digits compared with
+    separators dropped, so "4:45" matches "445"); radar and SPC numbers stay
+    in the spoken briefing;
+  - the place goes in `details` (at most 40 characters).
 
 ## Environment
 
@@ -621,7 +673,8 @@ of `npm run dev:replay` and set `VOICE_MODE` as you like.
   stub presenters, `/brief` auth, the on-air switch through the hub;
 - overlay tools against the real hub: refusal off air, data overlays refused
   on stage and on take (on, off, or props changed), editorial take keeps data
-  overlays exactly as they were;
+  overlays exactly as they were; a presenter's lower third refused; the
+  meteorologists' `lower_third` set and clear through the hub;
 - Cheif's queue: severity order (a Tornado Warning before a Severe
   Thunderstorm Warning that arrived first), one warning per message, one at a
   time, a reminder then the template when no line came, ends forwarded (an
@@ -629,7 +682,9 @@ of `npm run dev:replay` and set `VOICE_MODE` as you like.
   the switch, the handback with Cheif's line, Gale's rotating segments and the
   meteorologist ask, a newer update replacing a queued one;
 - agent folders: presenter tools present (speak ends the turn; Gale has no
-  urgent priority), no meteorologist `instructions.md` or skill changed;
+  urgent priority), meteorologists have `lower_third` and presenters do not,
+  no meteorologist `instructions.md` or skill changed beyond the approved
+  lower-third lines (2026-12-22);
 - restarts, on the real replay split at the v2 restart point (7:33:30 PM):
   without the state file only Bledsoe's end reaches Cheif (the v2 bug); with
   it the four lost ends do, nothing read before is read again as new, an end
@@ -650,4 +705,6 @@ sheets, `alert.end` and the hub's `alerts.fact` / `alerts.recap` /
 `alerts.clock` / `alerts.synced` / `guard.context` and a blocked `voice.speak`;
 `npm run test:weather` covers `nws_alert` on the sync clock and SPC products
 for the replay time; `npm run test:agent` covers takes tied to their line;
-`npm run test:overlays` the headline rule.
+`npm run test:overlays` the headline rule (summary accepted, bare and mangled
+alert names refused, invented numbers refused), presenters refused on the
+lower third, and `lower_third`'s owner, rate limit, dedupe and grounding.
