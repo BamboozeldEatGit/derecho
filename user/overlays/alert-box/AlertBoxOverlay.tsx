@@ -8,6 +8,9 @@
 // It shows the most severe queued new warning from the alert sync, one at a
 // time. Motion (65:5017): enters sliding down from above the top edge with a
 // fade, exits sliding up with a fade; the next alert follows the exit.
+// Texture (Figma 96:3419): a dot matrix in the alert colour on the right of
+// the box, fading out diagonally toward the left and top, clipped to the
+// box radius, behind the content. Static.
 // It never covers the counter: when the counter reaches under it, the box
 // drops below the counter (still top centre). Nothing to show: nothing drawn.
 
@@ -16,6 +19,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import type { AnimationPhase } from "@/user/overlays/registry";
 import Stage1080 from "@/user/overlays/shared/Stage1080";
 import DerechoIcon from "@/user/overlays/shared/DerechoIcon";
+import DotMatrix from "@/user/overlays/shared/DotMatrix";
 import { COLOR, STALE_STYLE, boxContent, dataState } from "@/lib/overlays/format.mjs";
 import { useOverlayData } from "@/lib/overlays/useOverlayData";
 import "@/user/overlays/shared/overlays.css";
@@ -38,6 +42,8 @@ export const BOX_TOP = 54;
 export const BOX_TOP_BELOW_COUNTER = 54 + 32 + 16;
 export const BOX_MAX_WIDTH = 1120;
 const PAD = 24;
+/** Dot-matrix texture on the right of the box (Figma 96:3419): 10 px pitch, 8 px cells. */
+export const BOX_TEXTURE = { width: 180, height: 196, pitch: 10, cell: 8 } as const;
 
 const CHIP = {
   height: 32,
@@ -68,8 +74,15 @@ export function AlertBoxCard({ box, place }: { box: BoxContent; place: string | 
         background: COLOR.surface,
         border: `1px solid ${COLOR.border}`,
         borderRadius: 12,
+        position: "relative",
+        isolation: "isolate",
       }}
     >
+      <div aria-hidden data-part="texture" style={{ position: "absolute", inset: 0, borderRadius: 11, overflow: "hidden", zIndex: -1, pointerEvents: "none" }}>
+        <div style={{ position: "absolute", right: 0, bottom: 0 }}>
+          <DotMatrix color={box.color} fade="diagonal" {...BOX_TEXTURE} />
+        </div>
+      </div>
       <div style={{ display: "flex", alignItems: "center", gap: 12, height: 36 }}>
         <div data-part="icon-tile" style={{ width: 36, height: 36, borderRadius: 8, background: box.color, display: "flex", alignItems: "center", justifyContent: "center", flex: "none" }}>
           <DerechoIcon name={box.icon} size={24} color={COLOR.black} />
