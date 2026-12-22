@@ -6,6 +6,8 @@ Every command is one request with this body. Your overlay tools build it for you
 { "command": "<name>", "args": { }, "idempotencyKey": "<unique key>" }
 ```
 
+THE LOWER THIRD IS THE METEOROLOGISTS': the lower-third examples below show the hub's commands only; you never stage, patch, take or hide it.
+
 IDS AND PROP NAMES BELOW ARE PLACEHOLDERS. `lower-third`, `headline`, `tone`, `Main`, `Alerts` are examples only. Use the ids, props and scene names that `overlays.list` and your tool descriptions give you in this session.
 
 Every success has `"ok": true`. Every failure has `"ok": false`, an `"error"` message and an HTTP status (see the error table in SKILL.md).

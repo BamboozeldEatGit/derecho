@@ -203,6 +203,26 @@ the default transition, so it plays on every switch; there is no separate
 transition command. The presenters' instructions and skills are not changed in this PR;
 the proposed text is in the PR description.
 
+### Scene policy (show runner)
+
+The show runner also moves the program scene with the alerts
+(`lib/show-runner/scene-policy.mjs`), through the same `obs.scene` with the
+agent key, so `AGENT_ALLOWED_SCENES` and the operator's freeze still decide.
+First match wins: Cheif starts reading a new warning -> Warning Focus (at
+once, skipping the rate limit); Cheif has warning work -> no change; two or
+more warnings -> Split View; one warning -> Warning Focus; Gale on the SPC
+outlook / discussions segment -> Outlook; no watches or warnings -> Quiet
+Weather; watches only -> Radar Wide. Never Multi-Cam or Standby.
+
+- At most one switch per `SCENE_MIN_SECONDS` (20); a refused switch counts,
+  so a 403 is not retried every tick. It looks every 2 s (hub `alerts.recap`,
+  then `obs.program` / `obs.scene` only when a scene is called for).
+- It does not fight the presenters or the operator: when the program scene is
+  not the one it last put up, it holds that scene until the alerts change (a
+  new warning read by Cheif is the exception). The same holds for the scene on
+  program when the runner starts.
+- Nothing while the operator has Agent Mode frozen. `SCENE_POLICY=off` turns it off.
+
 ## Data rules
 
 - Nothing on these pages is made up: no data, nothing drawn or an honest

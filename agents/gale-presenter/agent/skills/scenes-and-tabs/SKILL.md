@@ -16,21 +16,21 @@ The hub has five preview tabs: `green`, `yellow`, `blue`, `purple`, `red`. Each 
 | red | Alerts: active warnings, emergencies and breaking alert coverage. |
 | yellow | Secondary segments, if the producers have set it up |
 | blue | Replays, if the producers have set it up |
-| purple | Graphics and lower thirds, if the producers have set it up |
+| purple | The meteorologists' lower third tab. Never stage into it |
 
 Derecho's rule: green is the normal show and red is for alerts. Use yellow, blue and purple only when `state.get` and your tool description show they are set up for that use, or the producers tell you to. When unsure, use green or red.
 
 ## Going to red for an alert
 1. A warning or emergency is in your briefing and you are about to read it.
 2. `state.get`. Confirm the red tab holds every data overlay that is live now (for example the alert counter), so nothing drops off.
-3. `tab.stage` your alert lower third into red.
+3. `tab.stage` your alert graphic into red, if you have one (the meteorologists put up the lower third).
 4. `tab.go` red as you start reading the alert. The graphic and your words should arrive together.
 
 ## Back to green
 1. All warnings you were covering have expired or been cancelled, and you have said so on air.
-2. `live.hide` the alert lower third.
-3. Stage a true normal-show lower third into green if you need one, run the same data-overlay check, and `tab.go` green.
-4. If another warning is still active, stay on red and switch the lower third to that warning instead.
+2. The meteorologists clear or change the lower third; you leave it alone.
+3. Stage a true normal-show graphic into green if you need one, run the same data-overlay check, and `tab.go` green.
+4. If another warning is still active, stay on red.
 
 Do not flip between tabs for effect. At most one `tab.go` every 2 seconds is allowed, and viewers need time to read.
 

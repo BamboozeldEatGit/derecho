@@ -26,7 +26,7 @@ Plain text. No markdown tables, no emojis, no hype words. Units °F, mph, inches
 2. **Copy, don't paraphrase,** the official alert name, the counties and the end time. Convert the time to local with zone (`units-and-times`). Use `ends`, not `expires` (`nws-alerts`).
 3. **One action per alert**, taken from the alert's `instruction` or `safety-actions`. Starts with a verb.
 4. **Two to four details**, each one checkable: source, time and observed or forecast. Numbers come only from data you read this session.
-5. **Overlay hint only when it matches the data.** Lower third: sentence case (official alert names keep their capitals), under 60 characters, place then what's happening ("Cedar Hollow County: Tornado Warning until 4:45 PM"). Say if it is an alert topic. You never drive overlays.
+5. **Overlay hint only when it matches the data.** Lower third: sentence case (official alert names keep their capitals), under 60 characters, place then what's happening ("Cedar Hollow County: Tornado Warning until 4:45 PM"). Say if it is an alert topic. You run only the lower third, with `lower_third` (see your instructions).
 6. **Confidence and gaps every time.** Name stale data, failed tools, missing radar, unconfirmed reports. If nothing is missing, say "None known."
 7. **Updates say what changed.** Start with UPDATE, EXTENDED, CANCELLED or EXPIRED. Don't resend unchanged items.
 8. **A new warning jumps the queue.** Send it alone, at once, before anything else.

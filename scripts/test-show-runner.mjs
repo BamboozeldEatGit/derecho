@@ -30,6 +30,7 @@ import { mkdtempSync, writeFileSync, readFileSync as readFile, existsSync, readd
 import { tmpdir } from "node:os";
 import { hubCommand } from "../lib/show-runner/hub-command.mjs";
 import { overlayList, overlayStage, overlayTake, isDataOverlay } from "../lib/show-runner/overlays.mjs";
+import { lowerThird, createLowerThirdStore } from "../lib/show-runner/lower-third.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const REPLAY_DIR = join(ROOT, "test/fixtures/alerts/replay-2026-12-14-southeast");
@@ -541,7 +542,8 @@ async function endToEnd() {
       { id: "radar", name: "Radar", animation: { enter: 20, leave: 20 }, props: [{ key: "view", type: "string", default: "national" }] },
       { id: "alert-ticker", name: "Alert ticker", animation: { enter: 20, leave: 20 }, props: [] },
       { id: "alert-counter", name: "Alert counter", animation: { enter: 20, leave: 20 }, props: [] },
-      { id: "lower-third", name: "Lower third", animation: { enter: 20, leave: 20 }, props: [{ key: "headline", type: "string", default: "" }] },
+      { id: "lower-third", name: "Lower third", animation: { enter: 20, leave: 20 }, props: [{ key: "headline", type: "string", default: "" }, { key: "details", type: "string", default: "" }, { key: "alertType", type: "select", default: "none", options: [{ value: "none" }, { value: "Tornado Warning" }] }, { key: "icon", type: "string", default: "auto" }, { key: "showTime", type: "boolean", default: true }] },
+      { id: "graphic", name: "Graphic", animation: { enter: 20, leave: 20 }, props: [{ key: "headline", type: "string", default: "" }] },
     ],
   };
   const mock = createServer((req, res) => {
@@ -618,15 +620,15 @@ async function endToEnd() {
     const st0 = await cmd("state.get");
     check("refused calls changed nothing", JSON.stringify(st0.body.tabs.red.overlays) === "[]", st0.body.tabs.red);
     const list = await overlayList(ctx("cheif"));
-    check("overlay_list (on air): editorial = registered minus data; data overlays listed read-only", list.ok && list.editorial.map((o) => o.id).join() === "lower-third" && ["radar", "alert-ticker", "alert-counter"].every((id) => list.dataOverlays.includes(id)), list);
+    check("overlay_list (on air): editorial = registered minus data; data overlays listed read-only", list.ok && list.editorial.map((o) => o.id).join() === "graphic" && list.meteorologistOverlays?.join() === "lower-third" && ["radar", "alert-ticker", "alert-counter"].every((id) => list.dataOverlays.includes(id)), list);
     check("overlay_list shows the camera cut queue with how to cut to it", Array.isArray(list.cameraQueue?.entries) && typeof list.cameraQueue.note === "string", list.cameraQueue);
     const sData = await overlayStage(ctx("cheif"), { tab: "red", overlayId: "alert-counter" });
     const sRadar = await overlayStage(ctx("cheif"), { tab: "red", overlayId: "radar", props: { view: "okc" } });
     check("overlay_stage refuses data overlays (alert counter, radar)", !sData.ok && sData.refused && !sRadar.ok && sRadar.refused, [sData, sRadar]);
     const sUnknown = await overlayStage(ctx("cheif"), { tab: "red", overlayId: "made-up" });
     check("overlay_stage refuses an unregistered id", !sUnknown.ok && /Unknown overlay/.test(sUnknown.error));
-    const s1 = await overlayStage(ctx("cheif"), { tab: "red", overlayId: "lower-third", props: { headline: "Test headline" }, idempotencyKey: "cheif-t-1" });
-    check("overlay_stage stages an editorial overlay", s1.ok && s1.overlayId === "lower-third" && s1.enabled === true, s1);
+    const s1 = await overlayStage(ctx("cheif"), { tab: "red", overlayId: "graphic", props: { headline: "Test headline" }, idempotencyKey: "cheif-t-1" });
+    check("overlay_stage stages an editorial overlay", s1.ok && s1.overlayId === "graphic" && s1.enabled === true, s1);
     // Data overlays live (operator's doing): radar + counter go live through purple.
     await cmd("tab.stage", { tab: "purple", overlayId: "radar", props: { view: "national" } });
     await cmd("tab.stage", { tab: "purple", overlayId: "alert-counter" });
@@ -636,16 +638,16 @@ async function endToEnd() {
     const t1 = await overlayTake(ctx("cheif"), { tab: "red", animate: false, idempotencyKey: "cheif-t-2" });
     const st1 = await cmd("state.get");
     const live1 = st1.body.live.map((o) => o.id).sort();
-    check("overlay_take takes the editorial tab live; data overlays stay exactly as they were", t1.ok && JSON.stringify(live1) === JSON.stringify(["alert-counter", "lower-third", "radar"]) && st1.body.liveOverlayProps.radar?.view === "national", { t1, live1, props: st1.body.liveOverlayProps });
+    check("overlay_take takes the editorial tab live; data overlays stay exactly as they were", t1.ok && JSON.stringify(live1) === JSON.stringify(["alert-counter", "graphic", "radar"]) && st1.body.liveOverlayProps.radar?.view === "national", { t1, live1, props: st1.body.liveOverlayProps });
     // A tab that would change a data overlay is refused.
-    await cmd("tab.stage", { tab: "blue", overlayId: "lower-third", props: { headline: "B" } });
+    await cmd("tab.stage", { tab: "blue", overlayId: "graphic", props: { headline: "B" } });
     await cmd("tab.stage", { tab: "blue", overlayId: "alert-ticker" });
     await sleep(2100);
     const tb = await overlayTake(ctx("cheif"), { tab: "blue" });
-    await cmd("tab.stage", { tab: "yellow", overlayId: "lower-third", props: { headline: "Y" } });
+    await cmd("tab.stage", { tab: "yellow", overlayId: "graphic", props: { headline: "Y" } });
     await cmd("tab.stage", { tab: "yellow", overlayId: "alert-counter", enabled: false });
     const ty = await overlayTake(ctx("cheif"), { tab: "yellow" });
-    await cmd("tab.stage", { tab: "green", overlayId: "lower-third", props: { headline: "G" } });
+    await cmd("tab.stage", { tab: "green", overlayId: "graphic", props: { headline: "G" } });
     await cmd("tab.stage", { tab: "green", overlayId: "radar", props: { view: "dfw" } });
     const tg = await overlayTake(ctx("cheif"), { tab: "green" });
     const st2 = await cmd("state.get");
@@ -654,6 +656,17 @@ async function endToEnd() {
     check("... or change a data overlay's props (radar view)", !tg.ok && tg.refused && /radar \(props would change\)/.test(tg.error), tg);
     check("refused takes left live untouched", JSON.stringify(st2.body.live.map((o) => o.id).sort()) === JSON.stringify(live1) && st2.body.liveOverlayProps.radar?.view === "national");
     check("isDataOverlay is conservative (alert/radar/ticker/counter/bug ids)", isDataOverlay("alert-box") && isDataOverlay("bug-time") && isDataOverlay("severe-alert-crawl") && !isDataOverlay("lower-third"));
+    // The lower third is the meteorologists': presenters are refused, the met tool takes it live through the hub.
+    const pLt = await overlayStage(ctx("cheif"), { tab: "red", overlayId: "lower-third", props: { headline: "Damaging winds pushing into Lubbock" } });
+    check("presenter overlay_stage of the lower third is refused (the meteorologists run it)", !pLt.ok && pLt.refused && /meteorologists run the lower third/.test(pLt.error), pLt);
+    await sleep(2100);
+    const ltCtx = (met) => ({ met, command: (c, a, k) => paced({ url: HUB, key: "k", command: c, args: a, idempotencyKey: k }), store: createLowerThirdStore("off") });
+    const mSet = await lowerThird(ltCtx("cheif"), { action: "set", headline: "Storms building across north Texas", details: "Dallas, TX" });
+    const stM = await cmd("state.get");
+    check("met lower_third (real hub): on air with the summary; data overlays untouched", mSet.ok && stM.body.live.some((o) => o.id === "lower-third") && stM.body.liveOverlayProps["lower-third"]?.headline === "Storms building across north Texas" && stM.body.liveOverlayProps.radar?.view === "national" && stM.body.live.some((o) => o.id === "graphic"), { mSet, live: stM.body.live, props: stM.body.liveOverlayProps });
+    const mClr = await lowerThird(ltCtx("cheif"), { action: "clear" });
+    const stC = await cmd("state.get");
+    check("met lower_third clear (real hub): off air, everything else stays", mClr.ok && !stC.body.live.some((o) => o.id === "lower-third") && stC.body.live.some((o) => o.id === "radar"), { mClr, live: stC.body.live });
     // Back to Gale on air for the alert handoff.
     await new Promise((r) => ui.emit("voice:set-on-air", "gale", r));
 
@@ -1558,7 +1571,8 @@ console.log("\n5. Agent folders: tools added, meteorologist instructions and ski
   const pres = ["cheif-presenter", "gale-presenter"];
   const met = ["cheif-meteorologist", "gale-meteorologist"];
   check("presenters have overlay_list, overlay_stage, overlay_take", pres.every((a) => ["overlay_list.ts", "overlay_stage.ts", "overlay_take.ts"].every((f) => tools(a).includes(f))));
-  check("meteorologists have brief_presenter and no overlay tools", met.every((a) => tools(a).includes("brief_presenter.ts") && !tools(a).some((f) => f.startsWith("overlay_"))));
+  check("meteorologists have brief_presenter and lower_third, and no presenter overlay tools", met.every((a) => tools(a).includes("brief_presenter.ts") && tools(a).includes("lower_third.ts") && !tools(a).some((f) => f.startsWith("overlay_"))));
+  check("presenters do not have lower_third (the meteorologists run the lower third)", pres.every((a) => !tools(a).includes("lower_third.ts")));
   check("presenters do not have brief_presenter", pres.every((a) => !tools(a).includes("brief_presenter.ts")));
   let changed = "";
   try {
@@ -1572,8 +1586,11 @@ console.log("\n5. Agent folders: tools added, meteorologist instructions and ski
   // (speak tool, fact sheets, the speak guard, handoffs; approved by Hussain). The
   // meteorologists' instructions and skills stay as they were at 16d5936.
   const presenterPaths = (f) => /^agents\/(cheif|gale)-presenter\/agent\/(instructions\.md|skills\/)/.test(f);
-  changed = changed.split("\n").filter((f) => f && !presenterPaths(f)).join("\n");
-  check("no meteorologist instructions.md or skill changed since 16d5936", changed === "", changed);
+  // 2026-12-22 (approved by Hussain): the meteorologists run the lower third, so their
+  // instructions.md gained a short lower-third section and briefing-writing one line.
+  const lowerThirdPaths = (f) => /^agents\/(cheif|gale)-meteorologist\/agent\/(instructions\.md|skills\/briefing-writing\/SKILL\.md)$/.test(f);
+  changed = changed.split("\n").filter((f) => f && !presenterPaths(f) && !lowerThirdPaths(f)).join("\n");
+  check("no meteorologist instructions.md or skill changed since 16d5936 (beyond the approved lower-third lines)", changed === "", changed);
   check("presenters have the read-only alert_facts and active_recap tools", pres.every((a) => ["alert_facts.ts", "active_recap.ts", "speak.ts"].every((f) => tools(a).includes(f))));
   check("Gale has the read-only SPC and radar walk-through tools; Cheif does not need them", ["spc_outlook_summary.ts", "spc_discussions_summary.ts", "radar_walkthrough.ts"].every((f) => tools("gale-presenter").includes(f)));
   const { readFileSync: rf } = await import("node:fs");

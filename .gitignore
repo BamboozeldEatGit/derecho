@@ -34,3 +34,6 @@ agents/camera-scout/data/camera-audit.jsonl
 voice/kokoro/models/
 voice/kokoro/.venv/
 .voice-usage-*.json
+
+# the meteorologists' lower third pace across both processes (docs/SHOW-RUNNER.md, Lower third)
+.lower-third-state.json

@@ -441,7 +441,9 @@ try {
     // The presenters' instructions and skills changed on purpose after 8a225fa (speak tool,
     // fact sheets, speak guard, handoffs; 2026-12-20 rehearsals, approved by Hussain).
     const presenterPath = (f) => /^agents\/(cheif|gale)-presenter\/agent\/(instructions\.md|skills\/)/.test(f);
-    changed = changed.split("\n").filter((f) => f && !presenterPath(f)).join("\n");
+    // 2026-12-22 (approved by Hussain): the meteorologists' lower-third section and one briefing-writing line.
+    const lowerThirdPath = (f) => /^agents\/(cheif|gale)-meteorologist\/agent\/(instructions\.md|skills\/briefing-writing\/SKILL\.md)$/.test(f);
+    changed = changed.split("\n").filter((f) => f && !presenterPath(f) && !lowerThirdPath(f)).join("\n");
     check("the meteorologists' skills and instructions are unchanged", changed === "", changed);
     const scoutTools = readdirSync(join(ROOT, "agents/camera-scout/agent/tools"));
     const nwsSrc = readFileSync(join(ROOT, "agents/camera-scout/agent/tools/nws_alert.ts"), "utf8");

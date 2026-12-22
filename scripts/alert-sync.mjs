@@ -9,7 +9,8 @@
 //
 // Env: NWS_USER_AGENT (required for live), ALERT_AREA (CONUS | ALL | "OK,TX"),
 // ALERT_POLL_SECONDS (45), ALERT_TIMEZONE (America/Chicago), ALERT_SYNC_HUB_URL
-// (http://localhost:3002), ALERT_SYNC_KEY (optional), ALERT_SYNC (off disables).
+// (http://localhost:3002), ALERT_SYNC_KEY (optional), ALERT_SYNC (off disables),
+// ALERT_BOX_SECONDS (5; how long a new alert stays in the box, 0 = 10 minutes).
 
 import { createWeatherClient } from "../lib/weather/http.mjs";
 import { parseArea, activeAlertsUrlFor } from "../lib/alerts/area.mjs";
@@ -78,6 +79,7 @@ if ((process.env.ALERT_SYNC || "").toLowerCase() === "off" && !flag("replay")) {
     speed,
     pollMs,
     timeZone,
+    alertBoxSeconds: process.env.ALERT_BOX_SECONDS != null && process.env.ALERT_BOX_SECONDS !== "" ? Number(process.env.ALERT_BOX_SECONDS) : undefined,
     onTick,
     log,
     publish(data) {
