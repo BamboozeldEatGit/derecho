@@ -158,7 +158,7 @@ const defaultState: AppState = {
   })),
   live: overlays.map((o) => ({
     id: o.id,
-    enabled: false,
+    enabled: !!o.defaultLive,
     offsetX: 0,
     offsetY: 0,
   })),
@@ -195,7 +195,8 @@ function createStore() {
         }),
         live: ids.map((id) => {
           const found = parsed.live?.find((s) => s.id === id);
-          return found ?? { id, enabled: false, offsetX: 0, offsetY: 0 };
+          // An overlay added since this state was saved starts as its registry says (defaultLive).
+          return found ?? { id, enabled: !!overlays.find((o) => o.id === id)?.defaultLive, offsetX: 0, offsetY: 0 };
         }),
         keybinds: parsed.keybinds ?? {},
         previewOverlayProps: parsed.previewOverlayProps ? mergeOverlayProps(parsed.previewOverlayProps, d) : JSON.parse(JSON.stringify(d)),

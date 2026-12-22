@@ -1,0 +1,19 @@
+<svg width="308" height="308" viewBox="0 0 308 308" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Character=Cheif, Expression=Excited">
+<circle id="Ring" cx="154" cy="154" r="128.333" fill="#011B16"/>
+<circle id="Orb" cx="154" cy="154" r="92.2396" fill="url(#paint0_radial_46_15089)"/>
+<g id="Eyes">
+<ellipse id="Ellipse" cx="121.516" cy="163.625" rx="16.8437" ry="21.6562" fill="#0A0A0A"/>
+<circle id="Ellipse_2" cx="121.997" cy="152.556" r="3.00781" fill="white"/>
+<ellipse id="Ellipse_3" cx="185.281" cy="157.609" rx="16.8437" ry="21.6562" fill="#0A0A0A"/>
+<circle id="Ellipse_4" cx="185.763" cy="146.541" r="3.00781" fill="white"/>
+</g>
+</g>
+<defs>
+<radialGradient id="paint0_radial_46_15089" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(117.104 113.415) scale(108.517)">
+<stop stop-color="#A8EACC"/>
+<stop offset="0.5" stop-color="#4ADB94"/>
+<stop offset="1" stop-color="#3FC985"/>
+</radialGradient>
+</defs>
+</svg>

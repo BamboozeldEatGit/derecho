@@ -1,0 +1,672 @@
+{
+ "source": "Figma g8XfnnEMf3jwJkGEzMCWJm: states 6:21 Cheif, 6:22 Cheif w/ pointer collapse, 6:26 Cheif w/ pointer out (Youtube page; orb raster 6:19 measured); other faces from Crew 46:15203",
+ "frame": 256,
+ "disc": {
+  "cx": 128,
+  "cy": 128,
+  "r": 128,
+  "fill": "#011B16"
+ },
+ "orb": {
+  "cx": 127.386,
+  "cy": 127.5,
+  "r": 93.291
+ },
+ "gradient": {
+  "cx": 78.875,
+  "cy": 67.794,
+  "r": 168.829
+ },
+ "orbStops": {
+  "cheif": [
+   {
+    "offset": 0,
+    "color": "#B6EDD4"
+   },
+   {
+    "offset": 0.442,
+    "color": "#64D9A5"
+   },
+   {
+    "offset": 1,
+    "color": "#3DCF8D"
+   }
+  ],
+  "gale": [
+   {
+    "offset": 0,
+    "color": "#B6D4ED"
+   },
+   {
+    "offset": 0.442,
+    "color": "#64A5D9"
+   },
+   {
+    "offset": 1,
+    "color": "#3D8DCF"
+   }
+  ],
+  "angry": [
+   {
+    "offset": 0,
+    "color": "#F6B3AC"
+   },
+   {
+    "offset": 0.442,
+    "color": "#E5534B"
+   },
+   {
+    "offset": 1,
+    "color": "#C2403A"
+   }
+  ]
+ },
+ "rim": {
+  "coming": 101,
+  "out": 95,
+  "blur": 2.7,
+  "stops": {
+   "cheif": [
+    "#93C4AC",
+    "#4ADB94"
+   ],
+   "gale": [
+    "#93ACC4",
+    "#4A94DB"
+   ],
+   "angry": [
+    "#C9A3A0",
+    "#E5534B"
+   ]
+  }
+ },
+ "pointer": {
+  "d": "M180.976 268.67C176.022 279.694 162.295 283.542 152.331 276.701L108.344 246.497C100.718 241.26 105.768 229.332 114.836 231.164C141.581 236.568 169.294 228.798 189.332 210.278C196.126 203.998 206.642 211.562 202.849 220L180.976 268.67Z",
+  "aimDeg": 75.011,
+  "tipR": 156.717,
+  "baseR": 102.576,
+  "gradient": {
+   "x1": 146.964,
+   "y1": 202.457,
+   "x2": 171.463,
+   "y2": 289.838
+  },
+  "stops": {
+   "cheif": [
+    "#A7E9CB",
+    "#4BD295"
+   ],
+   "gale": [
+    "#A7CBE9",
+    "#4B95D2"
+   ]
+  },
+  "stroke": {
+   "color": "#FFFFFF",
+   "insideWidth": 4
+  }
+ },
+ "eyeCy": 135.678,
+ "eyes": {
+  "cheif": {
+   "angry": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M77.496 120.199L106.7 132.367",
+      "stroke-width": 12.168,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "stroke": "#0A0A0A"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M146.855 126.283L176.06 114.115",
+      "stroke-width": 12.168,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "stroke": "#0A0A0A"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M84.797 146.969H104.266",
+      "stroke-width": 12.168,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "stroke": "#0A0A0A"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M149.289 140.885H168.758",
+      "stroke-width": 12.168,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "stroke": "#0A0A0A"
+     }
+    }
+   ],
+   "determined": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M79.929 129.933L106.7 142.102",
+      "stroke-width": 14.602,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "stroke": "#0A0A0A"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M146.855 136.018L173.626 123.85",
+      "stroke-width": 14.602,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "stroke": "#0A0A0A"
+     }
+    }
+   ],
+   "excited": [
+    {
+     "tag": "ellipse",
+     "attrs": {
+      "cx": 94.532,
+      "cy": 137.235,
+      "rx": 17.036,
+      "ry": 21.903,
+      "fill": "#0A0A0A"
+     }
+    },
+    {
+     "tag": "circle",
+     "attrs": {
+      "cx": 95.018,
+      "cy": 126.04,
+      "r": 3.042,
+      "fill": "white"
+     }
+    },
+    {
+     "tag": "ellipse",
+     "attrs": {
+      "cx": 159.024,
+      "cy": 131.15,
+      "rx": 17.036,
+      "ry": 21.903,
+      "fill": "#0A0A0A"
+     }
+    },
+    {
+     "tag": "circle",
+     "attrs": {
+      "cx": 159.511,
+      "cy": 119.956,
+      "r": 3.042,
+      "fill": "white"
+     }
+    }
+   ],
+   "happy": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M81.146 143.319C90.069 129.528 98.993 129.528 107.917 143.319",
+      "stroke-width": 13.385,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "stroke": "#0A0A0A"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M145.639 137.235C154.562 123.444 163.486 123.444 172.409 137.235",
+      "stroke-width": 13.385,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "stroke": "#0A0A0A"
+     }
+    }
+   ],
+   "laughing": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M83.579 125.067L104.266 137.235L83.579 149.403",
+      "stroke-width": 13.385,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "stroke": "#0A0A0A"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M169.975 118.982L149.289 131.15L169.975 143.319",
+      "stroke-width": 13.385,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "stroke": "#0A0A0A"
+     }
+    }
+   ],
+   "neutral": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M102.742 131.067L107.487 151.456",
+      "stroke": "#0A0A0A",
+      "stroke-width": 16.929,
+      "stroke-linecap": "round"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M151.24 119.9L155.985 140.288",
+      "stroke": "#0A0A0A",
+      "stroke-width": 16.929,
+      "stroke-linecap": "round"
+     }
+    }
+   ],
+   "sleepy": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M81.146 140.885C90.069 151.431 98.993 151.431 107.917 140.885",
+      "stroke-width": 13.385,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "stroke": "#0A0A0A"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M145.639 134.801C154.562 145.347 163.486 145.347 172.409 134.801",
+      "stroke-width": 13.385,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "stroke": "#0A0A0A"
+     }
+    }
+   ],
+   "surprised": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M89.664 110.464L99.399 164.005",
+      "stroke-width": 13.385,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "stroke": "#0A0A0A"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M154.157 104.38L163.891 157.921",
+      "stroke-width": 13.385,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "stroke": "#0A0A0A"
+     }
+    }
+   ],
+   "thinking": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M81.146 142.102H107.917",
+      "stroke-width": 13.385,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "stroke": "#0A0A0A"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M154.157 101.946L163.891 140.885",
+      "stroke-width": 13.385,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "stroke": "#0A0A0A"
+     }
+    }
+   ],
+   "wink": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M89.664 112.897L99.399 161.571",
+      "stroke-width": 13.385,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "stroke": "#0A0A0A"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M145.639 137.235C154.562 123.444 163.486 123.444 172.409 137.235",
+      "stroke-width": 13.385,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "stroke": "#0A0A0A"
+     }
+    }
+   ],
+   "worried": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M101.832 117.765L92.097 156.704",
+      "stroke-width": 13.385,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "stroke": "#0A0A0A"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M151.722 111.681L161.457 150.62",
+      "stroke-width": 13.385,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "stroke": "#0A0A0A"
+     }
+    }
+   ]
+  },
+  "gale": {
+   "angry": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M77.496 120.199L106.7 132.368",
+      "stroke-width": 12.168,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "stroke": "#0A0A0A"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M146.855 126.283L176.06 114.115",
+      "stroke-width": 12.168,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "stroke": "#0A0A0A"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M84.797 146.969H104.266",
+      "stroke-width": 12.168,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "stroke": "#0A0A0A"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M149.289 140.885H168.758",
+      "stroke-width": 12.168,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "stroke": "#0A0A0A"
+     }
+    }
+   ],
+   "determined": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M79.929 129.933L106.7 142.103",
+      "stroke-width": 14.602,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "stroke": "#0A0A0A"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M146.855 136.018L173.626 123.85",
+      "stroke-width": 14.602,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "stroke": "#0A0A0A"
+     }
+    }
+   ],
+   "excited": [
+    {
+     "tag": "ellipse",
+     "attrs": {
+      "cx": 94.532,
+      "cy": 137.235,
+      "rx": 17.036,
+      "ry": 21.903,
+      "fill": "#0A0A0A"
+     }
+    },
+    {
+     "tag": "circle",
+     "attrs": {
+      "cx": 95.018,
+      "cy": 126.04,
+      "r": 3.042,
+      "fill": "white"
+     }
+    },
+    {
+     "tag": "ellipse",
+     "attrs": {
+      "cx": 159.024,
+      "cy": 131.15,
+      "rx": 17.036,
+      "ry": 21.903,
+      "fill": "#0A0A0A"
+     }
+    },
+    {
+     "tag": "circle",
+     "attrs": {
+      "cx": 159.511,
+      "cy": 119.956,
+      "r": 3.042,
+      "fill": "white"
+     }
+    }
+   ],
+   "happy": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M81.146 143.319C90.069 129.528 98.993 129.528 107.917 143.319",
+      "stroke-width": 13.385,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "stroke": "#0A0A0A"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M145.639 137.235C154.562 123.444 163.486 123.444 172.409 137.235",
+      "stroke-width": 13.385,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "stroke": "#0A0A0A"
+     }
+    }
+   ],
+   "laughing": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M83.579 125.067L104.266 137.235L83.579 149.403",
+      "stroke-width": 13.385,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "stroke": "#0A0A0A"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M169.975 118.982L149.289 131.15L169.975 143.319",
+      "stroke-width": 13.385,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "stroke": "#0A0A0A"
+     }
+    }
+   ],
+   "neutral": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M102.742 131.067L107.487 151.456",
+      "stroke": "#0A0A0A",
+      "stroke-width": 16.929,
+      "stroke-linecap": "round"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M151.24 119.9L155.985 140.288",
+      "stroke": "#0A0A0A",
+      "stroke-width": 16.929,
+      "stroke-linecap": "round"
+     }
+    }
+   ],
+   "sleepy": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M81.146 140.885C90.069 151.431 98.993 151.431 107.917 140.885",
+      "stroke-width": 13.385,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "stroke": "#0A0A0A"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M145.639 134.801C154.562 145.347 163.486 145.347 172.409 134.801",
+      "stroke-width": 13.385,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "stroke": "#0A0A0A"
+     }
+    }
+   ],
+   "surprised": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M89.664 110.464L99.399 164.005",
+      "stroke-width": 13.385,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "stroke": "#0A0A0A"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M154.157 104.38L163.891 157.921",
+      "stroke-width": 13.385,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "stroke": "#0A0A0A"
+     }
+    }
+   ],
+   "thinking": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M81.146 142.102H107.917",
+      "stroke-width": 13.385,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "stroke": "#0A0A0A"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M154.157 101.946L163.891 140.885",
+      "stroke-width": 13.385,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "stroke": "#0A0A0A"
+     }
+    }
+   ],
+   "wink": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M89.664 112.897L99.399 161.571",
+      "stroke-width": 13.385,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "stroke": "#0A0A0A"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M145.639 137.235C154.562 123.444 163.486 123.444 172.409 137.235",
+      "stroke-width": 13.385,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "stroke": "#0A0A0A"
+     }
+    }
+   ],
+   "worried": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M101.832 117.765L92.097 156.704",
+      "stroke-width": 13.385,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "stroke": "#0A0A0A"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M151.722 111.681L161.457 150.62",
+      "stroke-width": 13.385,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "stroke": "#0A0A0A"
+     }
+    }
+   ]
+  }
+ }
+}

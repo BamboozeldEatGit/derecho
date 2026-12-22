@@ -1,0 +1,32 @@
+<svg width="256" height="281" viewBox="0 0 256 281" fill="none" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<rect width="256" height="256" rx="128" fill="#011B16"/>
+<g filter="url(#filter0_f_6_26)">
+<circle cx="128" cy="128" r="95" fill="url(#paint0_linear_6_26)"/>
+</g>
+<rect x="11" y="11" width="233" height="233" fill="url(#pattern0_6_26)"/>
+<use xlink:href="#stroke0_6_26" fill="url(#paint1_linear_6_26)"/>
+<mask id="stroke1_6_26" fill="white">
+<use xlink:href="#stroke0_6_26"/>
+</mask>
+<path d="M114.836 231.164C141.581 236.568 169.294 228.798 189.332 210.278C196.126 203.998 206.642 211.562 202.849 220L180.976 268.67C176.022 279.694 162.295 283.542 152.331 276.701L108.344 246.497C100.718 241.26 105.768 229.332 114.836 231.164Z" stroke-width="8" stroke="white" mask="url(#stroke1_6_26)"/>
+<defs>
+<filter id="filter0_f_6_26" x="27.6" y="27.6" width="200.8" height="200.8" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+<feFlood flood-opacity="0" result="BackgroundImageFix"/>
+<feBlend mode="normal" in="SourceGraphic" in2="BackgroundImageFix" result="shape"/>
+<feGaussianBlur stdDeviation="2.7" result="effect1_foregroundBlur_6_26"/>
+</filter>
+<pattern id="pattern0_6_26" patternContentUnits="objectBoundingBox" width="1" height="1">
+<use xlink:href="#image0_6_26" transform="scale(0.00195312)"/>
+</pattern>
+<linearGradient id="paint0_linear_6_26" x1="128" y1="33" x2="128" y2="223" gradientUnits="userSpaceOnUse">
+<stop stop-color="#93C4AC"/>
+<stop offset="1" stop-color="#4ADB94"/>
+</linearGradient>
+<linearGradient id="paint1_linear_6_26" x1="146.964" y1="202.457" x2="171.463" y2="289.838" gradientUnits="userSpaceOnUse">
+<stop stop-color="#A7E9CB"/>
+<stop offset="1" stop-color="#4BD295"/>
+</linearGradient>
+<path id="stroke0_6_26" d="M180.976 268.67C176.022 279.694 162.295 283.542 152.331 276.701L108.344 246.497C100.718 241.26 105.768 229.332 114.836 231.164C141.581 236.568 169.294 228.798 189.332 210.278C196.126 203.998 206.642 211.562 202.849 220L180.976 268.67Z"/>
+<image id="image0_6_26" width="512" height="512" preserveAspectRatio="none" xlink:href="orb-6-19.png"/>
+</defs>
+</svg>

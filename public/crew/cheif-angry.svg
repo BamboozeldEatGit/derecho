@@ -1,0 +1,19 @@
+<svg width="308" height="308" viewBox="0 0 308 308" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Character=Cheif, Expression=Angry">
+<circle id="Ring" cx="154" cy="154" r="128.333" fill="#011B16"/>
+<circle id="Orb" cx="154" cy="154" r="92.2396" fill="url(#paint0_radial_46_15880)"/>
+<g id="Eyes">
+<path id="Vector" d="M104.672 146.781L133.547 158.812" stroke-width="12.0312" stroke-linecap="round" stroke-linejoin="round" stroke="#0A0A0A"/>
+<path id="Vector_2" d="M173.25 152.797L202.125 140.766" stroke-width="12.0312" stroke-linecap="round" stroke-linejoin="round" stroke="#0A0A0A"/>
+<path id="Vector_3" d="M111.891 173.25H131.141" stroke-width="12.0312" stroke-linecap="round" stroke-linejoin="round" stroke="#0A0A0A"/>
+<path id="Vector_4" d="M175.656 167.234H194.906" stroke-width="12.0312" stroke-linecap="round" stroke-linejoin="round" stroke="#0A0A0A"/>
+</g>
+</g>
+<defs>
+<radialGradient id="paint0_radial_46_15880" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(117.104 113.415) scale(108.517)">
+<stop stop-color="#F6B3AC"/>
+<stop offset="0.5" stop-color="#E5534B"/>
+<stop offset="1" stop-color="#C2403A"/>
+</radialGradient>
+</defs>
+</svg>
