@@ -2,7 +2,8 @@
 
 // Alert counter (Figma section 65:3049, chip set 65:3065). Top left at
 // x 96, y 54: up to 3 chips for the 3 most severe alert types nationwide,
-// most severe first. Each chip is the alert colour with black text: the count
+// most severe first. Each chip is the event's official NWS colour (emergencies:
+// #E724AB) with black text, or white where black fails 4.5:1: the count
 // (Geist SemiBold 18) and the NWS name (Medium 18), singular for a count of 1.
 // Hidden when nothing is active and when the data is unknown; dimmed when the
 // feed is stale. Motion (65:3307/3311/3315): the number rolls like a slot
@@ -11,7 +12,7 @@
 import { AnimatePresence, motion } from "framer-motion";
 import type { AnimationPhase } from "@/user/overlays/registry";
 import Stage1080 from "@/user/overlays/shared/Stage1080";
-import { COLOR, STALE_STYLE, counterChips, dataState } from "@/lib/overlays/format.mjs";
+import { STALE_STYLE, counterChips, dataState } from "@/lib/overlays/format.mjs";
 import { useOverlayData } from "@/lib/overlays/useOverlayData";
 import "@/user/overlays/shared/overlays.css";
 
@@ -20,7 +21,10 @@ export interface CounterChip {
   count: number;
   label: string;
   tier: string;
+  /** Official NWS colour for the event (emergency magenta for emergencies). */
   color: string;
+  /** Black or white, whichever reads at >= 4.5:1 on `color`. */
+  textColor: string;
 }
 
 const EASE = [0.4, 0, 0.2, 1] as const;
@@ -73,7 +77,7 @@ export function AlertCounterView({ chips, stale }: { chips: CounterChip[]; stale
               padding: "0 12px",
               borderRadius: 6,
               background: c.color,
-              color: COLOR.black,
+              color: c.textColor,
               fontSize: 18,
               lineHeight: `${LINE}px`,
               whiteSpace: "nowrap",
