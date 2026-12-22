@@ -238,7 +238,7 @@ export const overlays: OverlayConfig[] = [
     id: "crew",
     name: "Crew (Cheif and Gale)",
     description:
-      "Editorial. Cheif in the bottom-right corner (200 px, 96 px in; raised above the lower third), Gale 24 px to his left while Gale is on air or speaking. The ring pulses with their voice. cheifExpression / galeExpression set a face (auto: Neutral; Determined while a Tornado or Severe Thunderstorm warning is read, Worried for those watches). Pointing: a new pointId sends pointWho (cheif or gale) beside pointTarget (alert:<id>, place:<name> or lat,lon on the radar map of Radar Wide, Warning Focus or Split View panel A); the dark disc fades, the ring unfolds into an arrow, holds while that presenter speaks (or pointHoldMs, max 12 s), then they return home. On by default.",
+      "Editorial. Cheif in the bottom-right corner (200 px, 96 px in; raised above the lower third), Gale 24 px to his left while Gale is on air or speaking. The ring pulses with their voice. cheifExpression / galeExpression set a face (auto: Neutral; Determined while a Tornado or Severe Thunderstorm warning is read, Worried for those watches). Pointing: a new pointId sends pointWho (cheif or gale) beside pointTarget (alert:<id>, place:<name> or lat,lon on the radar map of Radar Wide, Warning Focus or Split View panel A); the dark disc fades and a soft rim comes up, the tail pointer comes out and turns to aim at the target as they glide, holds while that presenter speaks (at least 2 s; or pointHoldMs, max 12 s), then they return home. On by default.",
     position: "bottom-right",
     priority: 25,
     animation: { enter: 400, leave: 400 },

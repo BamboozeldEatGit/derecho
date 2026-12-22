@@ -6,12 +6,30 @@ Figma file `g8XfnnEMf3jwJkGEzMCWJm`: Crew component set `46:15203`, Personality 
 
 ## Art
 
-`public/crew/<character>-<expression>.svg` are Figma's own SVG exports of the 22 variants,
-unedited. `node scripts/crew-art.mjs` turns them into `lib/overlays/crew-art.json` (ring,
-orb gradient, eye geometry). The overlay draws ring and orb itself so the ring can pulse
-without moving the face. After a Figma change: re-export the variants
-(`GET /v1/images/<file>?ids=<variant ids>&format=svg&svg_include_id=true`) into
-`public/crew/` and run the script.
+The look is Figma's crew states on the Youtube page, drawn in their own 256 x 256 frame and
+shown at 200 px:
+
+| Node | Name | What |
+| --- | --- | --- |
+| `6:21` | Cheif | forest disc (#011B16, r 128), mint orb (raster `6:19`), two short vertical pill eyes |
+| `6:22` | Cheif w/ pointer collapse | + a soft rim behind the orb (r 101, #93C4AC to #4ADB94, blur 2.7): the pointer is coming |
+| `6:26` | Cheif w/ pointer out | + rim r 95 and the tail pointer `6:30` (mint #A7E9CB to #4BD295, 4 px white stroke inside) out of the bottom-right edge |
+
+Their SVG exports are in `public/crew/states/` (the orb raster beside them as `orb-6-19.png`).
+The orb is a raster in Figma, so `scripts/crew-art.mjs` draws it from measurements of that
+raster (circle, radial gradient #B6EDD4 / #64D9A5 / #3DCF8D lit from the top left, the pill
+eyes); disc, rim and pointer come straight from the SVG. Rendered at 2x against Figma's PNG
+exports the three states differ by about 1/255 on average.
+
+The other ten faces come from the Crew component set `46:15203`
+(`public/crew/<character>-<expression>.svg`, Figma's own exports), rescaled onto the state
+frame's orb. Neutral uses the pill eyes of `6:21` (the component set's Neutral still has round
+eyes). Gale is Cheif with green and blue swapped (the component set's rule), Angry keeps the
+component's red. Figma has no Gale state frames, so Gale uses the same shapes in her blue.
+
+`node scripts/crew-art.mjs` writes `lib/overlays/crew-art.json`. After a Figma change:
+re-export (`GET /v1/images/<file>?ids=6:21,6:22,6:26&format=svg`, and the variants with
+`svg_include_id=true`) and run the script.
 
 ## Where it sits
 
@@ -32,8 +50,8 @@ between the panels and the lower third, so the crew steps aside there.
   speaking or has a line queued, and leaves 3 s after the last of those (0.3 s).
 - Who is speaking comes from the hub's `voice:get-status` (the same status /controls
   "Speaking" shows), refreshed on every `voice.*` event.
-- The ring is the voice: while a character's line plays it scales 1.00 to 1.06 with the
-  `voice.level` readings the /voice browser source sends. If no level arrives while a line
+- The disc is the voice at home: while a character's line plays it scales 1.00 to 1.06 with the
+  `voice.level` readings (away from home the rim carries it) the /voice browser source sends. If no level arrives while a line
   is on air, a smooth speech-like approximation drives it. Still on silence.
 - Blink 100 ms every 3 to 6 s (open eyes only), breathing 2 px over 4 s, ease standard
   (0.4, 0, 0.2, 1). No bounce, no flashing.
@@ -58,7 +76,7 @@ every per-scene output (/2 to /7) draws it.
 ## Pointing (Hussain, 2026-12-22)
 
 The presenter on air can send Cheif or Gale from home to point at a warning or a place on the
-radar map with the ring-arrow. Logic in `lib/overlays/crew-point.mjs`; the presenters' tool is
+radar map with the tail pointer. Logic in `lib/overlays/crew-point.mjs`; the presenters' tool is
 `crew_point` (`lib/show-runner/crew-point.mjs`).
 
 ### Props (flat, so the hub's prop validation and /controls take them)
@@ -100,23 +118,25 @@ from /controls with a new `pointId`.
 frame (x 96-1824, y 54-1026), never over the alert box (x 400-1520, y 54-274), the alert counter,
 the bug, the lower third while it is up, a Split View panel's warning label or credit chips, or
 the other character at home. Closest to home wins; warnings are approached from the side, places
-from above or below (their label runs sideways). The arrow's tip stops 28 px short of the target.
+from above or below (their label runs sideways). The pointer turns about the disc centre to aim
+at the target; its tip is 122 px from the centre, so it stops about 74 px short at 196 px.
 
-### Motion (Derecho Motion guidelines)
+### Motion (Figma page 30 States `46:15450`; Derecho Motion guidelines)
 
 | Step | Time | What |
 | --- | --- | --- |
-| leave | 0-200 ms | the forest disc fades out; the coloured voice ring (mint Cheif, #4A98DB Gale) takes over |
-| travel | from 100 ms, 600-1200 ms by distance | glide to the spot, ease standard, no overshoot |
-| unfold | 400 ms | the ring unfolds into the arrow pointing at the target |
-| hold | until the line ends (min 1.5 s) or `pointHoldMs`; max 12 s | the arrow's stroke pulses with the voice |
-| fold | 300 ms | the arrow folds back into the ring |
-| return | from 200 ms into the fold, 600-1200 ms | glide home |
-| disc | 200 ms around arrival | the forest disc fades back in |
+| ring in | 0-400 ms, ease out, at home | the soft rim comes up (`6:22`) and the forest disc fades out (Hussain, 2:40 PM: the disc goes while they travel) |
+| travel | from 400 ms, 600-1200 ms by distance | glide to the spot, ease standard, no overshoot |
+| pointer out | first 300 ms of the glide | the tail pointer (`6:26`) slides out from behind the orb, already aimed at the target, and turns to keep aiming as they glide |
+| hold | until the line ends (at least 2 s) or `pointHoldMs`; max 12 s | the rim pulses with the voice |
+| pointer in | 300 ms | the pointer slides back behind the orb |
+| back | from 200 ms into it, 600-1200 ms | glide home |
+| ring out | 400 ms at home | the rim goes down, the disc comes back: idle |
 
-While away the ring-arrow has a thin forest halo and the orb a soft forest shadow, so they read
-on bright echoes. One character away at a time: a second point sends the first one home and
+Figma's pointing pose (`46:15485`, and the on-screen mock `46:15581`) has no disc, so the disc
+stays off for the whole time away. No long arrow, halo or drop shadow (not in Figma).
+One character away at a time: a second point sends the first one home and
 starts when it is back. A new warning (a polygon warning key not seen before) pre-empts: the
-arrow folds in 200 ms and the glide home starts at once; a waiting point is dropped. Stepping
+pointer goes in over 200 ms and the glide home starts at once; a waiting point is dropped. Stepping
 aside (panel scenes with the lower third up) or the overlay leaving also sends them home. Gale
 comes on screen to point.

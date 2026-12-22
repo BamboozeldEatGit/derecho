@@ -58,7 +58,7 @@ export { AlertBoxView, AlertBoxCard, BOX_TOP, BOX_TOP_BELOW_COUNTER } from "@/us
 export { LowerThirdView, LT_TEXTURE } from "@/user/overlays/lower-third/LowerThirdOverlay";
 export { BOX_TEXTURE } from "@/user/overlays/alert-box/AlertBoxOverlay";
 export { dotMatrixCells } from "@/user/overlays/shared/DotMatrix";
-export { CrewView, CrewCharacter, RingArrow } from "@/user/overlays/crew/CrewOverlay";
+export { CrewView, CrewCharacter } from "@/user/overlays/crew/CrewOverlay";
 `,
 );
 const outfile = join(tmp, "bundle.mjs");
@@ -365,15 +365,19 @@ console.log("\n9. Crew (Cheif and Gale)");
   check("crew is not a data overlay for the presenter tools (they may set its face)", !isDataOverlay("crew", []));
   check("stacking: radar < crew < lower third", by.radar.priority < crew.priority && crew.priority < by["lower-third"].priority);
 
-  // Art: Figma's own export, 22 variants.
+  // Art: Figma's crew states 6:21 / 6:22 / 6:26 (Youtube page) and the Crew component set's other faces.
+  const near = (a, b, e = 1e-6) => Math.abs(a - b) <= e;
   check("art: 11 expressions x Cheif and Gale from the Figma export", ["cheif", "gale"].every((c) => C.CREW_EXPRESSIONS.every((e) => Array.isArray(CREW_ART.eyes[c][e]) && CREW_ART.eyes[c][e].length > 0)));
-  check("art: forest ring disc, orb 184/256 of the ring", CREW_ART.ring.fill === "#011B16" && Math.abs(CREW_ART.orb.r / CREW_ART.ring.r - 184 / 256) < 0.002, { ring: CREW_ART.ring, orb: CREW_ART.orb });
+  check("art: the Figma state frame (256): forest disc r 128 at 128,128, orb r 93.3 (6:21)", CREW_ART.frame === 256 && CREW_ART.disc.fill === "#011B16" && CREW_ART.disc.r === 128 && near(CREW_ART.orb.r, 93.291, 1e-3) && Math.abs(CREW_ART.orb.cx - 128) < 1 && Math.abs(CREW_ART.orb.cy - 128) < 1, { disc: CREW_ART.disc, orb: CREW_ART.orb });
   const stops = (k) => CREW_ART.orbStops[k].map((s) => s.color).join();
-  check("art: Cheif orb #A8EACC -> #4ADB94 -> #3FC985", stops("cheif") === "#A8EACC,#4ADB94,#3FC985", stops("cheif"));
-  check("art: Gale orb #A8C9EA -> #4A98DB -> #3F8AC9", stops("gale") === "#A8C9EA,#4A98DB,#3F8AC9", stops("gale"));
+  check("art: Cheif orb as measured on Figma's orb 6:19 #B6EDD4 -> #64D9A5 -> #3DCF8D, light from the top left", stops("cheif") === "#B6EDD4,#64D9A5,#3DCF8D" && CREW_ART.gradient.cx < CREW_ART.orb.cx && CREW_ART.gradient.cy < CREW_ART.orb.cy, stops("cheif"));
+  check("art: Gale orb is Cheif's with green and blue swapped (the component set's rule) #B6D4ED -> #64A5D9 -> #3D8DCF", stops("gale") === "#B6D4ED,#64A5D9,#3D8DCF", stops("gale"));
   check("art: Angry orb red #F6B3AC -> #E5534B -> #C2403A", stops("angry") === "#F6B3AC,#E5534B,#C2403A", stops("angry"));
   check("art: Worried has no sweat drop (eyes only, black)", CREW_ART.eyes.cheif.worried.every((e) => (e.attrs.stroke ?? e.attrs.fill) === "#0A0A0A"));
-  check("art: Excited eyes have a white glint; Neutral are round ellipses", CREW_ART.eyes.cheif.excited.some((e) => e.attrs.fill === "white") && CREW_ART.eyes.cheif.neutral.every((e) => e.tag === "ellipse"));
+  const pillAngle = (e) => { const n = e.attrs.d.match(/-?[\d.]+/g).map(Number); return (Math.atan2(n[3] - n[1], n[2] - n[0]) * 180) / Math.PI; };
+  check("art: Neutral is Figma 6:21's two short vertical pills (round caps, tilted 77 deg, #0A0A0A), on Gale too; Excited keeps its white glint", ["cheif", "gale"].every((c) => CREW_ART.eyes[c].neutral.length === 2 && CREW_ART.eyes[c].neutral.every((e) => e.tag === "path" && e.attrs["stroke-linecap"] === "round" && e.attrs.stroke === "#0A0A0A" && Math.abs(pillAngle(e) - 76.9) < 0.1)) && CREW_ART.eyes.cheif.excited.some((e) => e.attrs.fill === "white"));
+  check("art: rim (6:22 / 6:26) r 101 coming, r 95 out, blur 2.7, #93C4AC -> #4ADB94; Gale's blue", CREW_ART.rim.coming === 101 && CREW_ART.rim.out === 95 && CREW_ART.rim.blur === 2.7 && CREW_ART.rim.stops.cheif.join() === "#93C4AC,#4ADB94" && CREW_ART.rim.stops.gale.join() === "#93ACC4,#4A94DB");
+  check("art: tail pointer (6:30) mint #A7E9CB -> #4BD295 with a 4 px white stroke inside; Gale's blue", CREW_ART.pointer.stops.cheif.join() === "#A7E9CB,#4BD295" && CREW_ART.pointer.stops.gale.join() === "#A7CBE9,#4B95D2" && CREW_ART.pointer.stroke.color === "#FFFFFF" && CREW_ART.pointer.stroke.insideWidth === 4 && /^M[\d. LCZ]+Z$/.test(CREW_ART.pointer.d));
 
   // Positions (Figma scene drafts 100:1940, 100:1969, 100:2022, 100:2077, 100:2138, 100:2190).
   check("home: 200 px at x 1624, y 784 (96 px from the right and bottom edges)", C.CREW_SIZE === 200 && C.HOME.x === 1624 && C.HOME.y === 784 && 1920 - C.HOME.x - 200 === 96 && 1080 - C.HOME.y - 200 === 96);
@@ -445,7 +449,7 @@ console.log("\n9. Crew (Cheif and Gale)");
   const speaking = render(h(M.CrewView, { ...base, cheif: { expression: "determined", ring: C.ringScale(1), blink: false }, gale: { ...base.gale, in: true } }));
   check("render: speaking scales the ring only (orb and eyes untouched), Gale in", /data-ring="1.060"/.test(speaking) && /data-part="ring"[^>]*scale\(1.06\)/.test(speaking) && !/data-part="orb"[^>]*transform/.test(speaking) && /data-gale="in"/.test(speaking) && /data-expression="determined"/.test(speaking));
   const angry = render(h(M.CrewCharacter, { character: "gale", expression: "angry" }));
-  check("render: Angry uses the red orb on Gale too", /#E5534B/i.test(angry) && !/#4A98DB/i.test(angry));
+  check("render: Angry uses the red orb on Gale too", /#E5534B/i.test(angry) && !/#64A5D9/i.test(angry));
   const blink = render(h(M.CrewCharacter, { character: "cheif", expression: "neutral", blink: true }));
   const noBlink = render(h(M.CrewCharacter, { character: "cheif", expression: "sleepy", blink: true }));
   check("render: blink squashes open eyes; closed eyes (Sleepy) do not blink", /data-blink="true"/.test(blink) && /scale\(1 0.1\)/.test(blink) && /data-blink="false"/.test(noBlink));
@@ -533,8 +537,9 @@ console.log("\n10. Crew pointing");
         const zones = [...P.AVOID_ALWAYS, ...(view.avoid ?? []), { ...galeHome, w: 200, h: 200 }, ...(lt ? [P.AVOID_LOWER_THIRD] : [])];
         const coversTarget = tgt.x >= b.x - 8 && tgt.x <= b.x + b.w + 8 && tgt.y >= b.y - 8 && tgt.y <= b.y + b.h + 8;
         const insideSafe = b.x >= P.SAFE.x && b.y >= P.SAFE.y && b.x + b.w <= P.SAFE.x + P.SAFE.w && b.y + b.h <= P.SAFE.y + P.SAFE.h;
-        const tip = P.arrowTip(b.x, b.y, plan.req.angle, plan.req.dist);
-        const tipOk = Math.abs(Math.hypot(tgt.x - tip.x, tgt.y - tip.y) - P.ARROW_GEOM.tipGap) < 1;
+        const tip = P.pointerTip(b.x, b.y, plan.req.angle);
+        const gap = Math.hypot(tgt.x - tip.x, tgt.y - tip.y);
+        const tipOk = near(gap, plan.req.dist - P.POINTER.tipR * P.FRAME_PX, 1e-6) && gap > 40;
         if (coversTarget || !insideSafe || zones.some((z) => overlaps(b, z)) || !tipOk) {
           spotsOk = false;
           bad.push({ label, key: w.key, lt, b, tgt });
@@ -542,49 +547,58 @@ console.log("\n10. Crew pointing");
       }
     }
   }
-  check("spot: inside the safe frame, never on the target, the alert box, counter, bug, lower third, panel labels/credits or the other character; the arrow stops 28 px short of the target", spotsOk, bad.slice(0, 3));
+  check("spot: inside the safe frame, never on the target, the alert box, counter, bug, lower third, panel labels/credits or the other character; the pointer aims at it and stops short of it", spotsOk, bad.slice(0, 3));
   const blocked = P.pointSpot({ x: 960, y: 540 }, home, { avoid: [{ x: 0, y: 0, w: 1920, h: 1080 }] });
   check("spot: no room -> refused", !blocked.ok);
 
-  // Choreography on a fake clock.
+  // Choreography on a fake clock (Figma page 30 States: ring in 0.4 s, ring to pointer 0.3 s, travel 0.6-1.2 s, hold >= 2 s, back in reverse).
   const plan = P.planPoint({ id: "p1", who: "cheif", target: `alert:${w0.key}`, view: pub.view, warnings, home, avoid: [] });
   check("plan ok", plan.ok, plan);
   const T0 = 10_000;
   const p = P.startPoint(plan.req, T0);
   const MO = P.POINT_MOTION;
   const f = (t, q = p) => P.pointFrame(q, t);
+  const leave = P.leaveAt(p);
   const arrive = P.arriveAt(p);
-  check("travel 600-1200 ms, ease standard (0.4, 0, 0.2, 1)", p.travelMs >= 600 && p.travelMs <= 1200 && near(P.EASE(0.5), C.EASE_STANDARD === "cubic-bezier(0.4, 0, 0.2, 1)" ? P.EASE(0.5) : -1));
-  check("t0: at home, disc full, ring hidden, phase leave", f(T0).phase === "leave" && f(T0).disc === 1 && f(T0).x === home.x && f(T0).y === home.y && f(T0).arrow === 0);
-  check("disc fades out over ~200 ms as the character leaves home", f(T0 + 100).disc < 1 && f(T0 + 100).disc > 0 && f(T0 + MO.discOutMs).disc === 0 && f(T0 + MO.discOutMs).ring === 1 && f(T0 + 150).phase === "travel");
-  const path = Array.from({ length: 61 }, (_, i) => f(T0 + MO.leaveDelayMs + (p.travelMs * i) / 60));
+  check("timings from Figma: ring in 400 ms, pointer out 300 ms, pointer in 300 ms, ring out 400 ms, hold at least 2 s", MO.ringInMs === 400 && MO.pointerOutMs === 300 && MO.pointerInMs === 300 && MO.ringOutMs === 400 && MO.minHoldMs === 2000);
+  check("travel 600-1200 ms, ease standard (0.4, 0, 0.2, 1)", p.travelMs >= 600 && p.travelMs <= 1200 && C.EASE_STANDARD === "cubic-bezier(0.4, 0, 0.2, 1)" && near(P.EASE(0), 0) && near(P.EASE(1), 1));
+  check("t0: at home, disc full, no rim, pointer in, phase ring", f(T0).phase === "ring" && f(T0).disc === 1 && f(T0).rim === 0 && f(T0).pointer === 0 && f(T0).x === home.x && f(T0).y === home.y);
+  check("ring in (Figma 6:22, pointer coming): at home the rim comes up and the disc fades out over 400 ms, ease out, before the move", f(T0 + 200).rim > 0.5 && f(T0 + 200).disc < 0.5 && f(T0 + 200).x === home.x && f(leave).disc === 0 && f(leave).rim === 1 && leave === T0 + 400 && P.EASE_OUT(0.5) > 0.5);
+  check("pointer out (Figma 6:26) over the first 300 ms of the glide", f(leave + 150).phase === "travel" && f(leave + 150).pointer > 0 && f(leave + 150).pointer < 1 && f(leave + MO.pointerOutMs).pointer === 1 && f(leave - 1).pointer === 0);
+  const path = Array.from({ length: 61 }, (_, i) => f(leave + (p.travelMs * i) / 60));
   const dists = path.map((q) => Math.hypot(q.x - p.spot.x, q.y - p.spot.y));
   check("glide: closer every frame, no overshoot (no bounce), arrives exactly beside the target", dists.every((dd, i) => i === 0 || dd <= dists[i - 1] + 1e-9) && f(arrive).x === p.spot.x && f(arrive).y === p.spot.y);
-  check("the ring stays a ring while travelling", path.every((q) => q.arrow === 0));
-  check("on arrival the ring unfolds into the arrow over 400 ms", f(arrive + 200).phase === "unfold" && f(arrive + 200).arrow > 0 && f(arrive + 200).arrow < 1 && f(arrive + MO.unfoldMs).arrow === 1 && f(arrive + MO.unfoldMs).phase === "hold");
+  check("the disc stays gone while travelling (Hussain, 2:40 PM), the rim stays up", path.every((q) => q.disc === 0 && q.rim === 1));
+  const aimErr = path.map((q) => { const cx = q.x + 100; const cy = q.y + 100; return Math.abs(Math.atan2(p.target.y - cy, p.target.x - cx) - q.angle); });
+  check("the pointer turns around the disc to aim at the target the whole way", aimErr.every((e) => e < 1e-9) && near(f(arrive).angle, p.angle, 1e-9));
   const hs = P.holdStartAt(p);
+  check("hold starts on arrival, pointer fully out", hs === arrive && f(hs).phase === "hold" && f(hs).pointer === 1);
   check("hold: while that presenter speaks", !P.holdOver(p, hs + 5000, "cheif") && !P.holdOver(p, hs + 500, null));
-  check("hold: ends when their line ends (after at least 1.5 s)", P.holdOver(p, hs + 1600, null) && P.holdOver(p, hs + 1600, "gale"));
+  check("hold: ends when their line ends, after at least 2 s (Figma: hold on target at least 2 s)", !P.holdOver(p, hs + 1900, null) && P.holdOver(p, hs + 2000, null) && P.holdOver(p, hs + 2100, "gale"));
   check("hold: never past 12 s", P.holdOver(p, hs + 12_000, "cheif"));
   const ph = { ...p, holdMs: 3000 };
-  check("hold: holdMs when given (3 s), capped at 12 s", !P.holdOver(ph, hs + 2900, null) && P.holdOver(ph, hs + 3000, "cheif") && !P.holdOver({ ...p, holdMs: 60_000 }, hs + 11_000, null));
+  check("hold: holdMs when given (3 s), at least 2 s, capped at 12 s", !P.holdOver(ph, hs + 2900, null) && P.holdOver(ph, hs + 3000, "cheif") && !P.holdOver({ ...p, holdMs: 1000 }, hs + 1500, null) && !P.holdOver({ ...p, holdMs: 60_000 }, hs + 11_000, null));
   const R = hs + 2000;
   const pr = P.beginReturn(p, R);
-  check("return: the arrow folds back into a ring, then the glide home", f(R + 100, pr).phase === "fold" && f(R + 100, pr).arrow < 1 && f(R + 100, pr).x === p.spot.x && f(R + MO.foldMs, pr).arrow === 0);
+  check("back (reverse): the pointer goes in over 300 ms, the glide home starts 200 ms into it", f(R + 100, pr).phase === "fold" && f(R + 100, pr).pointer < 1 && f(R + 100, pr).x === p.spot.x && f(R + MO.pointerInMs, pr).pointer === 0 && pr.ret.delayMs === 200 && f(R + 250, pr).x !== p.spot.x);
   const back = R + pr.ret.delayMs + pr.ret.travelMs;
-  check("return: glides home in 600-1200 ms, the disc fades back in at home", pr.ret.travelMs >= 600 && pr.ret.travelMs <= 1200 && f(back, pr).x === home.x && f(back, pr).y === home.y && f(back + MO.discInMs, pr).disc === 1 && f(back + MO.discInMs, pr).done && f(back + MO.discInMs, pr).phase === "home" && f(back - 300, pr).disc === 0);
+  check("back: glides home in 600-1200 ms, then the rim goes down and the disc comes back over 400 ms (idle)", pr.ret.travelMs >= 600 && pr.ret.travelMs <= 1200 && f(back, pr).x === home.x && f(back, pr).y === home.y && f(back - 1, pr).disc === 0 && f(back + 200, pr).phase === "ring-out" && f(back + MO.ringOutMs, pr).disc === 1 && f(back + MO.ringOutMs, pr).rim === 0 && f(back + MO.ringOutMs, pr).done && f(back + MO.ringOutMs, pr).phase === "home");
   const retPath = Array.from({ length: 41 }, (_, i) => f(R + pr.ret.delayMs + (pr.ret.travelMs * i) / 40, pr));
   const rd = retPath.map((q) => Math.hypot(q.x - home.x, q.y - home.y));
-  check("return: no overshoot", rd.every((dd, i) => i === 0 || dd <= rd[i - 1] + 1e-9));
-  // No flashing: disc and arrow change monotonically within each phase.
+  check("back: no overshoot", rd.every((dd, i) => i === 0 || dd <= rd[i - 1] + 1e-9));
+  // No flashing: disc, rim and pointer each go one way, then back once.
   const all = Array.from({ length: 400 }, (_, i) => f(T0 + i * 20, pr));
-  let flips = 0;
-  for (let i = 2; i < all.length; i++) {
-    const a = Math.sign(all[i].disc - all[i - 1].disc);
-    const b = Math.sign(all[i - 1].disc - all[i - 2].disc);
-    if (a && b && a !== b) flips++;
-  }
-  check("no flashing: the disc goes out once and comes back once", flips <= 1, flips);
+  const flipsOf = (k) => {
+    let n = 0;
+    let last = 0;
+    for (let i = 1; i < all.length; i++) {
+      const sgn = Math.sign(all[i][k] - all[i - 1][k]);
+      if (sgn && last && sgn !== last) n++;
+      if (sgn) last = sgn;
+    }
+    return n;
+  };
+  check("no flashing: the disc, the rim and the pointer each change direction once", flipsOf("disc") <= 1 && flipsOf("rim") <= 1 && flipsOf("pointer") <= 1, [flipsOf("disc"), flipsOf("rim"), flipsOf("pointer")]);
 
   // Pre-emption by a new warning.
   check("newWarningKeys: only keys not seen before", P.newWarningKeys(["A", "B"], [{ key: "A" }, { key: "C" }]).join() === "C" && P.newWarningKeys(["A"], [{ key: "A" }]).length === 0);
@@ -594,15 +608,21 @@ console.log("\n10. Crew pointing");
   const PE = hs + 600;
   st = P.pointerReduce(st, { type: "preempt", t: PE });
   const pf = (t) => P.pointFrame(st.active, t);
-  check("a new warning pre-empts: the glide home starts at once (no wait for the fold)", st.active.ret.preempt && st.active.ret.delayMs === 0 && Math.hypot(pf(PE + 100).x - p.spot.x, pf(PE + 100).y - p.spot.y) > 1 && pf(PE + MO.preemptFoldMs).arrow === 0);
-  const peEnd = PE + st.active.ret.travelMs + MO.discInMs;
+  check("a new warning pre-empts: pointer in over 200 ms and the glide home starts at once", st.active.ret.preempt && st.active.ret.delayMs === 0 && Math.hypot(pf(PE + 100).x - p.spot.x, pf(PE + 100).y - p.spot.y) > 1 && pf(PE + MO.preemptFoldMs).pointer === 0);
+  const peEnd = PE + st.active.ret.travelMs + MO.ringOutMs;
   st = P.pointerReduce(st, { type: "tick", t: peEnd, speaking: "cheif" });
   check("pre-empted: home with the disc back, pointer free", st.active === null);
   // Pre-empt mid-travel too.
   let st2 = P.pointerReduce(null, { type: "point", req: plan.req, t: T0 });
-  st2 = P.pointerReduce(st2, { type: "preempt", t: T0 + 400 });
-  const mid = P.pointFrame({ ...st2.active, ret: null }, T0 + 400);
-  check("pre-empted mid-travel: turns back from where it is", near(P.pointFrame(st2.active, T0 + 400).x, mid.x) && P.pointFrame(st2.active, T0 + 400 + st2.active.ret.travelMs + MO.discInMs).done);
+  const midT = P.leaveAt(st2.active) + 300;
+  st2 = P.pointerReduce(st2, { type: "preempt", t: midT });
+  const mid = P.pointFrame({ ...st2.active, ret: null }, midT);
+  check("pre-empted mid-travel: turns back from where it is", near(P.pointFrame(st2.active, midT).x, mid.x) && P.pointFrame(st2.active, midT + st2.active.ret.travelMs + MO.ringOutMs).done);
+  // Pre-empted while the rim is coming up at home: the rim goes back down, the disc comes back.
+  let st5 = P.pointerReduce(null, { type: "point", req: plan.req, t: T0 });
+  st5 = P.pointerReduce(st5, { type: "preempt", t: T0 + 200 });
+  const r5 = P.pointFrame(st5.active, T0 + 200 + MO.ringOutMs);
+  check("pre-empted during ring in: never leaves home, disc back, rim down", r5.done && r5.disc === 1 && r5.rim === 0 && r5.x === home.x);
   // Pre-empt drops a waiting point.
   let st3 = P.pointerReduce(null, { type: "point", req: plan.req, t: T0 });
   st3 = P.pointerReduce(st3, { type: "point", req: { ...plan.req, id: "p2", who: "gale", home: galeHome }, t: T0 + 50 });
@@ -627,17 +647,22 @@ console.log("\n10. Crew pointing");
   }
   check("only one character is away at a time; Gale leaves after Cheif is home", !both && galeStarted !== null && s4.active?.who === "gale");
 
+  // The tail pointer (Figma 6:30 on 6:26).
+  check("pointer geometry matches the art (aim 75 deg bottom right, tip r 156.7, base outside the orb)", near(P.POINTER.aimDeg, CREW_ART.pointer.aimDeg, 1e-6) && near(P.POINTER.tipR, CREW_ART.pointer.tipR, 1e-6) && near(P.POINTER.baseR, CREW_ART.pointer.baseR, 1e-6) && P.POINTER.baseR > CREW_ART.orb.r && P.POINTER.tipR > CREW_ART.disc.r && P.POINTER.frame === CREW_ART.frame);
+  check("pointer rotation: 0 at Figma's own aim, turns about the centre to any angle", near(P.pointerRotation((75.011 * Math.PI) / 180), 0, 1e-3) && near(P.pointerRotation(Math.PI), 104.989, 1e-3) && near(P.pointerRotation(-Math.PI / 2), -165.011, 1e-3));
+  check("pointer in: slid under the orb (tip inside r 93.3); out: Figma's place", near(P.POINTER.tipR - P.pointerInset(0), 90, 1e-3) && P.pointerInset(1) === 0 && P.POINTER.tipR - P.pointerInset(0) < CREW_ART.orb.r);
+
   // Render.
   const base = { layout: "full", ...C.crewSlots({ layout: "full", ltPhase: "hidden" }), cheif: { expression: "determined", ring: 1.06, blink: false }, gale: { in: true, expression: "neutral", ring: 1, blink: false }, breathe: false };
   const hold = P.pointFrame(p, hs + 100);
-  const pointingHtml = render(h(M.CrewView, { ...base, pointing: { who: "cheif", x: hold.x, y: hold.y, disc: hold.disc, arrow: hold.arrow, angle: p.angle, dist: p.dist, phase: hold.phase } }));
-  check("render: Cheif away beside the target, disc gone, mint arrow pulsing with the voice", /data-pointing="cheif:hold"/.test(pointingHtml) && new RegExp(`left:${p.spot.x}px;top:${p.spot.y}px`).test(pointingHtml) && /data-part="ring"[^>]*opacity="0.000"/.test(pointingHtml) && /data-part="ring-arrow" data-arrow="1.000"/.test(pointingHtml) && /stroke="#4ADB94"/.test(pointingHtml) && /stroke-width="10.8"/.test(pointingHtml), pointingHtml.slice(0, 600));
+  const pointingHtml = render(h(M.CrewView, { ...base, pointing: { who: "cheif", x: hold.x, y: hold.y, disc: hold.disc, rim: hold.rim, pointer: hold.pointer, angle: hold.angle, phase: hold.phase } }));
+  const rot = P.pointerRotation(hold.angle);
+  check("render: Cheif away beside the target, disc gone, rim up and carrying the voice (r 95 x 1.06), the mint tail pointer out and turned to the target", /data-pointing="cheif:hold"/.test(pointingHtml) && new RegExp(`left:${p.spot.x}px;top:${p.spot.y}px`).test(pointingHtml) && /data-part="ring"[^>]*opacity="0.000"/.test(pointingHtml) && /data-part="rim"[^>]*r="100.7"/.test(pointingHtml) && /data-part="pointer" data-pointer="1.000"/.test(pointingHtml) && new RegExp(`rotate\\(${rot} 128 128\\)"`).test(pointingHtml) && /stop-color="#A7E9CB"/.test(pointingHtml) && /stroke="#FFFFFF" stroke-width="8"/.test(pointingHtml), pointingHtml.slice(0, 600));
+  check("render: no long arrow, no forest halo or drop shadow (not in Figma)", !/ring-arrow|drop-shadow/.test(pointingHtml));
   check("render: Gale stays home with her disc while Cheif points", /data-slot="gale" data-away="false"[^>]*left:1400px/.test(pointingHtml));
-  const gHtml = render(h(M.CrewView, { ...base, pointing: { who: "gale", x: 900, y: 400, disc: 0.5, arrow: 0.5, angle: 0, dist: 196, phase: "unfold" } }));
-  check("render: Gale's arrow is blue, half-faded disc mid-way", /stroke="#4A98DB"/.test(gHtml) && /data-slot="gale" data-away="true"/.test(gHtml) && /opacity="0.500"/.test(gHtml));
-  check("render: at home no arrow is drawn", !/ring-arrow/.test(render(h(M.CrewView, base))));
-  const ringPts = P.ringArrowPoints(0, 0.3, 200);
-  check("ring-arrow: k 0 is the voice ring (r 84 around the orb), k 1 ends at the tip", ringPts.every(([x, y]) => near(Math.hypot(x - 100, y - 100), 84, 0.02)) && (() => { const a = P.ringArrowPoints(1, 0, 200); return a.some(([x, y]) => near(x, 100 + 200 - 28, 0.02) && near(y, 100, 0.02)); })());
+  const gHtml = render(h(M.CrewView, { ...base, pointing: { who: "gale", x: 900, y: 400, disc: 0.5, rim: 0.5, pointer: 0.5, angle: 0, phase: "travel" } }));
+  check("render: Gale's pointer and rim are blue, half-faded disc mid-way, pointer half out (slid in toward the centre)", /stop-color="#A7CBE9"/.test(gHtml) && /stop-color="#93ACC4"/.test(gHtml) && /data-slot="gale" data-away="true"/.test(gHtml) && /opacity="0.500"/.test(gHtml) && /data-pointer="0.500"[^>]*translate\(/.test(gHtml));
+  check("render: at home no rim and no pointer are drawn", !/data-part="(rim|pointer)"/.test(render(h(M.CrewView, base))));
 
   // The presenters' crew_point tool.
   const stateC = { live: [{ id: "bug" }, { id: "crew" }, { id: "radar" }], tabs: { blue: { name: "Blue", overlays: ["crew"], explicitOff: [] } }, liveOverlayProps: { radar: { view: "southeast" }, crew: { cheifExpression: "worried" } } };

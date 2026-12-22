@@ -1,0 +1,10 @@
+<svg width="256" height="256" viewBox="0 0 256 256" fill="none" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<rect width="256" height="256" rx="128" fill="#011B16"/>
+<rect x="11" y="11" width="233" height="233" fill="url(#pattern0_6_21)"/>
+<defs>
+<pattern id="pattern0_6_21" patternContentUnits="objectBoundingBox" width="1" height="1">
+<use xlink:href="#image0_6_21" transform="scale(0.00195312)"/>
+</pattern>
+<image id="image0_6_21" width="512" height="512" preserveAspectRatio="none" xlink:href="orb-6-19.png"/>
+</defs>
+</svg>

@@ -1,71 +1,120 @@
 {
- "source": "Figma g8XfnnEMf3jwJkGEzMCWJm 46:15203 (Crew), SVG export",
- "ring": {
-  "cx": 154,
-  "cy": 154,
-  "r": 128.333,
+ "source": "Figma g8XfnnEMf3jwJkGEzMCWJm: states 6:21 Cheif, 6:22 Cheif w/ pointer collapse, 6:26 Cheif w/ pointer out (Youtube page; orb raster 6:19 measured); other faces from Crew 46:15203",
+ "frame": 256,
+ "disc": {
+  "cx": 128,
+  "cy": 128,
+  "r": 128,
   "fill": "#011B16"
  },
  "orb": {
-  "cx": 154,
-  "cy": 154,
-  "r": 92.2396
+  "cx": 127.386,
+  "cy": 127.5,
+  "r": 93.291
  },
  "gradient": {
-  "gradientTransform": "translate(117.104 113.415) scale(108.517)"
+  "cx": 78.875,
+  "cy": 67.794,
+  "r": 168.829
  },
  "orbStops": {
+  "cheif": [
+   {
+    "offset": 0,
+    "color": "#B6EDD4"
+   },
+   {
+    "offset": 0.442,
+    "color": "#64D9A5"
+   },
+   {
+    "offset": 1,
+    "color": "#3DCF8D"
+   }
+  ],
+  "gale": [
+   {
+    "offset": 0,
+    "color": "#B6D4ED"
+   },
+   {
+    "offset": 0.442,
+    "color": "#64A5D9"
+   },
+   {
+    "offset": 1,
+    "color": "#3D8DCF"
+   }
+  ],
   "angry": [
    {
     "offset": 0,
     "color": "#F6B3AC"
    },
    {
-    "offset": 0.5,
+    "offset": 0.442,
     "color": "#E5534B"
    },
    {
     "offset": 1,
     "color": "#C2403A"
    }
-  ],
-  "cheif": [
-   {
-    "offset": 0,
-    "color": "#A8EACC"
-   },
-   {
-    "offset": 0.5,
-    "color": "#4ADB94"
-   },
-   {
-    "offset": 1,
-    "color": "#3FC985"
-   }
-  ],
-  "gale": [
-   {
-    "offset": 0,
-    "color": "#A8C9EA"
-   },
-   {
-    "offset": 0.5,
-    "color": "#4A98DB"
-   },
-   {
-    "offset": 1,
-    "color": "#3F8AC9"
-   }
   ]
  },
+ "rim": {
+  "coming": 101,
+  "out": 95,
+  "blur": 2.7,
+  "stops": {
+   "cheif": [
+    "#93C4AC",
+    "#4ADB94"
+   ],
+   "gale": [
+    "#93ACC4",
+    "#4A94DB"
+   ],
+   "angry": [
+    "#C9A3A0",
+    "#E5534B"
+   ]
+  }
+ },
+ "pointer": {
+  "d": "M180.976 268.67C176.022 279.694 162.295 283.542 152.331 276.701L108.344 246.497C100.718 241.26 105.768 229.332 114.836 231.164C141.581 236.568 169.294 228.798 189.332 210.278C196.126 203.998 206.642 211.562 202.849 220L180.976 268.67Z",
+  "aimDeg": 75.011,
+  "tipR": 156.717,
+  "baseR": 102.576,
+  "gradient": {
+   "x1": 146.964,
+   "y1": 202.457,
+   "x2": 171.463,
+   "y2": 289.838
+  },
+  "stops": {
+   "cheif": [
+    "#A7E9CB",
+    "#4BD295"
+   ],
+   "gale": [
+    "#A7CBE9",
+    "#4B95D2"
+   ]
+  },
+  "stroke": {
+   "color": "#FFFFFF",
+   "insideWidth": 4
+  }
+ },
+ "eyeCy": 135.678,
  "eyes": {
   "cheif": {
    "angry": [
     {
      "tag": "path",
      "attrs": {
-      "d": "M104.672 146.781L133.547 158.812",
-      "stroke-width": 12.0312,
+      "d": "M77.496 120.199L106.7 132.367",
+      "stroke-width": 12.168,
       "stroke-linecap": "round",
       "stroke-linejoin": "round",
       "stroke": "#0A0A0A"
@@ -74,8 +123,8 @@
     {
      "tag": "path",
      "attrs": {
-      "d": "M173.25 152.797L202.125 140.766",
-      "stroke-width": 12.0312,
+      "d": "M146.855 126.283L176.06 114.115",
+      "stroke-width": 12.168,
       "stroke-linecap": "round",
       "stroke-linejoin": "round",
       "stroke": "#0A0A0A"
@@ -84,8 +133,8 @@
     {
      "tag": "path",
      "attrs": {
-      "d": "M111.891 173.25H131.141",
-      "stroke-width": 12.0312,
+      "d": "M84.797 146.969H104.266",
+      "stroke-width": 12.168,
       "stroke-linecap": "round",
       "stroke-linejoin": "round",
       "stroke": "#0A0A0A"
@@ -94,8 +143,8 @@
     {
      "tag": "path",
      "attrs": {
-      "d": "M175.656 167.234H194.906",
-      "stroke-width": 12.0312,
+      "d": "M149.289 140.885H168.758",
+      "stroke-width": 12.168,
       "stroke-linecap": "round",
       "stroke-linejoin": "round",
       "stroke": "#0A0A0A"
@@ -106,8 +155,8 @@
     {
      "tag": "path",
      "attrs": {
-      "d": "M107.078 156.406L133.547 168.437",
-      "stroke-width": 14.4375,
+      "d": "M79.929 129.933L106.7 142.102",
+      "stroke-width": 14.602,
       "stroke-linecap": "round",
       "stroke-linejoin": "round",
       "stroke": "#0A0A0A"
@@ -116,8 +165,8 @@
     {
      "tag": "path",
      "attrs": {
-      "d": "M173.25 162.422L199.719 150.391",
-      "stroke-width": 14.4375,
+      "d": "M146.855 136.018L173.626 123.85",
+      "stroke-width": 14.602,
       "stroke-linecap": "round",
       "stroke-linejoin": "round",
       "stroke": "#0A0A0A"
@@ -128,38 +177,38 @@
     {
      "tag": "ellipse",
      "attrs": {
-      "cx": 121.516,
-      "cy": 163.625,
-      "rx": 16.8437,
-      "ry": 21.6562,
+      "cx": 94.532,
+      "cy": 137.235,
+      "rx": 17.036,
+      "ry": 21.903,
       "fill": "#0A0A0A"
      }
     },
     {
      "tag": "circle",
      "attrs": {
-      "cx": 121.997,
-      "cy": 152.556,
-      "r": 3.00781,
+      "cx": 95.018,
+      "cy": 126.04,
+      "r": 3.042,
       "fill": "white"
      }
     },
     {
      "tag": "ellipse",
      "attrs": {
-      "cx": 185.281,
-      "cy": 157.609,
-      "rx": 16.8437,
-      "ry": 21.6562,
+      "cx": 159.024,
+      "cy": 131.15,
+      "rx": 17.036,
+      "ry": 21.903,
       "fill": "#0A0A0A"
      }
     },
     {
      "tag": "circle",
      "attrs": {
-      "cx": 185.763,
-      "cy": 146.541,
-      "r": 3.00781,
+      "cx": 159.511,
+      "cy": 119.956,
+      "r": 3.042,
       "fill": "white"
      }
     }
@@ -168,8 +217,8 @@
     {
      "tag": "path",
      "attrs": {
-      "d": "M108.281 169.641C117.104 156.005 125.927 156.005 134.75 169.641",
-      "stroke-width": 13.2344,
+      "d": "M81.146 143.319C90.069 129.528 98.993 129.528 107.917 143.319",
+      "stroke-width": 13.385,
       "stroke-linecap": "round",
       "stroke-linejoin": "round",
       "stroke": "#0A0A0A"
@@ -178,8 +227,8 @@
     {
      "tag": "path",
      "attrs": {
-      "d": "M172.047 163.625C180.87 149.99 189.693 149.99 198.516 163.625",
-      "stroke-width": 13.2344,
+      "d": "M145.639 137.235C154.562 123.444 163.486 123.444 172.409 137.235",
+      "stroke-width": 13.385,
       "stroke-linecap": "round",
       "stroke-linejoin": "round",
       "stroke": "#0A0A0A"
@@ -190,8 +239,8 @@
     {
      "tag": "path",
      "attrs": {
-      "d": "M110.687 151.594L131.141 163.625L110.687 175.656",
-      "stroke-width": 13.2344,
+      "d": "M83.579 125.067L104.266 137.235L83.579 149.403",
+      "stroke-width": 13.385,
       "stroke-linecap": "round",
       "stroke-linejoin": "round",
       "stroke": "#0A0A0A"
@@ -200,8 +249,8 @@
     {
      "tag": "path",
      "attrs": {
-      "d": "M196.109 145.578L175.656 157.609L196.109 169.641",
-      "stroke-width": 13.2344,
+      "d": "M169.975 118.982L149.289 131.15L169.975 143.319",
+      "stroke-width": 13.385,
       "stroke-linecap": "round",
       "stroke-linejoin": "round",
       "stroke": "#0A0A0A"
@@ -210,23 +259,21 @@
    ],
    "neutral": [
     {
-     "tag": "ellipse",
+     "tag": "path",
      "attrs": {
-      "cx": 121.516,
-      "cy": 163.625,
-      "rx": 13.2344,
-      "ry": 16.8437,
-      "fill": "#0A0A0A"
+      "d": "M102.742 131.067L107.487 151.456",
+      "stroke": "#0A0A0A",
+      "stroke-width": 16.929,
+      "stroke-linecap": "round"
      }
     },
     {
-     "tag": "ellipse",
+     "tag": "path",
      "attrs": {
-      "cx": 185.281,
-      "cy": 157.609,
-      "rx": 13.2344,
-      "ry": 16.8437,
-      "fill": "#0A0A0A"
+      "d": "M151.24 119.9L155.985 140.288",
+      "stroke": "#0A0A0A",
+      "stroke-width": 16.929,
+      "stroke-linecap": "round"
      }
     }
    ],
@@ -234,8 +281,8 @@
     {
      "tag": "path",
      "attrs": {
-      "d": "M108.281 167.234C117.104 177.661 125.927 177.661 134.75 167.234",
-      "stroke-width": 13.2344,
+      "d": "M81.146 140.885C90.069 151.431 98.993 151.431 107.917 140.885",
+      "stroke-width": 13.385,
       "stroke-linecap": "round",
       "stroke-linejoin": "round",
       "stroke": "#0A0A0A"
@@ -244,8 +291,8 @@
     {
      "tag": "path",
      "attrs": {
-      "d": "M172.047 161.219C180.87 171.646 189.693 171.646 198.516 161.219",
-      "stroke-width": 13.2344,
+      "d": "M145.639 134.801C154.562 145.347 163.486 145.347 172.409 134.801",
+      "stroke-width": 13.385,
       "stroke-linecap": "round",
       "stroke-linejoin": "round",
       "stroke": "#0A0A0A"
@@ -256,8 +303,8 @@
     {
      "tag": "path",
      "attrs": {
-      "d": "M116.703 137.156L126.328 190.094",
-      "stroke-width": 13.2344,
+      "d": "M89.664 110.464L99.399 164.005",
+      "stroke-width": 13.385,
       "stroke-linecap": "round",
       "stroke-linejoin": "round",
       "stroke": "#0A0A0A"
@@ -266,8 +313,8 @@
     {
      "tag": "path",
      "attrs": {
-      "d": "M180.469 131.141L190.094 184.078",
-      "stroke-width": 13.2344,
+      "d": "M154.157 104.38L163.891 157.921",
+      "stroke-width": 13.385,
       "stroke-linecap": "round",
       "stroke-linejoin": "round",
       "stroke": "#0A0A0A"
@@ -278,8 +325,8 @@
     {
      "tag": "path",
      "attrs": {
-      "d": "M108.281 168.437H134.75",
-      "stroke-width": 13.2344,
+      "d": "M81.146 142.102H107.917",
+      "stroke-width": 13.385,
       "stroke-linecap": "round",
       "stroke-linejoin": "round",
       "stroke": "#0A0A0A"
@@ -288,8 +335,8 @@
     {
      "tag": "path",
      "attrs": {
-      "d": "M180.469 128.734L190.094 167.234",
-      "stroke-width": 13.2344,
+      "d": "M154.157 101.946L163.891 140.885",
+      "stroke-width": 13.385,
       "stroke-linecap": "round",
       "stroke-linejoin": "round",
       "stroke": "#0A0A0A"
@@ -300,8 +347,8 @@
     {
      "tag": "path",
      "attrs": {
-      "d": "M116.703 139.562L126.328 187.687",
-      "stroke-width": 13.2344,
+      "d": "M89.664 112.897L99.399 161.571",
+      "stroke-width": 13.385,
       "stroke-linecap": "round",
       "stroke-linejoin": "round",
       "stroke": "#0A0A0A"
@@ -310,8 +357,8 @@
     {
      "tag": "path",
      "attrs": {
-      "d": "M172.047 163.625C180.87 149.99 189.693 149.99 198.516 163.625",
-      "stroke-width": 13.2344,
+      "d": "M145.639 137.235C154.562 123.444 163.486 123.444 172.409 137.235",
+      "stroke-width": 13.385,
       "stroke-linecap": "round",
       "stroke-linejoin": "round",
       "stroke": "#0A0A0A"
@@ -322,8 +369,8 @@
     {
      "tag": "path",
      "attrs": {
-      "d": "M128.734 144.375L119.109 182.875",
-      "stroke-width": 13.2344,
+      "d": "M101.832 117.765L92.097 156.704",
+      "stroke-width": 13.385,
       "stroke-linecap": "round",
       "stroke-linejoin": "round",
       "stroke": "#0A0A0A"
@@ -332,8 +379,8 @@
     {
      "tag": "path",
      "attrs": {
-      "d": "M178.062 138.359L187.687 176.859",
-      "stroke-width": 13.2344,
+      "d": "M151.722 111.681L161.457 150.62",
+      "stroke-width": 13.385,
       "stroke-linecap": "round",
       "stroke-linejoin": "round",
       "stroke": "#0A0A0A"
@@ -346,8 +393,8 @@
     {
      "tag": "path",
      "attrs": {
-      "d": "M104.672 146.781L133.547 158.813",
-      "stroke-width": 12.0313,
+      "d": "M77.496 120.199L106.7 132.368",
+      "stroke-width": 12.168,
       "stroke-linecap": "round",
       "stroke-linejoin": "round",
       "stroke": "#0A0A0A"
@@ -356,8 +403,8 @@
     {
      "tag": "path",
      "attrs": {
-      "d": "M173.25 152.797L202.125 140.766",
-      "stroke-width": 12.0313,
+      "d": "M146.855 126.283L176.06 114.115",
+      "stroke-width": 12.168,
       "stroke-linecap": "round",
       "stroke-linejoin": "round",
       "stroke": "#0A0A0A"
@@ -366,8 +413,8 @@
     {
      "tag": "path",
      "attrs": {
-      "d": "M111.891 173.25H131.141",
-      "stroke-width": 12.0313,
+      "d": "M84.797 146.969H104.266",
+      "stroke-width": 12.168,
       "stroke-linecap": "round",
       "stroke-linejoin": "round",
       "stroke": "#0A0A0A"
@@ -376,8 +423,8 @@
     {
      "tag": "path",
      "attrs": {
-      "d": "M175.656 167.234H194.906",
-      "stroke-width": 12.0313,
+      "d": "M149.289 140.885H168.758",
+      "stroke-width": 12.168,
       "stroke-linecap": "round",
       "stroke-linejoin": "round",
       "stroke": "#0A0A0A"
@@ -388,8 +435,8 @@
     {
      "tag": "path",
      "attrs": {
-      "d": "M107.078 156.406L133.547 168.438",
-      "stroke-width": 14.4375,
+      "d": "M79.929 129.933L106.7 142.103",
+      "stroke-width": 14.602,
       "stroke-linecap": "round",
       "stroke-linejoin": "round",
       "stroke": "#0A0A0A"
@@ -398,8 +445,8 @@
     {
      "tag": "path",
      "attrs": {
-      "d": "M173.25 162.422L199.719 150.391",
-      "stroke-width": 14.4375,
+      "d": "M146.855 136.018L173.626 123.85",
+      "stroke-width": 14.602,
       "stroke-linecap": "round",
       "stroke-linejoin": "round",
       "stroke": "#0A0A0A"
@@ -410,38 +457,38 @@
     {
      "tag": "ellipse",
      "attrs": {
-      "cx": 121.516,
-      "cy": 163.625,
-      "rx": 16.8437,
-      "ry": 21.6562,
+      "cx": 94.532,
+      "cy": 137.235,
+      "rx": 17.036,
+      "ry": 21.903,
       "fill": "#0A0A0A"
      }
     },
     {
      "tag": "circle",
      "attrs": {
-      "cx": 121.997,
-      "cy": 152.556,
-      "r": 3.00781,
+      "cx": 95.018,
+      "cy": 126.04,
+      "r": 3.042,
       "fill": "white"
      }
     },
     {
      "tag": "ellipse",
      "attrs": {
-      "cx": 185.281,
-      "cy": 157.609,
-      "rx": 16.8437,
-      "ry": 21.6562,
+      "cx": 159.024,
+      "cy": 131.15,
+      "rx": 17.036,
+      "ry": 21.903,
       "fill": "#0A0A0A"
      }
     },
     {
      "tag": "circle",
      "attrs": {
-      "cx": 185.763,
-      "cy": 146.541,
-      "r": 3.00781,
+      "cx": 159.511,
+      "cy": 119.956,
+      "r": 3.042,
       "fill": "white"
      }
     }
@@ -450,8 +497,8 @@
     {
      "tag": "path",
      "attrs": {
-      "d": "M108.281 169.641C117.104 156.005 125.927 156.005 134.75 169.641",
-      "stroke-width": 13.2344,
+      "d": "M81.146 143.319C90.069 129.528 98.993 129.528 107.917 143.319",
+      "stroke-width": 13.385,
       "stroke-linecap": "round",
       "stroke-linejoin": "round",
       "stroke": "#0A0A0A"
@@ -460,8 +507,8 @@
     {
      "tag": "path",
      "attrs": {
-      "d": "M172.047 163.625C180.87 149.99 189.693 149.99 198.516 163.625",
-      "stroke-width": 13.2344,
+      "d": "M145.639 137.235C154.562 123.444 163.486 123.444 172.409 137.235",
+      "stroke-width": 13.385,
       "stroke-linecap": "round",
       "stroke-linejoin": "round",
       "stroke": "#0A0A0A"
@@ -472,8 +519,8 @@
     {
      "tag": "path",
      "attrs": {
-      "d": "M110.687 151.594L131.141 163.625L110.687 175.656",
-      "stroke-width": 13.2344,
+      "d": "M83.579 125.067L104.266 137.235L83.579 149.403",
+      "stroke-width": 13.385,
       "stroke-linecap": "round",
       "stroke-linejoin": "round",
       "stroke": "#0A0A0A"
@@ -482,8 +529,8 @@
     {
      "tag": "path",
      "attrs": {
-      "d": "M196.109 145.578L175.656 157.609L196.109 169.641",
-      "stroke-width": 13.2344,
+      "d": "M169.975 118.982L149.289 131.15L169.975 143.319",
+      "stroke-width": 13.385,
       "stroke-linecap": "round",
       "stroke-linejoin": "round",
       "stroke": "#0A0A0A"
@@ -492,23 +539,21 @@
    ],
    "neutral": [
     {
-     "tag": "ellipse",
+     "tag": "path",
      "attrs": {
-      "cx": 121.516,
-      "cy": 163.625,
-      "rx": 13.2344,
-      "ry": 16.8437,
-      "fill": "#0A0A0A"
+      "d": "M102.742 131.067L107.487 151.456",
+      "stroke": "#0A0A0A",
+      "stroke-width": 16.929,
+      "stroke-linecap": "round"
      }
     },
     {
-     "tag": "ellipse",
+     "tag": "path",
      "attrs": {
-      "cx": 185.281,
-      "cy": 157.609,
-      "rx": 13.2344,
-      "ry": 16.8437,
-      "fill": "#0A0A0A"
+      "d": "M151.24 119.9L155.985 140.288",
+      "stroke": "#0A0A0A",
+      "stroke-width": 16.929,
+      "stroke-linecap": "round"
      }
     }
    ],
@@ -516,8 +561,8 @@
     {
      "tag": "path",
      "attrs": {
-      "d": "M108.281 167.234C117.104 177.661 125.927 177.661 134.75 167.234",
-      "stroke-width": 13.2344,
+      "d": "M81.146 140.885C90.069 151.431 98.993 151.431 107.917 140.885",
+      "stroke-width": 13.385,
       "stroke-linecap": "round",
       "stroke-linejoin": "round",
       "stroke": "#0A0A0A"
@@ -526,8 +571,8 @@
     {
      "tag": "path",
      "attrs": {
-      "d": "M172.047 161.219C180.87 171.646 189.693 171.646 198.516 161.219",
-      "stroke-width": 13.2344,
+      "d": "M145.639 134.801C154.562 145.347 163.486 145.347 172.409 134.801",
+      "stroke-width": 13.385,
       "stroke-linecap": "round",
       "stroke-linejoin": "round",
       "stroke": "#0A0A0A"
@@ -538,8 +583,8 @@
     {
      "tag": "path",
      "attrs": {
-      "d": "M116.703 137.156L126.328 190.094",
-      "stroke-width": 13.2344,
+      "d": "M89.664 110.464L99.399 164.005",
+      "stroke-width": 13.385,
       "stroke-linecap": "round",
       "stroke-linejoin": "round",
       "stroke": "#0A0A0A"
@@ -548,8 +593,8 @@
     {
      "tag": "path",
      "attrs": {
-      "d": "M180.469 131.141L190.094 184.078",
-      "stroke-width": 13.2344,
+      "d": "M154.157 104.38L163.891 157.921",
+      "stroke-width": 13.385,
       "stroke-linecap": "round",
       "stroke-linejoin": "round",
       "stroke": "#0A0A0A"
@@ -560,8 +605,8 @@
     {
      "tag": "path",
      "attrs": {
-      "d": "M108.281 168.437H134.75",
-      "stroke-width": 13.2344,
+      "d": "M81.146 142.102H107.917",
+      "stroke-width": 13.385,
       "stroke-linecap": "round",
       "stroke-linejoin": "round",
       "stroke": "#0A0A0A"
@@ -570,8 +615,8 @@
     {
      "tag": "path",
      "attrs": {
-      "d": "M180.469 128.734L190.094 167.234",
-      "stroke-width": 13.2344,
+      "d": "M154.157 101.946L163.891 140.885",
+      "stroke-width": 13.385,
       "stroke-linecap": "round",
       "stroke-linejoin": "round",
       "stroke": "#0A0A0A"
@@ -582,8 +627,8 @@
     {
      "tag": "path",
      "attrs": {
-      "d": "M116.703 139.562L126.328 187.687",
-      "stroke-width": 13.2344,
+      "d": "M89.664 112.897L99.399 161.571",
+      "stroke-width": 13.385,
       "stroke-linecap": "round",
       "stroke-linejoin": "round",
       "stroke": "#0A0A0A"
@@ -592,8 +637,8 @@
     {
      "tag": "path",
      "attrs": {
-      "d": "M172.047 163.625C180.87 149.99 189.693 149.99 198.516 163.625",
-      "stroke-width": 13.2344,
+      "d": "M145.639 137.235C154.562 123.444 163.486 123.444 172.409 137.235",
+      "stroke-width": 13.385,
       "stroke-linecap": "round",
       "stroke-linejoin": "round",
       "stroke": "#0A0A0A"
@@ -604,8 +649,8 @@
     {
      "tag": "path",
      "attrs": {
-      "d": "M128.734 144.375L119.109 182.875",
-      "stroke-width": 13.2344,
+      "d": "M101.832 117.765L92.097 156.704",
+      "stroke-width": 13.385,
       "stroke-linecap": "round",
       "stroke-linejoin": "round",
       "stroke": "#0A0A0A"
@@ -614,8 +659,8 @@
     {
      "tag": "path",
      "attrs": {
-      "d": "M178.062 138.359L187.687 176.859",
-      "stroke-width": 13.2344,
+      "d": "M151.722 111.681L161.457 150.62",
+      "stroke-width": 13.385,
       "stroke-linecap": "round",
       "stroke-linejoin": "round",
       "stroke": "#0A0A0A"

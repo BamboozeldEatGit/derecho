@@ -1,21 +1,23 @@
 "use client";
 
-// Crew: Cheif and Gale on screen (Figma file g8XfnnEMf3jwJkGEzMCWJm, Crew
-// component set 46:15203; Personality 30 States 46:15450, 31 On screen
-// 46:15510, 34 Rules 46:15723; scene drafts 100:1937).
+// Crew: Cheif and Gale on screen (Figma file g8XfnnEMf3jwJkGEzMCWJm: crew
+// states 6:21 "Cheif", 6:22 "Cheif w/ pointer collapse", 6:26 "Cheif w/
+// pointer out" on the Youtube page; Crew component set 46:15203 for the other
+// faces; Personality 30 States 46:15450, 31 On screen 46:15510, 34 Rules
+// 46:15723; scene drafts 100:1937).
 //
 // Home is the bottom-right corner: 200 px, 96 px from the frame edges
 // (x 1624, y 784), raised to y 736 while the lower third is up. Cheif, the
 // main presenter, is there all show. Gale (same size, blue) enters 24 px to
 // his left while Gale is on air, speaking or queued, and leaves 3 s after.
-// The forest ring is their voice: while a character's line plays it scales
-// 1.00-1.06 with the /voice page's level. Blink 100 ms every 3-6 s, breathing
-// 2 px over 4 s, ease standard. No mouths, no bounce, no flashing.
+// The forest disc is their voice at home: while a character's line plays it
+// scales 1.00-1.06 with the /voice page's level. Blink 100 ms every 3-6 s,
+// breathing 2 px over 4 s, ease standard. No mouths, no bounce, no flashing.
 //
-// The art is Figma's own SVG export (public/crew/*.svg, turned into
-// lib/overlays/crew-art.json by scripts/crew-art.mjs): ring, orb gradient and
-// eye geometry are exact. The overlay draws ring and orb itself so the ring
-// can pulse without moving the face.
+// The art (lib/overlays/crew-art.json, from scripts/crew-art.mjs) is drawn in
+// the Figma state frame, 256 x 256 (disc r 128 at 128,128), shown at 200 px:
+// disc, the soft rim (pointer coming), the tail pointer (pointer out), the orb
+// gradient and the pill eyes.
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { AnimationPhase } from "@/user/overlays/registry";
@@ -36,15 +38,14 @@ import {
   ringScale,
 } from "@/lib/overlays/crew.mjs";
 import {
-  ARROW_COLORS,
   AVOID_LOWER_THIRD,
-  arrowStroke,
   newWarningKeys,
   planPoint,
   pointFrame,
   pointWarnings,
+  pointerInset,
   pointerReduce,
-  ringArrowPath,
+  pointerRotation,
   sceneForPath,
   sceneMapView,
 } from "@/lib/overlays/crew-point.mjs";
@@ -58,38 +59,62 @@ export type Character = "cheif" | "gale";
 
 type ArtEl = { tag: "ellipse" | "circle" | "path"; attrs: Record<string, string | number> };
 const art = ART as unknown as {
-  ring: { cx: number; cy: number; r: number; fill: string };
+  frame: number;
+  disc: { cx: number; cy: number; r: number; fill: string };
   orb: { cx: number; cy: number; r: number };
-  gradient: { gradientTransform: string };
+  gradient: { cx: number; cy: number; r: number };
   orbStops: Record<string, { offset: number; color: string }[]>;
+  rim: { coming: number; out: number; blur: number; stops: Record<string, string[]> };
+  pointer: {
+    d: string;
+    aimDeg: number;
+    gradient: { x1: number; y1: number; x2: number; y2: number };
+    stops: Record<string, string[]>;
+    stroke: { color: string; insideWidth: number };
+  };
+  eyeCy: number;
   eyes: Record<Character, Record<string, ArtEl[]>>;
 };
 
-// The viewBox is the ring's own box in the export's coordinates, so the ring fills the 200 px exactly.
-const VB = `${art.ring.cx - art.ring.r} ${art.ring.cy - art.ring.r} ${2 * art.ring.r} ${2 * art.ring.r}`;
-const EYE_CY = 160; // the eyes' centre line (export coordinates), the blink squashes toward it
+// The viewBox is the Figma state frame (256), so the disc fills the 200 px exactly.
+const VB = `0 0 ${art.frame} ${art.frame}`;
+const AIM = (art.pointer.aimDeg * Math.PI) / 180;
 
 const camel = (k: string) => k.replace(/-([a-z])/g, (_m, c) => c.toUpperCase());
+const f3 = (v: number) => Math.round(v * 1000) / 1000;
 
 export interface CrewCharacterProps {
   character: Character;
   expression: string;
-  /** ring scale, 1.00-1.06 */
+  /** voice scale, 1.00-1.06: the disc at home, the rim while away */
   ring?: number;
   /** eyes shut (100 ms blink) */
   blink?: boolean;
   size?: number;
-  /** the dark disc's opacity: 1 at home, fades to 0 while the character travels to point */
+  /** the dark disc's opacity: 1 at home, fades to 0 before the character travels to point */
   disc?: number;
+  /** the soft rim's opacity (Figma 6:22 "pointer collapse": the pointer is coming) */
+  rim?: number;
+  /** the tail pointer, 0 in .. 1 out (Figma 6:26 "pointer out") */
+  pointer?: number;
+  /** where the pointer aims, radians (screen); Figma's own aim is 75 deg, bottom right */
+  pointerAngle?: number;
 }
 
-/** One character at rest. Pure: no hooks, no clock. */
-export function CrewCharacter({ character, expression, ring = 1, blink = false, size = CREW_SIZE, disc = 1 }: CrewCharacterProps) {
+/** One character. Pure: no hooks, no clock. */
+export function CrewCharacter({ character, expression, ring = 1, blink = false, size = CREW_SIZE, disc = 1, rim = 0, pointer = 0, pointerAngle = AIM }: CrewCharacterProps) {
   const face = art.eyes[character]?.[expression] ? expression : "neutral";
   const orbKey = face === "angry" ? "angry" : character;
-  const gid = `derecho-crew-orb-${character}-${orbKey}`;
-  const { cx, cy } = art.ring;
+  const id = `derecho-crew-${character}-${orbKey}`;
+  const { cx, cy } = art.disc;
   const shut = blink && BLINKS.includes(face);
+  const away = disc < 1;
+  // The rim shrinks from 101 (coming) to 95 (out) as the pointer comes out; away from home it carries the voice.
+  const rimR = f3((art.rim.coming + (art.rim.out - art.rim.coming) * Math.max(0, Math.min(1, pointer))) * (away ? ring : 1));
+  const rimStops = art.rim.stops[orbKey] ?? art.rim.stops[character];
+  const ptrStops = art.pointer.stops[character];
+  const pg = art.pointer.gradient;
+  const inset = pointerInset(pointer);
   return (
     <svg
       data-character={character}
@@ -104,23 +129,58 @@ export function CrewCharacter({ character, expression, ring = 1, blink = false, 
       aria-label={`${character === "cheif" ? "Cheif" : "Gale"}, ${face}`}
     >
       <defs>
-        <radialGradient id={gid} cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform={art.gradient.gradientTransform}>
+        <radialGradient id={`${id}-orb`} cx={art.gradient.cx} cy={art.gradient.cy} r={art.gradient.r} gradientUnits="userSpaceOnUse">
           {art.orbStops[orbKey].map((s) => (
             <stop key={s.offset} offset={s.offset} stopColor={s.color} />
           ))}
         </radialGradient>
+        {rim > 0.001 ? (
+          <>
+            <linearGradient id={`${id}-rim`} x1={cx} y1={f3(cy - rimR)} x2={cx} y2={f3(cy + rimR)} gradientUnits="userSpaceOnUse">
+              <stop stopColor={rimStops[0]} />
+              <stop offset={1} stopColor={rimStops[1]} />
+            </linearGradient>
+            <filter id={`${id}-blur`} x="-20%" y="-20%" width="140%" height="140%" colorInterpolationFilters="sRGB">
+              <feGaussianBlur stdDeviation={art.rim.blur} />
+            </filter>
+          </>
+        ) : null}
+        {pointer > 0.001 ? (
+          <>
+            <linearGradient id={`${id}-ptr`} x1={pg.x1} y1={pg.y1} x2={pg.x2} y2={pg.y2} gradientUnits="userSpaceOnUse">
+              <stop stopColor={ptrStops[0]} />
+              <stop offset={1} stopColor={ptrStops[1]} />
+            </linearGradient>
+            <clipPath id={`${id}-ptr-clip`}>
+              <path d={art.pointer.d} />
+            </clipPath>
+          </>
+        ) : null}
       </defs>
       <circle
         data-part="ring"
         cx={cx}
         cy={cy}
-        r={art.ring.r}
-        fill={art.ring.fill}
+        r={art.disc.r}
+        fill={art.disc.fill}
         opacity={disc >= 1 ? undefined : Math.max(0, disc).toFixed(3)}
-        transform={ring === 1 ? undefined : `translate(${cx} ${cy}) scale(${ring}) translate(${-cx} ${-cy})`}
+        transform={ring === 1 || away ? undefined : `translate(${cx} ${cy}) scale(${ring}) translate(${-cx} ${-cy})`}
       />
-      <circle data-part="orb" cx={art.orb.cx} cy={art.orb.cy} r={art.orb.r} fill={`url(#${gid})`} />
-      <g data-part="eyes" transform={shut ? `translate(0 ${EYE_CY}) scale(1 0.1) translate(0 ${-EYE_CY})` : undefined}>
+      {rim > 0.001 ? <circle data-part="rim" cx={cx} cy={cy} r={rimR} fill={`url(#${id}-rim)`} filter={`url(#${id}-blur)`} opacity={rim >= 1 ? undefined : rim.toFixed(3)} /> : null}
+      {pointer > 0.001 ? (
+        // Under the orb, so it slides out from behind it; out, it clears the orb as in Figma.
+        <g
+          data-part="pointer"
+          data-pointer={pointer.toFixed(3)}
+          data-rotate={pointerRotation(pointerAngle)}
+          transform={`rotate(${pointerRotation(pointerAngle)} ${cx} ${cy})${inset ? ` translate(${f3(-Math.cos(AIM) * inset)} ${f3(-Math.sin(AIM) * inset)})` : ""}`}
+        >
+          <path d={art.pointer.d} fill={`url(#${id}-ptr)`} />
+          <path d={art.pointer.d} fill="none" stroke={art.pointer.stroke.color} strokeWidth={art.pointer.stroke.insideWidth * 2} clipPath={`url(#${id}-ptr-clip)`} />
+        </g>
+      ) : null}
+      <circle data-part="orb" cx={art.orb.cx} cy={art.orb.cy} r={art.orb.r} fill={`url(#${id}-orb)`} />
+      <g data-part="eyes" transform={shut ? `translate(0 ${art.eyeCy}) scale(1 0.1) translate(0 ${-art.eyeCy})` : undefined}>
         {art.eyes[character][face].map((el, i) => {
           const props = Object.fromEntries(Object.entries(el.attrs).map(([k, v]) => [camel(k), v]));
           if (el.tag === "ellipse") return <ellipse key={i} {...props} />;
@@ -132,55 +192,16 @@ export function CrewCharacter({ character, expression, ring = 1, blink = false, 
   );
 }
 
-export interface RingArrowProps {
-  character: Character;
-  /** 0 ring .. 1 arrow */
-  arrow: number;
-  /** toward the target, radians (screen) */
-  angle: number;
-  /** character centre to target, px */
-  dist: number;
-  /** the coloured voice ring's opacity (it takes over from the dark disc) */
-  opacity: number;
-  /** voice ring scale 1.00-1.06: the stroke pulses with it */
-  ring?: number;
-}
-
-/** The forest of the dark disc, as a thin halo around the travelling ring-arrow. */
-const ARROW_HALO = "#011B16";
-/** Away from the disc the orb keeps a soft forest shadow so it reads on bright echoes. */
-const AWAY_SHADOW = "drop-shadow(0 3px 8px rgba(1, 27, 22, 0.55))";
-
-/** The voice ring that unfolds into an arrow (mint for Cheif, blue for Gale). Pure. */
-export function RingArrow({ character, arrow, angle, dist, opacity, ring = 1 }: RingArrowProps) {
-  if (opacity <= 0.001) return null;
-  const d = ringArrowPath(arrow, angle, dist);
-  return (
-    <svg
-      data-part="ring-arrow"
-      data-arrow={arrow.toFixed(3)}
-      width={CREW_SIZE}
-      height={CREW_SIZE}
-      viewBox={`0 0 ${CREW_SIZE} ${CREW_SIZE}`}
-      overflow="visible"
-      style={{ position: "absolute", left: 0, top: 0, overflow: "visible", opacity }}
-    >
-      {/* A forest halo under the stroke keeps the arrow readable on mint and green echoes. */}
-      <path data-part="ring-arrow-halo" d={d} fill="none" stroke={ARROW_HALO} strokeOpacity={0.85} strokeWidth={arrowStroke(ring) + 6} strokeLinecap="round" strokeLinejoin="round" />
-      <path d={d} fill="none" stroke={ARROW_COLORS[character]} strokeWidth={arrowStroke(ring)} strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
 /** A character away from home, pointing (from pointFrame). */
 export interface CrewPointing {
   who: Character;
   x: number;
   y: number;
   disc: number;
-  arrow: number;
+  rim: number;
+  pointer: number;
+  /** the pointer's aim at the target, radians */
   angle: number;
-  dist: number;
   phase: string;
 }
 
@@ -211,15 +232,15 @@ export interface CrewViewProps {
 /** Both characters in 1920x1080 coordinates. Pure. */
 export function CrewView({ layout, y, aside, cheifX, galeX, cheif, gale, visible = true, breathe = true, pointing = null }: CrewViewProps) {
   const slot = (x: number) => ({ position: "absolute" as const, left: x, top: y, width: CREW_SIZE, height: CREW_SIZE, transition: `top ${MOTION.liftMs}ms ${EASE_STANDARD}` });
-  // Out pointing: the clock drives the position (no CSS transition), the disc fades, the ring becomes the arrow.
+  // Out pointing: the clock drives the position (no CSS transition), the disc fades, the rim comes up, the pointer comes out.
   const away = (who: Character) => (pointing && pointing.who === who ? pointing : null);
   const placed = (who: Character, x: number) => {
     const p = away(who);
     return p ? { position: "absolute" as const, left: Math.round(p.x * 10) / 10, top: Math.round(p.y * 10) / 10, width: CREW_SIZE, height: CREW_SIZE } : slot(x);
   };
-  const arrowOf = (who: Character, ring: number) => {
+  const pose = (who: Character) => {
     const p = away(who);
-    return p ? <RingArrow character={who} arrow={p.arrow} angle={p.angle} dist={p.dist} opacity={1 - p.disc} ring={ring} /> : null;
+    return p ? { disc: p.disc, rim: p.rim, pointer: p.pointer, pointerAngle: p.angle } : {};
   };
   const gp = away("gale");
   const cp = away("cheif");
@@ -249,15 +270,13 @@ export function CrewView({ layout, y, aside, cheifX, galeX, cheif, gale, visible
           zIndex: gp ? 2 : undefined,
         }}
       >
-        <div className={breathe ? "derecho-crew-breathe derecho-crew-breathe--offset" : undefined} style={{ position: "relative", filter: gp ? AWAY_SHADOW : undefined }}>
-          {arrowOf("gale", gale.ring)}
-          <CrewCharacter character="gale" expression={gale.expression} ring={gp ? 1 : gale.ring} blink={gale.blink} disc={gp ? gp.disc : 1} />
+        <div className={breathe ? "derecho-crew-breathe derecho-crew-breathe--offset" : undefined} style={{ position: "relative" }}>
+          <CrewCharacter character="gale" expression={gale.expression} ring={gale.ring} blink={gale.blink} {...pose("gale")} />
         </div>
       </div>
       <div data-slot="cheif" data-away={cp ? "true" : "false"} style={{ ...placed("cheif", cheifX), zIndex: cp ? 2 : undefined }}>
-        <div className={breathe ? "derecho-crew-breathe" : undefined} style={{ position: "relative", filter: cp ? AWAY_SHADOW : undefined }}>
-          {arrowOf("cheif", cheif.ring)}
-          <CrewCharacter character="cheif" expression={cheif.expression} ring={cp ? 1 : cheif.ring} blink={cheif.blink} disc={cp ? cp.disc : 1} />
+        <div className={breathe ? "derecho-crew-breathe" : undefined} style={{ position: "relative" }}>
+          <CrewCharacter character="cheif" expression={cheif.expression} ring={cheif.ring} blink={cheif.blink} {...pose("cheif")} />
         </div>
       </div>
     </div>
@@ -439,7 +458,7 @@ export default function CrewOverlay({ cheifExpression = "auto", galeExpression =
 
   const a = ptr.active;
   const f = a ? pointFrame(a, t || a.t0) : null;
-  const pointing = a && f && !f.done ? { who: a.who as Character, x: f.x, y: f.y, disc: f.disc, arrow: f.arrow, angle: a.angle, dist: a.dist, phase: f.phase } : null;
+  const pointing = a && f && !f.done ? { who: a.who as Character, x: f.x, y: f.y, disc: f.disc, rim: f.rim, pointer: f.pointer, angle: f.angle, phase: f.phase } : null;
 
   const cheif = {
     expression: resolveExpression(cheifExpression, voice.speaking === "cheif" ? reading : null),

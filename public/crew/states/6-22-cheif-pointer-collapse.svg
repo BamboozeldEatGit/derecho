@@ -1,0 +1,22 @@
+<svg width="256" height="256" viewBox="0 0 256 256" fill="none" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<rect width="256" height="256" rx="128" fill="#011B16"/>
+<g filter="url(#filter0_f_6_22)">
+<circle cx="128" cy="128" r="101" fill="url(#paint0_linear_6_22)"/>
+</g>
+<rect x="11" y="11" width="233" height="233" fill="url(#pattern0_6_22)"/>
+<defs>
+<filter id="filter0_f_6_22" x="21.6" y="21.6" width="212.8" height="212.8" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+<feFlood flood-opacity="0" result="BackgroundImageFix"/>
+<feBlend mode="normal" in="SourceGraphic" in2="BackgroundImageFix" result="shape"/>
+<feGaussianBlur stdDeviation="2.7" result="effect1_foregroundBlur_6_22"/>
+</filter>
+<pattern id="pattern0_6_22" patternContentUnits="objectBoundingBox" width="1" height="1">
+<use xlink:href="#image0_6_22" transform="scale(0.00195312)"/>
+</pattern>
+<linearGradient id="paint0_linear_6_22" x1="128" y1="27" x2="128" y2="229" gradientUnits="userSpaceOnUse">
+<stop stop-color="#93C4AC"/>
+<stop offset="1" stop-color="#4ADB94"/>
+</linearGradient>
+<image id="image0_6_22" width="512" height="512" preserveAspectRatio="none" xlink:href="orb-6-19.png"/>
+</defs>
+</svg>
