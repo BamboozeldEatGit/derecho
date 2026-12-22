@@ -1,13 +1,16 @@
 "use client";
 
 // New alert box (Figma section 65:3683, component set 65:3944). Top centre,
-// y 54, min width 560 (hugs wider content): a 36 px icon tile in the alert
-// colour with a black icon, the NWS alert name in the alert colour (Medium
+// y 54, min width 560 (hugs wider content): a 36 px icon tile in the alert's
+// official NWS colour (emergencies: #E724AB) with a black icon (white on dark
+// NWS colours), the NWS alert name in the alert colour (Medium
 // 20, Figma 96:3419), the place in white (Regular 48, one line), then an "Until <time>
 // <zone>" chip and one NWS tag chip (20% alert tint, alert-colour text).
 // It shows the most severe queued new warning from the alert sync, one at a
 // time. Motion (65:5017): enters sliding down from above the top edge with a
 // fade, exits sliding up with a fade; the next alert follows the exit.
+// On the dark surface (name, tag text, texture) dark NWS colours are lightened
+// just enough to read at 4.5:1 (alertPalette in lib/overlays/format.mjs).
 // Texture (Figma 96:3419): a dot matrix in the alert colour on the right of
 // the box, fading out diagonally toward the left and top, clipped to the
 // box radius, behind the content. Static.
@@ -29,8 +32,14 @@ export interface BoxContent {
   name: string;
   event: string;
   tier: string;
+  /** Official NWS colour (icon tile fill). */
   color: string;
+  /** Icon colour on the tile: black, or white where black fails 4.5:1. */
+  iconColor: string;
+  /** The colour as text/texture on the dark surface (name, dot matrix), >= 4.5:1. */
+  ink: string;
   tagBg: string;
+  tagText: string;
   places: string[];
   until: string | null;
   tag: string | null;
@@ -80,14 +89,14 @@ export function AlertBoxCard({ box, place }: { box: BoxContent; place: string | 
     >
       <div aria-hidden data-part="texture" style={{ position: "absolute", inset: 0, borderRadius: 11, overflow: "hidden", zIndex: -1, pointerEvents: "none" }}>
         <div style={{ position: "absolute", right: 0, bottom: 0 }}>
-          <DotMatrix color={box.color} fade="diagonal" {...BOX_TEXTURE} />
+          <DotMatrix color={box.ink} fade="diagonal" {...BOX_TEXTURE} />
         </div>
       </div>
       <div style={{ display: "flex", alignItems: "center", gap: 12, height: 36 }}>
         <div data-part="icon-tile" style={{ width: 36, height: 36, borderRadius: 8, background: box.color, display: "flex", alignItems: "center", justifyContent: "center", flex: "none" }}>
-          <DerechoIcon name={box.icon} size={24} color={COLOR.black} />
+          <DerechoIcon name={box.icon} size={24} color={box.iconColor} />
         </div>
-        <span data-part="name" style={{ color: box.color, fontWeight: 500, fontSize: 20, lineHeight: "26px", whiteSpace: "nowrap" }}>
+        <span data-part="name" style={{ color: box.ink, fontWeight: 500, fontSize: 20, lineHeight: "26px", whiteSpace: "nowrap" }}>
           {box.name}
         </span>
       </div>
@@ -104,7 +113,7 @@ export function AlertBoxCard({ box, place }: { box: BoxContent; place: string | 
             </div>
           )}
           {box.tag && (
-            <div data-part="tag" style={{ ...CHIP, background: box.tagBg, color: box.color }}>
+            <div data-part="tag" style={{ ...CHIP, background: box.tagBg, color: box.tagText }}>
               {box.tag}
             </div>
           )}

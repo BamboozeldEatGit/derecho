@@ -8,7 +8,7 @@
 
 import { useEffect, type CSSProperties, type ReactNode } from "react";
 import Stage1080 from "@/user/overlays/shared/Stage1080";
-import { ALERT_COLOR, COLOR, designTier } from "@/lib/overlays/format.mjs";
+import { COLOR, alertColor, alertPalette } from "@/lib/overlays/format.mjs";
 
 export const SAFE_X = 96;
 export const PANEL_TOP = 118;
@@ -57,8 +57,10 @@ const chip: CSSProperties = {
  * the counties' own zone (left out when the zone is not certain).
  */
 export function WarningLabel({ event, tier, areas, untilText, stale }: { event: string; tier: string; areas: string[]; untilText: string | null; stale?: boolean }) {
-  const t = designTier({ event, tier });
-  const colour = t ? ALERT_COLOR[t as keyof typeof ALERT_COLOR] : COLOR.border;
+  // The event's official NWS colour (emergencies: #E724AB), as ink so dark
+  // NWS colours still read on the dark panel; no alert colour: the border.
+  const fill = alertColor({ event, tier });
+  const colour = fill ? alertPalette(fill).ink : COLOR.border;
   const place = areas.length > 3 ? `${areas.slice(0, 3).join("; ")} +${areas.length - 3} more` : areas.join("; ");
   return (
     <div data-warning-label className="absolute flex items-stretch" style={{ left: 16, top: 16, maxWidth: "calc(100% - 32px)", opacity: stale ? 0.55 : 1, zIndex: 20 }}>

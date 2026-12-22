@@ -15,11 +15,50 @@ registered in `user/overlays/registry.ts`. Positions are Figma pixels on the
 |---|---|---|---|
 | `radar` | data | Derecho radar (docs/RADAR.md): MRMS reflectivity over an OpenFreeMap basemap (towns, roads, borders), warning polygons, "Updated" label bottom left, map credit bottom right | full frame, lowest |
 | `bug` | data | Stream bug: the Derecho mark, then a text slot that rolls between the wordmark and the local time where the most severe weather is (4 s each, 0.5 s roll). Mark only while the lower third is up. Prop `variant`: Default, White (busy footage), Ink (bright skies, snow, daylight), Mark only. | x 96, bottom y 1004 |
-| `alert-counter` | data | The 3 most severe active alert types nationwide, in alert-colour chips with black text ("1 Tornado Warning", "4 Flash Flood Warnings"). Hidden when nothing is active. | x 96, y 54 |
+| `alert-counter` | data | The 3 most severe active alert types nationwide, in chips of each event's official NWS colour with black (or, on dark colours, white) text ("1 Tornado Warning", "4 Flash Flood Warnings"); see **Alert colours** below. Hidden when nothing is active. | x 96, y 54 |
 | `alert-box` | data | New alert box: drops in from the top when a new Tornado / Severe Thunderstorm / Flash Flood Warning (or an emergency) is issued. Alert name, place, until time and one NWS tag. One at a time, most severe first. Drops below the counter if the counter reaches under it. | top centre, y 54 |
-| `lower-third` | editorial | One-line story bar: topic tile, headline, place and local time. Props `headline`, `details` (place), `alertType` (NWS name; the tile takes the alert colour only while that alert type is active), `icon`, `timeZone`, `showTime`. | x 152–1824, y 952 |
+| `lower-third` | editorial | One-line story bar: topic tile, headline, place and local time. Props `headline`, `details` (place), `alertType` (NWS name; the tile takes that event's NWS colour only while that alert type is active), `icon`, `timeZone`, `showTime`. | x 152–1824, y 952 |
 
 There is no ticker yet: it has no Figma design.
+
+**Alert colours.** Every alert is drawn in its own official NWS hazard colour,
+from the "Watch/Warning/Advisory Event Codes and Colors" table at
+https://www.weather.gov/help-map, saved as data in
+`lib/overlays/nws-colors.json` (event name exactly as NWS gives it -> hex, with
+the source URL and fetch date; 111 events, fetched 2026-12-22). So a Severe
+Thunderstorm Warning is orange `#FFA500`, a High Wind Warning goldenrod
+`#DAA520` and a Blizzard Warning orange-red `#FF4500`, where the old design
+tiers drew all three the same orange. Helpers live in `lib/overlays/format.mjs`
+(`alertColor`, `alertColorForEvent`, `alertPalette`, `textOn`).
+
+- **Where:** alert counter chips; new alert box (icon tile, name, tag chip tint,
+  dot-matrix texture); lower third tile and its dot-matrix texture; the Split
+  View scene's warning label bar. The radar's warning polygons are unchanged:
+  they use their own severity colours (`alertTierColour`, docs/RADAR.md), not
+  the alert colours.
+- **Emergencies** (Tornado Emergency, Flash Flood Emergency, and PDS alerts in
+  the new alert box) are not separate NWS events, so they keep Derecho's
+  emergency magenta `#E724AB`. The counter groups by NWS event, so a PDS alert
+  there is counted (and coloured) with its event.
+- **Fallback:** an event the table does not have, or one NWS colours
+  "Transparent" (Child Abduction Emergency, Blue Alert), takes its design-tier
+  colour (`ALERT_COLOR`: warning `#FA8927`, watch `#FAD03E`, advisory
+  `#5CD0EA`, ...). Statements with no tier get no alert colour.
+- **Tiers still order things:** which alerts win, the counter's top 3, box
+  priority and sorting all use the tiers as before; only the colour changed.
+- **Readability (WCAG AA, 4.5:1), checked for every colour in the table by
+  `npm run test:overlays`:**
+  - Text and icons on a solid alert colour (counter chip, icon tile, lower
+    third tile) are black, as in Figma, whenever black reaches 4.5:1; otherwise
+    white (e.g. Flash Flood Warning `#8B0000`, Ice Storm Warning `#8B008B`,
+    Extreme Cold Warning `#0000FF`, Hurricane Warning `#DC143C`).
+  - Where the colour sits on the dark surface (box alert name, dot-matrix
+    textures, scene label bar) it is the official colour, lightened toward
+    white only as far as 4.5:1 on the surface needs; bright colours (Tornado
+    Warning red, Severe Thunderstorm Warning orange) are unchanged, dark ones
+    (Flash Flood Warning) become a lighter shade of the same hue.
+  - The tag chip is that colour at 20% over the surface, with its text
+    lightened further only as far as 4.5:1 on the tint needs.
 
 **Corners of the frame** (1920×1080), so nothing collides:
 

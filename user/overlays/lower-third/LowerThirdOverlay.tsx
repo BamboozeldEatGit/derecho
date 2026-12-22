@@ -6,7 +6,8 @@
 // from x 152 to 1824 at y 952, right of the bug's mark: a 40 px round topic
 // tile, the headline (Geist Medium 30, one line), then two dark pill chips,
 // place and local time (Regular 22, muted, 20 px icons).
-// The tile takes the alert colour with a black icon only while an alert of
+// The tile takes the alert type's official NWS colour (emergencies: #E724AB)
+// with a black icon (white on dark NWS colours) only while an alert of
 // the chosen type is active (per the alert sync); otherwise the default tile.
 // The time is the alert sync's clock (replay time in replay mode); with no
 // data it is left out, never made up. While it is up the bug is Mark only.
@@ -28,6 +29,8 @@ export interface LowerThirdTile {
   tier: string | null;
   background: string;
   iconColor: string;
+  /** Dot-matrix colour: the alert colour readable on the dark surface. */
+  texture: string;
   icon: string;
   alertActive: boolean;
 }
@@ -91,7 +94,7 @@ export function LowerThirdView({ headline, place, timeText, tile, mode, drop = 0
         >
           <div aria-hidden style={{ position: "absolute", inset: 0, overflow: "hidden", borderRadius: 9999, pointerEvents: "none" }}>
             <div data-part="texture" style={{ position: "absolute", right: 0, top: 0 }}>
-              <DotMatrix color={tile.background} fade="left" {...LT_TEXTURE} />
+              <DotMatrix color={tile.texture} fade="left" {...LT_TEXTURE} />
             </div>
             <div className="derecho-lt-shimmer" style={{ position: "absolute", top: -20, left: 0, width: 300, height: 104, background: "rgba(255,255,255,0.075)", filter: "blur(22px)" }} />
           </div>

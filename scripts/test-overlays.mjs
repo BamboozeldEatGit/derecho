@@ -21,6 +21,7 @@ import { loadReplaySet, snapshotBody } from "../lib/alerts/feed.mjs";
 import { createAlertTracker } from "../lib/alerts/diff.mjs";
 import { isDataOverlay, extraDataIds, overlayList, overlayStage, headlineProblem } from "../lib/show-runner/overlays.mjs";
 
+const hexOf = (ev) => F.NWS_COLORS.events.find((e) => e.event === ev)?.hex;
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const REPLAY_DIR = join(ROOT, "test/fixtures/alerts/replay-2026-12-14-southeast");
 
@@ -108,6 +109,34 @@ console.log("\n2. Tokens and helpers (Figma values)");
     F.designTier({ event: "Tornado Warning", tier: "emergency", emergencyLabel: "Tornado Emergency" }) === "emergency" &&
     F.designTier({ event: "Tornado Watch", tier: "watch" }) === "watch" &&
     F.designTier({ event: "Special Weather Statement", tier: "statement" }) === null);
+  // Official NWS colours per event (lib/overlays/nws-colors.json, weather.gov/help-map)
+  const T = F.NWS_COLORS;
+  check("NWS colour table: weather.gov/help-map, dated, 111 events, unique names, valid hex", T.source === "https://www.weather.gov/help-map" && /^\d{4}-\d{2}-\d{2}$/.test(T.fetchedAt) && T.events.length === 111 && new Set(T.events.map((e) => e.event)).size === T.events.length && T.events.every((e) => /^#[0-9A-F]{6}$/.test(e.hex)), { n: T.events.length });
+  check("NWS table spot values (Tornado Warning red, Severe Thunderstorm Warning orange, Flash Flood Warning dark red)", hexOf("Tornado Warning") === "#FF0000" && hexOf("Severe Thunderstorm Warning") === "#FFA500" && hexOf("Flash Flood Warning") === "#8B0000");
+  const sv = F.alertColor({ event: "Severe Thunderstorm Warning", tier: "short-fused-warning" });
+  const hw = F.alertColor({ event: "High Wind Warning", tier: "warning" });
+  const bz = F.alertColor({ event: "Blizzard Warning", tier: "warning" });
+  check("Severe Thunderstorm, High Wind and Blizzard Warnings now differ (same tier) and match the NWS table", new Set([sv, hw, bz]).size === 3 && sv === hexOf("Severe Thunderstorm Warning") && hw === hexOf("High Wind Warning") && bz === hexOf("Blizzard Warning") && F.designTier({ event: "High Wind Warning", tier: "warning" }) === F.designTier({ event: "Blizzard Warning", tier: "warning" }), { sv, hw, bz });
+  check("every coloured table event draws in its own NWS colour", T.events.filter((e) => e.colorName !== "Transparent").every((e) => F.alertColorForEvent(e.event) === e.hex && F.nwsColor(e.event) === e.hex));
+  check("emergencies keep #E724AB (Tornado / Flash Flood Emergency, PDS)", F.alertColor({ event: "Tornado Warning", tier: "emergency", emergencyLabel: "Tornado Emergency" }) === "#E724AB" && F.alertColor({ event: "Flash Flood Warning", emergencyLabel: "Flash Flood Emergency" }) === "#E724AB" && F.alertColorForEvent("Tornado Emergency") === "#E724AB" && F.alertColorForEvent("Flash Flood Emergency") === "#E724AB" && F.alertColor({ event: "Tornado Warning", tier: "short-fused-warning" }, { pds: true }) === "#E724AB");
+  check("unknown events and 'Transparent' NWS rows fall back to the tier colour; statements with no tier: none", F.alertColor({ event: "Made Up Warning", tier: "warning" }) === F.ALERT_COLOR.warning && F.alertColorForEvent("Made Up Watch") === F.ALERT_COLOR.watch && F.alertColor({ event: "Blue Alert", tier: "advisory" }) === F.ALERT_COLOR.advisory && F.alertColor({ event: "Made Up Statement", tier: "statement" }) === null);
+  check("tiers still decide severity: Tornado Warning severe-warning, Severe Thunderstorm Warning warning", F.designTier({ event: "Tornado Warning", tier: "short-fused-warning" }) === "severe-warning" && F.designTier({ event: "Severe Thunderstorm Warning", tier: "short-fused-warning" }) === "warning");
+  check("WCAG maths: black/white 21:1, same colour 1:1", Math.abs(F.contrastRatio("#000000", "#FFFFFF") - 21) < 1e-9 && F.contrastRatio("#FFA500", "#FFA500") === 1);
+  const badText = [], badInk = [], badTag = [], flatTint = [], notDefault = [];
+  for (const e of [...T.events, { event: "emergency", hex: F.ALERT_COLOR.emergency }, ...Object.entries(F.ALERT_COLOR).map(([k, hex]) => ({ event: k, hex }))]) {
+    const p = F.alertPalette(e.hex);
+    if (!["#000000", "#FFFFFF"].includes(p.text) || F.contrastRatio(p.text, p.fill) < 4.5) badText.push(e.event);
+    if (F.contrastRatio("#000000", p.fill) >= 4.5 && p.text !== "#000000") notDefault.push(e.event);
+    if (F.contrastRatio(p.ink, F.COLOR.surface) < 4.5) badInk.push(e.event);
+    if (F.contrastRatio(p.tagText, p.tagBg) < 4.5) badTag.push(e.event);
+    if (p.tagBg === F.COLOR.surface || p.tagBg !== F.tint20(p.ink)) flatTint.push(e.event);
+  }
+  check("every NWS colour: chip/tile text black or white at >= 4.5:1", badText.length === 0, badText);
+  check("every NWS colour: black text kept wherever black reaches 4.5:1 (Figma default)", notDefault.length === 0, notDefault);
+  check("every NWS colour: name text / dot-matrix ink >= 4.5:1 on the dark surface", badInk.length === 0, badInk);
+  check("every NWS colour: tag chip text >= 4.5:1 on its 20% tint, tint distinct from the surface", badTag.length === 0 && flatTint.length === 0, { badTag, flatTint });
+  check("dark NWS colours take white text (Flash Flood Warning, Ice Storm Warning, Extreme Cold Warning); light ones black", F.textOn("#8B0000") === "#FFFFFF" && F.textOn(hexOf("Ice Storm Warning")) === "#FFFFFF" && F.textOn(hexOf("Extreme Cold Warning")) === "#FFFFFF" && F.textOn("#FFA500") === "#000000" && F.textOn("#FF0000") === "#000000");
+  check("bright colours draw as given on the surface; dark ones lightened only for ink (Flash Flood Warning fill stays #8B0000)", F.alertPalette("#FFA500").ink === "#FFA500" && F.alertPalette("#8B0000").fill === "#8B0000" && F.alertPalette("#8B0000").ink !== "#8B0000");
   check("zones read as CT/ET/MT/PT", F.genericZone("CST") === "CT" && F.genericZone("EDT") === "ET" && F.untilText("Until 4:45 PM CST") === "Until 4:45 PM CT" && F.untilText(null) === null);
   check("places keep NWS names, grouped by state, then '+N more'", JSON.stringify(F.placeCandidates(["Coffee, AL", "Dale, AL", "Pinellas, FL"])) === JSON.stringify(["Coffee and Dale, AL; Pinellas, FL", "Coffee and Dale, AL +1 more", "Coffee, AL +2 more"]));
   check("time zone by state; split states are never guessed", areasTimeZone(["Coffee, AL"]) === "America/Chicago" && areasTimeZone(["Pinellas, FL"]) === null && areasTimeZone(["Coffee, AL", "Fulton, GA"]) === null);
@@ -161,7 +190,16 @@ console.log("\n4. Counter");
   const html = render(h(M.AlertCounterView, { chips, stale: false }));
   check("render: chips at x 96, y 54, 32 px high, 6 px radius, black text", /left:96px;top:54px;height:32px/.test(html) && /border-radius:6px/.test(html) && /color:#000000/.test(html), html.slice(0, 400));
   check("render: count SemiBold 18, name Medium 18", /font-weight:600/.test(html) && /font-weight:500/.test(html) && /font-size:18px/.test(html));
-  check("render: alert colour chips", html.includes("background:#F54842") && html.includes("background:#FA8927"));
+  check("render: chips in each event's NWS colour (Tornado Warning #FF0000)", html.includes("background:#FF0000") && chips.every((c) => html.includes(`background:${c.color};color:${c.textColor}`) && c.color === (F.nwsColor(c.key) ?? F.ALERT_COLOR[c.tier])), chips);
+  const mixed = { ...during, counter: { visible: true, items: [
+    { event: "Severe Thunderstorm Warning", tier: "short-fused-warning", count: 2, label: "Severe Thunderstorm Warnings" },
+    { event: "High Wind Warning", tier: "warning", count: 3, label: "High Wind Warnings" },
+    { event: "Blizzard Warning", tier: "warning", count: 1, label: "Blizzard Warnings" },
+  ] } };
+  const mc = F.counterChips(mixed);
+  check("counter: Severe Thunderstorm / High Wind / Blizzard Warning chips in three different NWS colours", mc.map((c) => c.color).join() === [hexOf("Severe Thunderstorm Warning"), hexOf("High Wind Warning"), hexOf("Blizzard Warning")].join() && mc[2].label === "Blizzard Warning", mc);
+  const ffw = F.counterChips({ ...during, counter: { visible: true, items: [{ event: "Flash Flood Warning", tier: "life-threatening-warning", count: 4, label: "Flash Flood Warnings" }] } })[0];
+  check("counter: dark NWS colour gets white text (Flash Flood Warning)", ffw.color === "#8B0000" && ffw.textColor === "#FFFFFF" && render(h(M.AlertCounterView, { chips: [ffw], stale: false })).includes("background:#8B0000;color:#FFFFFF"));
   const st = render(h(M.AlertCounterView, { chips: F.counterChips(stale), stale: true }));
   check("stale: same real counts, dimmed", st.includes('data-stale="true"') && /opacity:0.55/.test(st) && st.includes("Tornado Warning"));
   const unk = render(h(M.AlertCounterView, { chips: F.counterChips(none), stale: false }));
@@ -172,15 +210,15 @@ console.log("\n4. Counter");
 console.log("\n5. New alert box");
 {
   const b = F.boxContent(during);
-  check("box: the NWS name exactly, alert colour, icon", b.name === "Tornado Warning" && b.color === "#F54842" && b.icon === "basics/tornado", b);
+  check("box: the NWS name exactly, alert colour, icon", b.name === "Tornado Warning" && b.color === "#FF0000" && b.icon === "basics/tornado", b);
   check("box: place from the NWS areas", b.places[0] === "Coffee, AL", b.places);
   check("box: until in the county's own zone (Central)", b.until === "Until 4:15 PM CT", b.until);
   check("box: one NWS tag only", b.tag === "Radar indicated", b.tag);
   const html = render(h(M.AlertBoxView, { box: b, place: b.places[0], stale: false }));
   check("render: card min 560, padding 24, radius 12, surface + border", /min-width:560px/.test(html) && /padding:24px/.test(html) && /border-radius:12px/.test(html) && html.includes("#0F1513") && html.includes("1px solid #1D2522"));
-  check("render: 36 px icon tile in the alert colour with a black icon", /width:36px;height:36px;border-radius:8px;background:#F54842/.test(html) && /stroke="#000000"/.test(html));
-  check("render: name Medium 20 in alert colour (Figma 96:3419); place Regular 48 white, -2% tracking, one line", /color:#F54842;font-weight:500;font-size:20px;line-height:26px/.test(html) && /color:#F6F9F8;font-weight:400;font-size:48px;line-height:52.8px;letter-spacing:-0.96px;white-space:nowrap/.test(html));
-  check("render: until chip surface-raised + muted; tag chip 20% tint + alert colour", html.includes("background:#151C1A;color:#9EA7A4") && html.includes("background:#3D1F1C;color:#F54842"));
+  check("render: 36 px icon tile in the NWS colour (#FF0000) with a black icon", /width:36px;height:36px;border-radius:8px;background:#FF0000/.test(html) && /stroke="#000000"/.test(html));
+  check("render: name Medium 20 in alert colour (Figma 96:3419); place Regular 48 white, -2% tracking, one line", /color:#FF0000;font-weight:500;font-size:20px;line-height:26px/.test(html) && /color:#F6F9F8;font-weight:400;font-size:48px;line-height:52.8px;letter-spacing:-0.96px;white-space:nowrap/.test(html));
+  check("render: until chip surface-raised + muted; tag chip 20% tint + alert colour (>= 4.5:1)", html.includes("background:#151C1A;color:#9EA7A4") && html.includes(`background:${F.tint20("#FF0000")};color:${b.tagText}`) && F.contrastRatio(b.tagText, b.tagBg) >= 4.5, { tagBg: b.tagBg, tagText: b.tagText });
   check("render: top centre at y 54", /top:54px;display:flex;justify-content:center/.test(html));
   const below = render(h(M.AlertBoxView, { box: b, place: b.places[0], top: M.BOX_TOP_BELOW_COUNTER, stale: false }));
   check("clear of the counter: drops to y 102 when needed", M.BOX_TOP_BELOW_COUNTER === 102 && /top:102px/.test(below));
@@ -188,11 +226,17 @@ console.log("\n5. New alert box");
   const st = F.boxContent(stale);
   check("stale: the real box stays, dimmed", st?.name === "Tornado Warning" && /opacity:0.55/.test(render(h(M.AlertBoxView, { box: st, place: st.places[0], stale: true }))));
   const emergency = F.boxContent({ ...during, box: { queue: [{ ...during.box.queue[0], emergency: true, emergencyLabel: "Tornado Emergency", tier: "emergency" }] } });
-  check("emergency label and colour (Figma Tornado Emergency)", emergency.name === "Tornado Emergency" && emergency.color === "#E724AB" && emergency.tagBg === "#3A1831");
+  check("emergency label and colour (Figma Tornado Emergency)", emergency.name === "Tornado Emergency" && emergency.color === "#E724AB" && emergency.tagBg === "#3A1831" && emergency.iconColor === "#000000");
   // Dot-matrix texture (Figma 96:3419)
-  check("texture: dot matrix in the alert colour, clipped to the box radius, behind the content", /data-part="texture"[^>]*position:absolute;inset:0;border-radius:11px;overflow:hidden;z-index:-1/.test(html) && /<svg data-part="dot-matrix" width="180" height="196"/.test(html) && /<g fill="#F54842"/.test(html) && /isolation:isolate/.test(html) && html.indexOf('data-part="texture"') < html.indexOf('data-part="icon-tile"'));
+  check("texture: dot matrix in the alert colour, clipped to the box radius, behind the content", /data-part="texture"[^>]*position:absolute;inset:0;border-radius:11px;overflow:hidden;z-index:-1/.test(html) && /<svg data-part="dot-matrix" width="180" height="196"/.test(html) && /<g fill="#FF0000"/.test(html) && /isolation:isolate/.test(html) && html.indexOf('data-part="texture"') < html.indexOf('data-part="icon-tile"'));
   const emHtml = render(h(M.AlertBoxView, { box: emergency, place: "x", stale: false }));
-  check("texture follows the tier colour (emergency magenta)", /<g fill="#E724AB"/.test(emHtml) && !/<g fill="#F54842"/.test(emHtml));
+  check("texture follows the alert colour (emergency magenta)", /<g fill="#E724AB"/.test(emHtml) && !/<g fill="#FF0000"/.test(emHtml));
+  const boxFor = (event, tier, extra = {}) => F.boxContent({ ...during, box: { queue: [{ ...during.box.queue[0], event, tier, emergency: false, emergencyLabel: null, ...extra }] } });
+  const svBox = boxFor("Severe Thunderstorm Warning", "short-fused-warning");
+  const ffBox = boxFor("Flash Flood Warning", "life-threatening-warning");
+  check("box: Severe Thunderstorm Warning orange #FFA500, black icon", svBox.color === "#FFA500" && svBox.iconColor === "#000000" && svBox.ink === "#FFA500");
+  check("box: Flash Flood Warning dark red tile with a white icon; name/texture lightened to read", ffBox.color === "#8B0000" && ffBox.iconColor === "#FFFFFF" && F.contrastRatio(ffBox.ink, F.COLOR.surface) >= 4.5 && /stroke="#FFFFFF"/.test(render(h(M.AlertBoxView, { box: ffBox, place: "x", stale: false }))));
+  check("box: a PDS warning takes the emergency colour", boxFor("Tornado Warning", "short-fused-warning", { chips: ["PDS"] }).color === "#E724AB");
   const cells = M.dotMatrixCells({ ...M.BOX_TEXTURE, fade: "diagonal" });
   const mean = (xs) => xs.reduce((t, c) => t + c.a, 0) / Math.max(1, xs.length);
   const W = M.BOX_TEXTURE.width, Hh = M.BOX_TEXTURE.height;
@@ -230,7 +274,7 @@ console.log("\n6. Stream bug");
 console.log("\n7. Lower third");
 {
   const tile = F.lowerThirdTile(during, { alertType: "Tornado Warning", icon: "auto" });
-  check("active alert type: alert-colour tile with a black icon", tile.alertActive && tile.background === "#F54842" && tile.iconColor === "#000000" && tile.icon === "basics/tornado", tile);
+  check("active alert type: NWS-colour tile (#FF0000) with a black icon", tile.alertActive && tile.background === "#FF0000" && tile.texture === "#FF0000" && tile.iconColor === "#000000" && tile.icon === "basics/tornado", tile);
   const inactive = F.lowerThirdTile(during, { alertType: "Hurricane Warning", icon: "auto" });
   check("alert type not active: default tile (no colour for drama)", !inactive.alertActive && inactive.background === "#151C1A" && inactive.iconColor === "#F6F9F8");
   const general = F.lowerThirdTile(during, { alertType: "none", icon: "auto" });
@@ -249,7 +293,9 @@ console.log("\n7. Lower third");
   // Dot-matrix texture (Figma 96:3557)
   check("texture: default tile colour on a general story, behind the content, right side", /data-part="texture" style="position:absolute;right:0;top:0"/.test(html) && /<svg data-part="dot-matrix" width="560" height="62"/.test(html) && /<g fill="#151C1A"/.test(html) && html.indexOf('data-part="texture"') < html.indexOf('data-part="tile"'));
   const alertHtml = render(h(M.LowerThirdView, { headline: "x", place: "Western Oklahoma", timeText: "4:12 PM CT", tile, mode: "visible" }));
-  check("texture: alert colour when the tile is in the alert colour", /<g fill="#F54842"/.test(alertHtml));
+  check("texture: alert colour when the tile is in the alert colour", /<g fill="#FF0000"/.test(alertHtml));
+  const darkTile = F.lowerThirdTile({ ...during, counter: { ...during.counter, byEvent: [{ event: "Flash Flood Warning", count: 2 }] } }, { alertType: "Flash Flood Warning", icon: "auto" });
+  check("lower third: dark NWS colour (Flash Flood Warning) gets a white icon and a readable texture", darkTile.background === "#8B0000" && darkTile.iconColor === "#FFFFFF" && F.contrastRatio(darkTile.texture, F.COLOR.surface) >= 4.5, darkTile);
   check("chips sit over the texture (texture drawn first, chips opaque)", alertHtml.indexOf('data-part="texture"') < alertHtml.indexOf('data-part="place"') && chipRe("place").test(alertHtml));
   const ltCells = M.dotMatrixCells({ ...M.LT_TEXTURE, fade: "left" });
   const avg = (xs) => xs.reduce((t, c) => t + c.a, 0) / Math.max(1, xs.length);
