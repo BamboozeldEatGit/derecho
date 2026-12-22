@@ -20,6 +20,8 @@
     "test:cameras": "node scripts/test-cameras.mjs",
     "test:overlays": "node scripts/test-overlays.mjs",
     "test:scenes": "node scripts/test-scenes.mjs",
+    "test:controls": "node scripts/test-controls.mjs",
+    "test:pages": "node scripts/smoke-pages.mjs",
     "voice:say": "node --env-file-if-exists=.env scripts/voice-say.mjs",
     "alerts:sync": "node --env-file-if-exists=.env scripts/alert-sync.mjs",
     "alerts:replay": "node --env-file-if-exists=.env scripts/alert-sync.mjs --replay test/fixtures/alerts/replay-2026-12-14-southeast --speed 10",
