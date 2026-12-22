@@ -37,7 +37,8 @@ Hub (socket-server.mjs, port 3002)
 
 Setting `AGENT_API_KEY` only makes Agent Mode *available*. The hub starts with Agent Mode
 **off**, and every `POST /agent/command` returns `403` until it is switched on. It lives in
-hub memory, so it is off again after every hub restart. There are two ways to switch it:
+hub memory, so it is off again after every hub restart (unless `AGENT_MODE_ON_START=on`, for an
+unattended 24/7 run, docs/LIVE-TEST.md). There are two ways to switch it:
 
 1. **Settings toggle (local operator UI).** Open `/settings` and flip **Agent Mode** on. The
    page talks to the hub on its default Socket.io namespace (`agent:set-enabled`), which

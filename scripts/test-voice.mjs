@@ -1,6 +1,7 @@
-// test:voice — the Derecho voice pipeline, entirely in dry-run. ElevenLabs is
-// never called: fetch to api.elevenlabs.io throws, and "live" paths use a fake
-// synthesizer.
+// test:voice — the Derecho voice pipeline. ElevenLabs is never called: fetch
+// to api.elevenlabs.io throws, and "live" paths use a fake synthesizer or a
+// mock Kokoro service. One optional real Kokoro synth (section 13) runs when a
+// Kokoro service answers at KOKORO_URL.
 
 import { spawn } from "child_process";
 import { mkdtempSync, readFileSync } from "fs";
@@ -591,6 +592,175 @@ for (const a of ["cheif", "gale"]) {
   const src = readFileSync(`agents/${a}-presenter/agent/tools/speak.ts`, "utf8");
   assert(src.includes(`const SPEAKER = "${a}"`) && !/speaker:\s*z\./.test(src), `${a}'s speak tool fixes the speaker (not an input)`);
   assert(/endsTurn: true/.test(src), `${a}'s speak tool ends the turn: no unheard text reply`);
+}
+
+// ---------------------------------------------------------------------------
+console.log("\n13. Kokoro engine (VOICE_ENGINE=kokoro, the default): mocked service, prefetch, hub without an ElevenLabs key");
+{
+  const { synthesize: kSynth, health: kHealth, wavDurationMs } = await import("../lib/voice/kokoro.mjs");
+  const { voiceEngine, KOKORO_VOICES, kokoroUrl, DEFAULT_KOKORO_URL } = await import("../lib/voice/voices.mjs");
+  const { createUnmeteredUsage } = await import("../lib/voice/usage.mjs");
+  const { createServer } = await import("http");
+
+  assert(voiceEngine({}) === "kokoro" && voiceEngine({ VOICE_ENGINE: "elevenlabs" }) === "elevenlabs" && voiceEngine({ VOICE_ENGINE: "nonsense" }) === "kokoro", "VOICE_ENGINE defaults to kokoro; elevenlabs only when asked");
+  assertEq(KOKORO_VOICES.cheif, { voice: "am_michael", speed: 1.25, lang: "en-us" }, "Cheif = am_michael, speed 1.25, en-us");
+  assertEq(KOKORO_VOICES.gale, { voice: "am_puck", speed: 0.95, lang: "en-us" }, "Gale = am_puck, speed 0.95, en-us (American, replaces bm_fable)");
+  assert(kokoroUrl({}) === DEFAULT_KOKORO_URL && kokoroUrl({ KOKORO_URL: "http://x:1/" }) === "http://x:1", "KOKORO_URL default http://127.0.0.1:8880, trailing slash trimmed");
+  const ch = normalizeForSpeech("Cheif here. Back to you, Cheif. CHEIF.");
+  assert(ch.original === "Cheif here. Back to you, Cheif. CHEIF." && ch.spoken === "Chief here. Back to you, Chief. CHIEF.", "TTS text says 'Chief'; the original (on-screen) spelling stays 'Cheif'");
+  assertEq(N("Cheif's update at 4:15 PM CST"), "Chief's update at four fifteen PM Central", "'Chief' alongside the rest of the normaliser");
+
+  // A real 24 kHz 16-bit mono WAV of 0.5 s, like the service returns.
+  const wav = (ms) => {
+    const rate = 24000, n = Math.round((rate * ms) / 1000), b = Buffer.alloc(44 + n * 2);
+    b.write("RIFF", 0); b.writeUInt32LE(36 + n * 2, 4); b.write("WAVE", 8); b.write("fmt ", 12); b.writeUInt32LE(16, 16);
+    b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(rate, 24); b.writeUInt32LE(rate * 2, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34);
+    b.write("data", 36); b.writeUInt32LE(n * 2, 40);
+    return b;
+  };
+  assert(wavDurationMs(wav(500)) === 500 && wavDurationMs(Buffer.from("not a wav")) === 0, "WAV length read from its header");
+
+  // Mocked fetch: request shape, response, errors.
+  const reqs = [];
+  const okFetch = async (url, init) => {
+    reqs.push({ url, body: JSON.parse(init.body) });
+    return new Response(wav(750), { status: 200, headers: { "content-type": "audio/wav" } });
+  };
+  const r1 = await kSynth({ speaker: "cheif", text: "Chief here.", env: { KOKORO_URL: "http://kokoro.test:8880" }, fetchImpl: okFetch });
+  assertEq(reqs[0], { url: "http://kokoro.test:8880/synthesize", body: { text: "Chief here.", voice: "am_michael", speed: 1.25, lang: "en-us" } }, "Cheif → POST /synthesize with am_michael 1.25 en-us");
+  assert(r1.mime === "audio/wav" && r1.durationMs === 750 && Buffer.isBuffer(r1.audio), "returns { audio, mime: audio/wav, durationMs }");
+  await kSynth({ speaker: "gale", text: "Gale here.", env: {}, fetchImpl: okFetch });
+  assert(reqs[1].url === "http://127.0.0.1:8880/synthesize" && reqs[1].body.voice === "am_puck" && reqs[1].body.speed === 0.95, "Gale → am_puck 0.95 on the default URL");
+  let e500 = null;
+  try { await kSynth({ speaker: "cheif", text: "x", env: {}, fetchImpl: async () => new Response(JSON.stringify({ ok: false, error: "boom" }), { status: 500 }) }); } catch (e) { e500 = e; }
+  assert(e500?.status === 500 && /Kokoro HTTP 500: boom/.test(e500.message), "service error → VoiceApiError with its status");
+  let eDown = null;
+  try { await kSynth({ speaker: "cheif", text: "x", env: {}, fetchImpl: async () => { throw new TypeError("fetch failed"); } }); } catch (e) { eDown = e; }
+  assert(eDown?.status === 503 && /docker compose up -d kokoro/.test(eDown.message), "service down → 503 that says how to start it");
+  let eSpk = null;
+  try { await kSynth({ speaker: "nobody", text: "x", fetchImpl: okFetch }); } catch (e) { eSpk = e; }
+  assert(eSpk?.status === 400, "unknown speaker refused before any request");
+
+  // Unmetered usage: Kokoro is free, so no warning and never a switch to dry-run.
+  const um = createUnmeteredUsage();
+  um.record(1e9);
+  assert(um.allows(1e9) && !um.status().warn && !um.status().blocked && um.status().unmetered, "Kokoro usage is counted but never warns or blocks");
+
+  // Prefetch: sentence 2 is made while sentence 1 plays (no gap between sentences).
+  const log2 = [];
+  const pf = createVoiceService({
+    mode: "live", engine: "kokoro", prefetch: true, usage: createUnmeteredUsage(), log: () => {},
+    emit: () => {},
+    synthesize: async ({ text }) => { log2.push(`synth:${text}`); await sleep(20); log2.push(`made:${text}`); return { audio: wav(60), mime: "audio/wav", durationMs: 60 }; },
+    play: async (clip) => { log2.push(`play:${clip.seq}`); await sleep(60); log2.push(`end:${clip.seq}`); },
+  });
+  pf.speak({ speaker: "cheif", text: "One. Two. Three." });
+  const t2 = Date.now();
+  while (!pf.idle() && Date.now() - t2 < 3000) await sleep(5);
+  assert(log2.indexOf("synth:Two.") < log2.indexOf("end:0") && log2.indexOf("synth:Three.") < log2.indexOf("end:1"), "prefetch: the next sentence is synthesised while the current one plays");
+  assert(log2.filter((x) => x.startsWith("play:")).length === 3, "all three sentences played once");
+  assert(pf.status().engine === "kokoro", "voice.status says the engine");
+
+  // Prefetch + urgent cut: the prefetched sentence of the cut line is never played.
+  const played3 = [];
+  const pc = createVoiceService({
+    mode: "live", engine: "kokoro", prefetch: true, usage: createUnmeteredUsage(), log: () => {}, emit: () => {},
+    synthesize: async ({ text }) => { await sleep(5); return { audio: wav(40), mime: "audio/wav", durationMs: 40 }; },
+    play: async (clip) => { played3.push(`${clip.id}:${clip.seq}`); await sleep(40); },
+  });
+  pc.speak({ speaker: "cheif", text: "Routine one. Routine two. Routine three.", id: "n" });
+  await sleep(15);
+  pc.speak({ speaker: "cheif", text: "Tornado Warning.", priority: "urgent", id: "u" });
+  const t3 = Date.now();
+  while (!pc.idle() && Date.now() - t3 < 3000) await sleep(5);
+  assertEq(played3, ["n:0", "u:0"], "urgent cut at the sentence end; the cut line's prefetched sentence is dropped");
+
+  // voice.stop during play aborts the prefetch too.
+  let aborted = 0;
+  const ps = createVoiceService({
+    mode: "live", engine: "kokoro", prefetch: true, usage: createUnmeteredUsage(), log: () => {}, emit: () => {},
+    synthesize: ({ text, signal }) => new Promise((res, rej) => {
+      let settled = false;
+      const t = setTimeout(() => { settled = true; res({ audio: wav(40), mime: "audio/wav", durationMs: 40 }); }, text.startsWith("A") ? 1 : 500);
+      signal.addEventListener("abort", () => { if (settled) return; clearTimeout(t); aborted++; rej(new Error("aborted")); });
+    }),
+    play: (clip, signal) => new Promise((r) => { const t = setTimeout(r, 400); signal.addEventListener("abort", () => { clearTimeout(t); r(); }); }),
+  });
+  ps.speak({ speaker: "cheif", text: "A first. B second." });
+  await sleep(50);
+  ps.stop();
+  const t4 = Date.now();
+  while (!ps.idle() && Date.now() - t4 < 2000) await sleep(5);
+  assert(aborted === 1 && ps.idle(), "voice.stop aborts the playing sentence and the prefetch");
+
+  // ElevenLabs keeps prefetch off (never billed for a sentence a cut drops).
+  const el = [];
+  const ne = createVoiceService({
+    mode: "live", usage: createUnmeteredUsage(), log: () => {}, emit: () => {},
+    synthesize: async ({ text }) => { el.push(`synth:${text}`); return Buffer.alloc(160); },
+    play: async (clip) => { el.push(`play:${clip.seq}:${clip.mime}`); await sleep(10); el.push(`end:${clip.seq}`); },
+  });
+  ne.speak({ speaker: "cheif", text: "One. Two." });
+  const t5 = Date.now();
+  while (!ne.idle() && Date.now() - t5 < 2000) await sleep(5);
+  assertEq(el, ["synth:One.", "play:0:audio/mpeg", "end:0", "synth:Two.", "play:1:audio/mpeg", "end:1"], "ElevenLabs path unchanged: MP3 clips, no prefetch");
+
+  // Hub in live mode with Kokoro and no ElevenLabs key, against a mock Kokoro service.
+  const got = [];
+  const mock = createServer((req, res) => {
+    if (req.method === "GET" && req.url === "/health") { res.writeHead(200, { "content-type": "application/json" }); return res.end(JSON.stringify({ ok: true, model: "mock.onnx", voices: 54 })); }
+    let body = "";
+    req.on("data", (d) => (body += d));
+    req.on("end", () => { got.push(JSON.parse(body)); const w = wav(200); res.writeHead(200, { "content-type": "audio/wav", "content-length": w.length }); res.end(w); });
+  });
+  await new Promise((r) => mock.listen(0, "127.0.0.1", r));
+  const MOCK_URL = `http://127.0.0.1:${mock.address().port}`;
+  const HUB2 = 3096;
+  const hub2 = spawn("node", ["socket-server.mjs"], {
+    env: { ...process.env, SOCKET_PORT: String(HUB2), AGENT_API_KEY: "k", AGENT_ADMIN_KEY: "a", VOICE_MODE: "live", VOICE_ENGINE: "", ELEVENLABS_API_KEY: "", KOKORO_URL: MOCK_URL, VOICE_ON_AIR: "cheif", NEXT_PUBLIC_APP_URL: "http://localhost:1", NODE_USE_ENV_PROXY: "", AGENT_MODE_ON_START: "on" },
+    cwd: process.cwd(), stdio: ["ignore", "pipe", "pipe"],
+  });
+  let log3 = "";
+  hub2.stdout.on("data", (d) => (log3 += d));
+  hub2.stderr.on("data", (d) => (log3 += d));
+  const t6 = Date.now();
+  while (!(log3.includes("Hub running") && log3.includes("Kokoro ready")) && Date.now() - t6 < 10000) await sleep(50);
+  assert(log3.includes("engine kokoro, mode live") && log3.includes("Kokoro ready"), "hub: engine kokoro by default, live, checks the Kokoro service at start");
+  const op = socketIo(`http://localhost:${HUB2}`, { transports: ["websocket"] });
+  await new Promise((r) => op.on("connect", r));
+  // No agent:set-enabled here: AGENT_MODE_ON_START=on starts the hub with Agent Mode on.
+  const clips = [];
+  op.on("voice:audio", (clip) => { clips.push(clip); setTimeout(() => op.emit("voice:played", { id: clip.id, seq: clip.seq }), 5); });
+  const sp = await realFetch(`http://localhost:${HUB2}/agent/command`, { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer k" }, body: JSON.stringify({ command: "voice.speak", args: { speaker: "cheif", text: "Cheif here. Highs near 55°F." } }) });
+  const spb = await sp.json();
+  assert(sp.status === 200 && spb.mode === "live", "live voice.speak accepted with no ElevenLabs key (Agent Mode on at start via AGENT_MODE_ON_START=on)");
+  const t7 = Date.now();
+  while (clips.length < 2 && Date.now() - t7 < 5000) await sleep(20);
+  assert(clips.length === 2 && clips.every((c) => !c.dryRun && c.mime === "audio/wav" && c.durationMs === 200), "the /voice source gets real WAV clips (not dry-run) with their length");
+  assertEq(got.map((g) => [g.text, g.voice, g.speed]), [["Chief here.", "am_michael", 1.25], ["Highs near fifty-five degrees.", "am_michael", 1.25]], "the Kokoro service got 'Chief' and the normalised text, sentence by sentence");
+  const st2 = await (await realFetch(`http://localhost:${HUB2}/agent/command`, { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer k" }, body: JSON.stringify({ command: "voice.status", args: {} }) })).json();
+  assert(st2.engine === "kokoro" && st2.usage.unmetered === true && st2.mode === "live", "voice.status: engine kokoro, unmetered usage, still live");
+  assert(!/ELEVENLABS_API_KEY is not set|elevenlabs/i.test(log3.replace(/engine kokoro/g, "")), "no ElevenLabs call or key error with the kokoro engine");
+  op.disconnect();
+  hub2.kill("SIGTERM");
+  mock.close();
+
+  // Real Kokoro on CPU (smoke): runs when a Kokoro service answers at KOKORO_URL
+  // (default http://127.0.0.1:8880). KOKORO_SMOKE=1 makes a missing service a failure.
+  let up = null;
+  try { up = await kHealth({ fetchImpl: realFetch }); } catch { up = null; }
+  if (!up) {
+    if (process.env.KOKORO_SMOKE === "1") assert(false, `real Kokoro smoke: no service at ${kokoroUrl()}`);
+    else console.log(`  - real Kokoro smoke skipped: no service at ${kokoroUrl()} (docker compose up -d kokoro; KOKORO_SMOKE=1 to require it)`);
+  } else {
+    for (const sp of ["cheif", "gale"]) {
+      const text = normalizeForSpeech(sp === "cheif" ? "Cheif here. Tornado Warning for Coffee Co. until 4:15 PM CST." : "Gale here with the outlook. Winds 40-50 mph tonight.").spoken;
+      const t = Date.now();
+      const out = await kSynth({ speaker: sp, text, fetchImpl: realFetch });
+      const took = Date.now() - t;
+      assert(out.durationMs > 1000 && out.audio.length > 44 && out.mime === "audio/wav", `real Kokoro (${up.model}): ${sp} ${(out.durationMs / 1000).toFixed(2)} s of audio in ${(took / 1000).toFixed(2)} s, RTF ${(took / out.durationMs).toFixed(2)}`);
+    }
+  }
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

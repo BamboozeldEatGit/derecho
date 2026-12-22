@@ -3,9 +3,10 @@ import { Server } from "socket.io";
 import { mkdirSync, existsSync, appendFileSync } from "fs";
 import { join } from "path";
 import { createVoiceService } from "./lib/voice/service.mjs";
-import { createUsageGuard } from "./lib/voice/usage.mjs";
+import { createUsageGuard, createUnmeteredUsage } from "./lib/voice/usage.mjs";
 import { synthesize as elevenSynthesize, fetchSubscription } from "./lib/voice/elevenlabs.mjs";
-import { voiceMode, monthlyCharLimit, SPEAKERS } from "./lib/voice/voices.mjs";
+import { synthesize as kokoroSynthesize, health as kokoroHealth } from "./lib/voice/kokoro.mjs";
+import { voiceMode, voiceEngine, kokoroUrl, monthlyCharLimit, SPEAKERS } from "./lib/voice/voices.mjs";
 import { createAlertRegistry } from "./lib/alerts/registry.mjs";
 import { presenterSheet } from "./lib/alerts/fact-sheet.mjs";
 import { createSpeakDesk } from "./lib/voice/speak-desk.mjs";
@@ -49,7 +50,10 @@ const io = new Server(httpServer, {
 // ---------------------------------------------------------------------------
 // Agent Mode runtime state (owned by the hub, not the browser)
 // ---------------------------------------------------------------------------
-let agentMode = false; // Settings toggle: agents can only command when true
+// Settings toggle: agents can only command when true. Off at every start,
+// unless AGENT_MODE_ON_START=on (an unattended 24/7 run restarted by a loop;
+// docs/LIVE-TEST.md). Needs AGENT_API_KEY either way.
+let agentMode = AGENT_ENABLED && String(process.env.AGENT_MODE_ON_START || "").toLowerCase() === "on";
 let agentCallbackUrl = AGENT_CALLBACK_URL || null;
 let agentFrozen = false; // kill switch
 
@@ -458,16 +462,38 @@ function guardLog(entry) {
   agentNs.emit("agent.event", { type: entry.stage === "template" ? "voice.template" : "voice.blocked", ...line });
 }
 
+// VOICE_ENGINE=kokoro (default: local Kokoro-82M service, free, no key) or
+// elevenlabs (ELEVENLABS_API_KEY, monthly character guard).
+const VOICE_ENGINE = voiceEngine();
 const voiceService = createVoiceService({
   mode: voiceMode(),
+  engine: VOICE_ENGINE,
+  prefetch: VOICE_ENGINE === "kokoro",
   emit: voiceEmit,
   play: voicePlay,
   beforePlay: (item) => speakDesk.beforePlay(item),
-  synthesize: ({ speaker, text, signal }) => elevenSynthesize({ speaker, text, signal }),
-  usage: createUsageGuard({ file: join(process.cwd(), ".voice-usage.json"), limit: monthlyCharLimit() }),
+  synthesize:
+    VOICE_ENGINE === "kokoro"
+      ? ({ speaker, text, signal }) => kokoroSynthesize({ speaker, text, signal })
+      : ({ speaker, text, signal }) => elevenSynthesize({ speaker, text, signal }),
+  usage:
+    VOICE_ENGINE === "kokoro"
+      ? createUnmeteredUsage()
+      : createUsageGuard({ file: join(process.cwd(), ".voice-usage.json"), limit: monthlyCharLimit() }),
   dryRunMsPerWord: process.env.VOICE_DRY_RUN_MS_PER_WORD ? Number(process.env.VOICE_DRY_RUN_MS_PER_WORD) : undefined,
 });
-voiceService.initRemoteUsage(() => fetchSubscription());
+console.log(`[voice] engine ${VOICE_ENGINE}, mode ${voiceService.getMode()}`);
+if (VOICE_ENGINE === "elevenlabs") {
+  voiceService.initRemoteUsage(() => fetchSubscription());
+} else if (voiceService.getMode() === "live") {
+  // Say so at startup if the Kokoro service is not up; lines still try it each time.
+  kokoroHealth()
+    .then((h) => console.log(`[voice] Kokoro ready at ${kokoroUrl()} (${h.model}, ${h.voices} voices)`))
+    .catch((e) => {
+      console.log(`[voice] ${e.message}. Start it: docker compose up -d kokoro`);
+      voiceEmit("voice.error", { id: null, speaker: null, status: e?.status ?? null, error: e.message });
+    });
+}
 const speakDesk = createSpeakDesk({ registry: alertRegistry, voice: voiceService, syncNow, log: guardLog, syncData: () => alertData });
 
 // Graphics go live when their line starts: a take waiting on a line (voice id -> take).
