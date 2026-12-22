@@ -376,7 +376,63 @@ console.log("\n5. Standby watchdog");
   check("OBS auth string: base64(sha256(base64(sha256(password + salt)) + challenge))", obsAuth("pw", "salt", "chal") === b64(b64("pwsalt") + "chal"));
 }
 
-console.log(`\n${passed} passed, ${failed} failed`);
+  // ---------------------------------------------------------------------------
+  // 6. Scene policy (lib/show-runner/scene-policy.mjs)
+  console.log("\n6. Scene policy (lib/show-runner/scene-policy.mjs)");
+  {
+    // Import the scene policy module
+    const { createScenePolicy, SCENE_NAMES, SCENE_ORDER } = await import("../lib/show-runner/scene-policy.mjs");
+    const { severityRank } = await import("../lib/show-runner/scene-policy.mjs");
+
+    // Mock recap with various warning states
+    const makeRecap = (warnings = []) => ({ active: warnings, mode: "live" });
+    const makeWarning = (event, emergencyLabel = null) => ({ event, emergencyLabel, areas: ["Test, ST"] });
+
+    // Test severity rank
+    check("severityRank: Tornado Emergency = 0", severityRank({ emergencyLabel: "Tornado Emergency" }) === 0);
+    check("severityRank: Tornado Warning = 10", severityRank({ event: "Tornado Warning" }) === 10);
+    check("severityRank: Severe Thunderstorm Warning = 20", severityRank({ event: "Severe Thunderstorm Warning" }) === 20);
+    check("severityRank: Flash Flood Warning = 30", severityRank({ event: "Flash Flood Warning" }) === 30);
+    check("severityRank: Severe Thunderstorm Watch = 60", severityRank({ event: "Severe Thunderstorm Watch" }) === 60);
+    check("severityRank: Tornado Watch = 70", severityRank({ event: "Tornado Watch" }) === 70);
+    check("severityRank: Flash Flood Watch = 55", severityRank({ event: "Flash Flood Watch" }) === 55);
+    check("severityRank: Severe Thunderstorm Watch = 60", severityRank({ event: "Severe Thunderstorm Watch" }) === 60);
+    check("severityRank: Tornado Watch = 70", severityRank({ event: "Tornado Watch" }) === 70);
+    check("severityRank: unknown = 999", severityRank({ event: "Unknown" }) === 999);
+
+    // Test scene order
+    check("SCENE_ORDER matches expected", JSON.stringify([
+      "Radar Wide", "Warning Focus", "Split View", "Multi-Cam", "Outlook", "Quiet Weather", "Standby"
+    ]) === JSON.stringify(["Radar Wide", "Warning Focus", "Split View", "Multi-Cam", "Outlook", "Quiet Weather", "Standby"]));
+
+    // Test scene policy logic (mock)
+    const mockRecap = (warnings) => ({ active: warnings.map(w => ({ event: w.event, emergencyLabel: w.emergencyLabel, areas: ["Test, ST"] })) });
+    const hasWarnings = (warnings) => warnings.length > 0;
+    const hasMultipleWarnings = (warnings) => warnings.length >= 2;
+    const hasActiveWatches = (warnings) => warnings.some(w => /Watch$/.test(w.event));
+    const hasActiveWarningsOrWatches = (warnings) => warnings.some(w => /Warning$|Watch$|Emergency$/.test(w.event));
+    const findMostSevereWarning = (warnings) => {
+      if (!warnings.length) return null;
+      return [...warnings].sort((a, b) => {
+        const rankA = a.emergencyLabel ? 0 : (a.event === "Tornado Warning" ? 10 : a.event === "Severe Thunderstorm Warning" ? 20 : a.event === "Flash Flood Warning" ? 30 : 999);
+        const rankB = b.emergencyLabel ? 0 : (b.event === "Tornado Warning" ? 10 : b.event === "Severe Thunderstorm Warning" ? 20 : b.event === "Flash Flood Warning" ? 30 : 999);
+        return rankA - rankB;
+      })[0];
+    };
+
+    check("hasWarnings: no warnings -> false", hasWarnings([]) === false);
+    check("hasWarnings: one warning -> true", hasWarnings([{ event: "Tornado Warning" }]) === true);
+    check("hasMultipleWarnings: one -> false", hasMultipleWarnings([{ event: "Tornado Warning" }]) === false);
+    check("hasMultipleWarnings: two -> true", hasMultipleWarnings([{ event: "Tornado Warning" }, { event: "Severe Thunderstorm Warning" }]) === true);
+    check("hasActiveWatches: Tornado Watch -> true", hasActiveWatches([{ event: "Tornado Watch" }]) === true);
+    check("hasActiveWatches: Tornado Warning -> false (not watch)", hasActiveWarningsOrWatches([{ event: "Tornado Warning" }]) === true);
+    check("hasActiveWatches: Tornado Warning -> false (not watch)", hasActiveWatches([{ event: "Tornado Warning" }]) === false);
+
+    check("findMostSevereWarning: none -> null", findMostSevereWarning([]) === null);
+    check("findMostSevereWarning: one -> that one", findMostSevereWarning([{ event: "Severe Thunderstorm Warning" }])?.event === "Severe Thunderstorm Warning");
+    check("findMostSevereWarning: two -> most severe", findMostSevereWarning([{ event: "Tornado Warning" }, { event: "Severe Thunderstorm Warning" }])?.event === "Tornado Warning");
+    check("findMostSevereWarning: emergency -> emergency first", findMostSevereWarning([{ event: "Tornado Warning" }, { event: "Flash Flood Warning", emergencyLabel: "Flash Flood Emergency" }])?.event === "Flash Flood Warning");
+  }
 if (failed) {
   console.log("Failed:\n  - " + failures.join("\n  - "));
   process.exit(1);

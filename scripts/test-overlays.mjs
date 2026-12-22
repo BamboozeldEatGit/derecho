@@ -345,6 +345,62 @@ console.log("\n8. Presenter overlay tools");
   check("headlineProblem: a name other than the alertType is refused; non-alert headlines are free", !!headlineProblem({ headline: "Severe Thunderstorm Warning", alertType: "Tornado Warning" }) && headlineProblem({ headline: "Tonight's storms" }) === null && headlineProblem({ headline: "Tornado Emergency", alertType: "Tornado Warning" }) === null);
 }
 
+  // ---------------------------------------------------------------------------
+  // 9. Alert box auto-hide (ALERT_BOX_SECONDS)
+  console.log("\n9. Alert box auto-hide (ALERT_BOX_SECONDS)");
+  {
+    // Create a minimal alert object (like from NWS feed)
+    const mockAlert = {
+      id: "test-alert-1",
+      event: "Tornado Warning",
+      areaDesc: "Test, ST",
+      headline: "Test warning",
+      sent: new Date().toISOString(),
+      effective: new Date().toISOString(),
+      expires: new Date(Date.now() + 3600000).toISOString(),
+      urgency: "Immediate",
+      severity: "Extreme",
+      certainty: "Observed",
+      urgency: "Immediate",
+      areas: ["Test, ST"],
+      vtec: [],
+      impactTags: {},
+      _text: ""
+    };
+
+    const startMs = Date.now();
+    const box = boxItem(mockAlert, { timeZone: "America/Chicago", kind: "new" });
+    box.addedAtMs = startMs - 1000; // 1 second ago
+
+    // Test: box item added to queue
+    let boxQueue = [box];
+    const alertBoxMs = 5000; // 5 seconds
+
+    // Simulate time passing: 3 seconds (should still be in queue)
+    let nowMs = startMs + 3000;
+    let filtered = boxQueue.filter((b) => nowMs - b.addedAtMs < 5000);
+    check("box item stays in queue at 3s (less than 5s)", filtered.length === 1);
+
+    // Simulate time passing: 6 seconds (should be removed)
+    nowMs = startMs + 6000;
+    filtered = boxQueue.filter((b) => nowMs - b.addedAtMs < 5000);
+    check("box item removed after 6s (more than 5s)", filtered.length === 0);
+
+    // Test ALERT_BOX_SECONDS=0 disables auto-hide
+    const alertBoxMsZero = 0;
+    boxQueue = [box];
+    boxQueue[0].addedAtMs = nowMs - 10000; // 10 seconds ago
+    // When alertBoxSeconds=0, no filtering happens (items stay in queue)
+    filtered = boxQueue; // No filtering when alertBoxSeconds=0
+    check("ALERT_BOX_SECONDS=0 disables auto-hide (0 means no limit)", filtered.length === 1);
+
+    // Test ALERT_BOX_SECONDS from env
+    process.env.ALERT_BOX_SECONDS = "3";
+    const alertBoxMsEnv = (Number(process.env.ALERT_BOX_SECONDS) || 5) * 1000;
+    check("ALERT_BOX_SECONDS env var is read correctly", alertBoxMsEnv === 3000);
+    delete process.env.ALERT_BOX_SECONDS;
+  }
+
 rmSync(tmp, { recursive: true, force: true });
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed) {

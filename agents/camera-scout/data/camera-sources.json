@@ -35,7 +35,7 @@
       "reviewedVerdict": "allowed_with_attribution",
       "reviewedTermsSha256": "34bb7c682c71024927aa821aae7f69ee73870fd82c84d8a33dfb18cee7f63e4f",
       "reviewNote": "Approved by Hussain 2026-12-21 2:21 PM CST, accepting the 'permission may be required' line",
-      "termsRecheckedAt": "2026-12-22T19:10:32.252Z"
+      "termsRecheckedAt": "2026-12-22T20:10:58.237Z"
     },
     {
       "id": "odot-tripcheck",
@@ -54,6 +54,60 @@
       "feed": null,
       "imageHosts": [],
       "cameraCount": null,
+      "checkedBy": "camera-scout"
+    },
+    {
+      "id": "txdot-cctv",
+      "name": "Texas Department of Transportation (TxDOT) traffic cameras",
+      "operator": "Texas Department of Transportation",
+      "homepage": "https://www.txdot.gov/",
+      "termsUrl": "https://www.txdot.gov/about/disclaimer.html",
+      "termsFinalUrl": "https://www.txdot.gov/about/disclaimer.html",
+      "verdict": "unclear",
+      "quote": "Use of the Texas Department of Transportation (\"TxDOT\") Web site (\"Site\") is governed by the following terms, conditions, and disclaimers (\"Terms\"). Users of this Site agree to abide by these Terms.",
+      "attribution": null,
+      "reasoning": "The TxDOT disclaimer governs site use as terms/disclaimers only; it grants no right to reuse, rebroadcast, or embed images and says nothing about traffic-camera images. A state site is not public domain by default and needs an explicit grant (the page footer asserts \"Copyright 2026, Texas Department of Transportation\"), so silence on image reuse cannot be settled — verdict unclear, not usable.",
+      "checkedAt": "2026-12-22T19:28:17.959Z",
+      "expiresAt": "2027-01-21T19:28:17.959Z",
+      "termsSha256": "d0b9cadfb5350dfcf75b1ec9d416b888c455d2a80d20f2f01f99fd20c7d714e3",
+      "feed": null,
+      "imageHosts": [],
+      "cameraCount": null,
+      "checkedBy": "camera-scout"
+    },
+    {
+      "id": "noaa-nws",
+      "name": "National Weather Service / NOAA",
+      "operator": "National Oceanic and Atmospheric Administration, National Weather Service",
+      "homepage": "https://www.weather.gov",
+      "termsUrl": "https://www.weather.gov/disclaimer",
+      "termsFinalUrl": "https://www.weather.gov/disclaimer",
+      "verdict": "unclear",
+      "quote": "The information on National Weather Service (NWS) Web pages are in the public domain, unless specifically noted otherwise, and may be used without charge for any lawful purpose so long as you do not: 1) claim it is your own (e.g., by claiming copyright for NWS information -- see below), 2) use it in a manner that implies an endorsement or affiliation with NOAA/NWS, or 3) modify its content and then present it as official government material.",
+      "attribution": "Image: National Weather Service / NOAA. Do not imply NWS or NOAA endorsement of Derecho.",
+      "reasoning": "The disclaimer explicitly places NWS web page content in the public domain and permits use for any lawful purpose, including commercial use, with no licence or permission required. The only restrictions are anti-endorsement and anti-misrepresentation, which the attribution covers.",
+      "checkedAt": "2026-12-22T20:21:19.844Z",
+      "expiresAt": "2027-01-21T20:21:19.844Z",
+      "termsSha256": "554e71367d2b3666352b658ae9d0e539b2d87d3e6441446d378eea2eea2c5871",
+      "feed": {
+        "type": "single",
+        "camera": {
+          "id": "lub-webcam",
+          "name": "NWS Lubbock webcam",
+          "lat": 33.6497,
+          "lon": -101.8194,
+          "imageUrl": "https://www.weather.gov/lub/webcam.jpg"
+        }
+      },
+      "imageHosts": [
+        "www.weather.gov"
+      ],
+      "cameraCount": 1,
+      "downgradedFrom": "allowed",
+      "downgradeReason": "The terms page has language that limits reuse; a human must review it before this source is usable.",
+      "restrictiveLanguage": [
+        "and/or visual identifier are protected under trademark law and may not be used without permission from the NWS. Use of the NWS name and/ or visual identifier to identify unalter"
+      ],
       "checkedBy": "camera-scout"
     }
   ]
