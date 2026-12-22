@@ -48,15 +48,14 @@ tiers drew all three the same orange. Helpers live in `lib/overlays/format.mjs`
   priority and sorting all use the tiers as before; only the colour changed.
 - **Readability (WCAG AA, 4.5:1), checked for every colour in the table by
   `npm run test:overlays`:**
-  - Text and icons on a solid alert colour (counter chip, icon tile, lower
-    third tile) are black, as in Figma, whenever black reaches 4.5:1; otherwise
-    white (e.g. Flash Flood Warning `#8B0000`, Ice Storm Warning `#8B008B`,
-    Extreme Cold Warning `#0000FF`, Hurricane Warning `#DC143C`).
-  - Where the colour sits on the dark surface (box alert name, dot-matrix
-    textures, scene label bar) it is the official colour, lightened toward
-    white only as far as 4.5:1 on the surface needs; bright colours (Tornado
-    Warning red, Severe Thunderstorm Warning orange) are unchanged, dark ones
-    (Flash Flood Warning) become a lighter shade of the same hue.
+  - One shade per alert everywhere (tile, chip, alert name, dot matrix,
+    scene label bar): the official colour, or, when it is too dark to read on
+    the dark surface (e.g. Flash Flood Warning `#8B0000`), the same hue
+    lightened toward white only as far as 4.5:1 on the surface needs. Bright
+    colours (Tornado Warning red, Severe Thunderstorm Warning orange) are
+    unchanged.
+  - Text and icons on that shade are black whenever black reaches 4.5:1,
+    otherwise white.
   - The tag chip is that colour at 20% over the surface, with its text
     lightened further only as far as 4.5:1 on the tint needs.
 
