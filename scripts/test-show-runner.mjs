@@ -1779,6 +1779,12 @@ console.log("\n12. Continuous talk: bridges at handoffs, stalled turns, look-ahe
     adv(3_000);
     await runner.tick();
     check("look-ahead: one cue at a time while the model writes", gale.sent.length === 1);
+    // Scene policy (Outlook rule): the cued lines play after the 38 s already queued.
+    const cuedTopic = c?.body.filler;
+    check("scene policy: a look-ahead topic is not Gale's topic until the speech queued before it has played", runner.status().galeTopic !== cuedTopic || cuedTopic == null, { cuedTopic, now: runner.status().galeTopic });
+    adv(36_000);
+    check("... and is once it has (38 s later)", runner.status().galeTopic === cuedTopic && !!cuedTopic, { cuedTopic, now: runner.status().galeTopic });
+    adv(-36_000);
     adv(33_000);
     await runner.tick();
     const b = speaks(calls).filter((x) => /^runner-pool-/.test(x.id));
