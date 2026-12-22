@@ -264,6 +264,23 @@ console.log("\n6. Hub: on-air check, voice.status, voice.stop, voice.level");
   const g2 = await cmd("voice.speak", { speaker: "gale", text: "Thanks, Cheif." });
   const c2 = await cmd("voice.speak", { speaker: "cheif", text: "Back to me." });
   assert(g2.status === 200 && c2.status === 409, "now Gale may speak and Cheif gets 409");
+
+  // The operator desk (/controls): stop now and mute, on the default namespace.
+  await sleep(1100); // the hub allows 10 commands a second
+  const stopped = new Promise((r) => operator.once("voice.stopped", r));
+  await cmd("voice.speak", { speaker: "gale", text: "One. Two. Three. Four. Five. Six." });
+  const opStop = await new Promise((r) => operator.emit("voice:stop-all", r));
+  const stopEvt = await Promise.race([stopped, sleep(2000).then(() => null)]);
+  const afterStop = await cmd("voice.status", {});
+  assert(opStop.ok && stopEvt && afterStop.body?.queue?.length === 0, "operator voice:stop-all stops the line and clears the queue (voice.stopped)");
+  if (afterStop.body?.queue?.length !== 0) console.log("   voice.status after stop:", afterStop.status, JSON.stringify(afterStop.body).slice(0, 300));
+  const mute = await new Promise((r) => operator.emit("voice:set-on-air", null, r));
+  const gm = await cmd("voice.speak", { speaker: "gale", text: "Muted?" });
+  const cm = await cmd("voice.speak", { speaker: "cheif", text: "Muted?" });
+  assert(mute.ok && mute.onAir === null && gm.status === 409 && cm.status === 409, "operator mute (nobody on air): both presenters get 409");
+  const opStatus = await new Promise((r) => operator.emit("voice:get-status", r));
+  assert(opStatus.onAir === null && Array.isArray(opStatus.queue), "operator voice:get-status shows who is on air and the queue");
+  await new Promise((r) => operator.emit("voice:set-on-air", "gale", r));
   assert(!hubLog.includes("ELEVENLABS") && !/xi-api-key/i.test(hubLog), "no key material in the hub log");
 
   operator.disconnect();

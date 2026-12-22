@@ -7,7 +7,8 @@
 //    "Minified React error #310" on /controls on Dec 22 2026 (StagingPanel
 //    returned null before its useCallback hooks while the hub had no tabs yet).
 // 2. A server render of the preview tabs through state changes (no tabs yet ->
-//    tabs), so a crash in render shows here without a browser.
+//    tabs -> a tab with overlays) and of the operator view model, so a crash in
+//    render shows here without a browser.
 // No network, no browser. The browser check of every page is scripts/smoke-pages.mjs.
 //
 // Usage: npm run test:controls
@@ -76,6 +77,8 @@ writeFileSync(
   `export { default as PreviewTabs } from "@/components/preview-tabs";
 export { default as StagingPanel } from "@/components/preview-tabs/StagingPanel";
 export { store } from "@/lib/store";
+export { default as ControlsPage } from "@/app/controls/page";
+export * as ops from "@/lib/controls/operator.mjs";
 `,
 );
 // next/link outside a Next app: a plain <a> is all a server render needs.
@@ -128,6 +131,55 @@ function renderOk(el) {
     if (r3.errors.length) check(`StagingPanel ${id} renders`, false, r3.errors);
   }
   check("StagingPanel renders every tab", true);
+
+  // The operator page itself (server render: no hub, no OBS yet).
+  const r4 = renderOk(h(M.ControlsPage, {}));
+  check("the /controls page renders without errors", r4.errors.length === 0, r4.errors);
+  for (const label of ["TRANSITION", "Cut to Standby", "Stop voice now", "Freeze agents", "Agent Mode", "Alert sync", "Speaking", "Program", "Preview bus", "Overlays on air"]) {
+    if (!r4.html.includes(label)) check(`/controls shows "${label}"`, false);
+  }
+  check("/controls shows the live status, TRANSITION and the emergency controls", ["TRANSITION", "Cut to Standby", "Stop voice now", "Freeze agents", "Agent Mode", "Alert sync"].every((l) => r4.html.includes(l)));
+  check("/controls lists every registered overlay as a toggle", M.store && r4.html.split('role="switch"').length - 1 >= 6, r4.html.split('role="switch"').length - 1);
+}
+
+// ---------------------------------------------------------------------------
+console.log("3. Operator view model (lib/controls/operator.mjs)");
+{
+  const O = M.ops;
+  const scenes = [
+    { sceneName: "Standby", sceneUuid: "u1" },
+    { sceneName: "Quiet Weather", sceneUuid: "u2" },
+    { sceneName: "Outlook", sceneUuid: "u3" },
+    { sceneName: "Multi-Cam", sceneUuid: "u4" },
+    { sceneName: "Split View", sceneUuid: "u5" },
+    { sceneName: "Warning Focus", sceneUuid: "u6" },
+    { sceneName: "Radar Wide", sceneUuid: "u7" },
+  ];
+  const list = O.sceneButtons(scenes, "u7", "u6");
+  check("scene buttons in OBS UI order, Radar Wide first, Standby last", list.map((s) => s.name).join(",") === "Radar Wide,Warning Focus,Split View,Multi-Cam,Outlook,Quiet Weather,Standby", list.map((s) => s.name));
+  check("scene buttons carry their /N", list[0].number === 7 && list[6].number === 1, list);
+  check("program and preview scenes are marked", list[0].program && !list[0].preview && list[1].preview && !list[1].program);
+  const missing = O.sceneButtons(scenes.slice(1), null, null);
+  check("a scene OBS does not have is shown as missing, not hidden", missing.find((s) => s.name === "Standby")?.missing === true && missing.length === 7);
+  const extra = O.sceneButtons([...scenes, { sceneName: "Test", sceneUuid: "x" }], null, null);
+  check("an extra OBS scene is listed after the seven", extra.length === 8 && extra[7].name === "Test" && extra[7].extra === true);
+  check("standby scene found by name", O.standbyScene(scenes)?.sceneUuid === "u1" && O.standbyScene([]) === null);
+
+  const now = Date.parse("2026-12-22T19:00:00Z");
+  check("alert sync: no data yet", O.alertSyncSummary(null, 0, now).state === "waiting");
+  const data = { mode: "replay", generatedAt: "2026-12-14T22:00:00Z", status: { state: "ok", stale: false, lastSuccessAt: "2026-12-14T22:00:00Z", consecutiveFailures: 0, error: null, activeCount: 12 }, bug: { rate: 10 } };
+  const s1 = O.alertSyncSummary(data, now - 4000, now);
+  check("alert sync: replay, ok, 12 active, received 4 s ago", s1.state === "ok" && s1.mode === "replay" && s1.active === 12 && s1.receivedAgoS === 4, s1);
+  const s2 = O.alertSyncSummary({ ...data, mode: "live", status: { ...data.status, state: "stale", stale: true, consecutiveFailures: 3, error: "HTTP 503" } }, now - 1000, now);
+  check("alert sync: stale with the error", s2.state === "stale" && s2.error === "HTTP 503" && s2.failures === 3, s2);
+  const s3 = O.alertSyncSummary(data, now - 5 * 60_000, now);
+  check("alert sync: hub has not heard from the sync for 5 min -> stale", s3.state === "stale" && s3.hubSilent === true, s3);
+
+  check("voice: nobody speaking", O.voiceSummary({ mode: "live", current: null, queue: [], onAir: "cheif" }).speaking === null);
+  const v = O.voiceSummary({ mode: "dry-run", current: { id: "a", speaker: "cheif", priority: "urgent", sentence: 2, sentences: 4 }, queue: [{ id: "b" }, { id: "c" }], onAir: "cheif" });
+  check("voice: who is speaking, queue length, muted flag", v.speaking === "Cheif" && v.queued === 2 && v.muted === false && v.dryRun === true, v);
+  check("voice: on air nobody = muted", O.voiceSummary({ mode: "live", current: null, queue: [], onAir: null }).muted === true);
+  check("speaker names", O.speakerName("cheif") === "Cheif" && O.speakerName("gale") === "Gale" && O.speakerName(null) === "Nobody");
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

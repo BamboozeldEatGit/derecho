@@ -144,7 +144,7 @@ activePreviewTab: string;                      // currently selected bus
 
 ### Integration (`app/controls/page.tsx`)
 
-The `PreviewTabs` component is rendered in the main controls row, immediately to the left of the **PREVIEW** pane — "next to the preview area" as designed. The global `transitionToLive()` (used by the main TRANSITION button) operates on the **active** tab, preserving backward compatibility.
+The operator page shows the tabs as the **Preview bus** row under the scenes: pick a tab, switch overlays on in it (`setTabOverlayEnabled`, props with `setTabOverlayProp`, offsets with `setTabOverlayOffset`), check PREVIEW, then TRANSITION. Overlay keyboard shortcuts act on the active tab the same way. (The `PreviewTabs` component is still in `components/preview-tabs/`.) The global `transitionToLive()` (used by the main TRANSITION button) operates on the **active** tab, preserving backward compatibility.
 
 ### Preview output (`app/previewout/page.tsx`)
 
