@@ -45,6 +45,7 @@ published last.
 | `NWS_USER_AGENT` | (required for live) | api.weather.gov User-Agent with contact details, shared with the weather tools. Without it the sync keeps running and publishes `status.state: "error"`. |
 | `ALERT_AREA` | `CONUS` | `CONUS` (48 states + DC), `ALL`, or a comma list of state codes (`OK,TX`). Asked of the API (`?area=`) and re-checked per alert by its UGC codes, so marine zones drop out. |
 | `ALERT_POLL_SECONDS` | `45` | poll interval (30 s minimum; a longer `Cache-Control: max-age` wins) |
+| `ALERT_BOX_SECONDS` | `5` | how long a new warning stays in the new-alert box; the sync republishes when it is up, without waiting for the next poll (`0` = the old 10-minute window) |
 | `ALERT_TIMEZONE` | `America/Chicago` | zone for the bug time and for "until" labels when NWS gives no zone |
 | `ALERT_SYNC_HUB_URL` | `http://localhost:$SOCKET_PORT` | hub address |
 | `ALERT_SYNC_KEY` | (unset) | shared token for the hub's `/data` namespace. Unset: the hub only accepts `/data` from this machine. |
@@ -96,7 +97,7 @@ Typed in `lib/alerts/types.ts` (`AlertOverlayData`). Built in
   NWS used in the headline) and a ready `text`.
 - `box.queue`: new Tornado / Severe Thunderstorm / Flash Flood Warnings (and
   Tornado / Flash Flood Emergencies, including an update that upgrades to one)
-  from the last 10 minutes that are still in effect, most severe first, with
+  from the last `ALERT_BOX_SECONDS` (5 s; `0` = 10 minutes) that are still in effect, most severe first, with
   the NWS chips (Observed, Radar indicated, 70 mph wind, 1.75 in hail, PDS,
   damage threat).
 - `bug`: the sync's clock (`time`, `label`, `zone`, `rate`). In replay it is

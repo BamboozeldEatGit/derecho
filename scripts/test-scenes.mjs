@@ -376,63 +376,188 @@ console.log("\n5. Standby watchdog");
   check("OBS auth string: base64(sha256(base64(sha256(password + salt)) + challenge))", obsAuth("pw", "salt", "chal") === b64(b64("pwsalt") + "chal"));
 }
 
-  // ---------------------------------------------------------------------------
-  // 6. Scene policy (lib/show-runner/scene-policy.mjs)
-  console.log("\n6. Scene policy (lib/show-runner/scene-policy.mjs)");
+// ---------------------------------------------------------------------------
+console.log("\n6. Scene policy (lib/show-runner/scene-policy.mjs): rules, rate limit, presenters' choices, runner hook");
+{
+  const { decideScene, createScenePolicy, severityRank, SCENE_ORDER, POLICY_SCENES } = await import("../lib/show-runner/scene-policy.mjs");
+  const { PRESENTER_SCENES } = await import("../lib/show-runner/scenes-tool.mjs");
+  const clone = (x) => JSON.parse(JSON.stringify(x));
+  const W = (event, id = event, extra = {}) => ({ id, event, ...extra });
+  const recap = (...active) => ({ mode: "live", active });
+
+  check("severity order: emergency < tornado < severe t-storm < flash flood < watches", severityRank({ event: "Tornado Warning", emergencyLabel: "Tornado Emergency" }) < severityRank({ event: "Tornado Warning" }) && severityRank({ event: "Tornado Warning" }) < severityRank({ event: "Severe Thunderstorm Warning" }) && severityRank({ event: "Severe Thunderstorm Warning" }) < severityRank({ event: "Flash Flood Warning" }) && severityRank({ event: "Flash Flood Warning" }) < severityRank({ event: "Tornado Watch" }) && severityRank({ event: "Something" }) === 999);
+  check("SCENE_ORDER is the seven Derecho scenes", JSON.stringify(SCENE_ORDER) === JSON.stringify(PRESENTER_SCENES), SCENE_ORDER);
+  check("the policy never picks Multi-Cam or Standby", !POLICY_SCENES.includes("Multi-Cam") && !POLICY_SCENES.includes("Standby"));
+
+  // decideScene: the rules, first match wins
+  const d = (s) => decideScene(s).scene;
+  check("Cheif starts a new warning -> Warning Focus", d({ recap: recap(W("Tornado Warning"), W("Flash Flood Warning")), warningStarted: true }) === "Warning Focus");
+  check("Cheif has warning work -> no change", d({ recap: recap(W("Tornado Warning"), W("Flash Flood Warning")), cheifWarningWork: true }) === null);
+  check("two warnings, none being read -> Split View", d({ recap: recap(W("Tornado Warning", "a"), W("Severe Thunderstorm Warning", "b")) }) === "Split View");
+  check("one warning, not being read -> Warning Focus", d({ recap: recap(W("Tornado Warning"), W("Tornado Watch")) }) === "Warning Focus");
+  check("an emergency counts as a warning", d({ recap: recap(W("Tornado Warning", "x", { emergencyLabel: "Tornado Emergency" })) }) === "Warning Focus");
+  check("Gale on the SPC outlook -> Outlook", d({ recap: recap(W("Tornado Watch")), onAir: "gale", galeTopic: "outlook" }) === "Outlook" && d({ recap: recap(), onAir: "gale", galeTopic: "discussions" }) === "Outlook");
+  check("... but not while a warning is in effect, nor for Cheif / other topics", d({ recap: recap(W("Tornado Warning")), onAir: "gale", galeTopic: "outlook" }) === "Warning Focus" && d({ recap: recap(), onAir: "cheif", galeTopic: "outlook" }) === "Quiet Weather" && d({ recap: recap(W("Tornado Watch")), onAir: "gale", galeTopic: "radar" }) === "Radar Wide");
+  check("no watches or warnings -> Quiet Weather", d({ recap: recap(W("Special Weather Statement")) }) === "Quiet Weather" && d({ recap: null }) === "Quiet Weather");
+  check("watches only -> Radar Wide", d({ recap: recap(W("Tornado Watch"), W("Severe Thunderstorm Watch")) }) === "Radar Wide");
+
+  // createScenePolicy: rate limit, new warnings, presenters' choices
+  let t = 1_000_000;
+  const P = (o = {}) => createScenePolicy({ minSeconds: 20, now: () => t, ...o });
   {
-    // Import the scene policy module
-    const { createScenePolicy, SCENE_NAMES, SCENE_ORDER } = await import("../lib/show-runner/scene-policy.mjs");
-    const { severityRank } = await import("../lib/show-runner/scene-policy.mjs");
-
-    // Mock recap with various warning states
-    const makeRecap = (warnings = []) => ({ active: warnings, mode: "live" });
-    const makeWarning = (event, emergencyLabel = null) => ({ event, emergencyLabel, areas: ["Test, ST"] });
-
-    // Test severity rank
-    check("severityRank: Tornado Emergency = 0", severityRank({ emergencyLabel: "Tornado Emergency" }) === 0);
-    check("severityRank: Tornado Warning = 10", severityRank({ event: "Tornado Warning" }) === 10);
-    check("severityRank: Severe Thunderstorm Warning = 20", severityRank({ event: "Severe Thunderstorm Warning" }) === 20);
-    check("severityRank: Flash Flood Warning = 30", severityRank({ event: "Flash Flood Warning" }) === 30);
-    check("severityRank: Severe Thunderstorm Watch = 60", severityRank({ event: "Severe Thunderstorm Watch" }) === 60);
-    check("severityRank: Tornado Watch = 70", severityRank({ event: "Tornado Watch" }) === 70);
-    check("severityRank: Flash Flood Watch = 55", severityRank({ event: "Flash Flood Watch" }) === 55);
-    check("severityRank: Severe Thunderstorm Watch = 60", severityRank({ event: "Severe Thunderstorm Watch" }) === 60);
-    check("severityRank: Tornado Watch = 70", severityRank({ event: "Tornado Watch" }) === 70);
-    check("severityRank: unknown = 999", severityRank({ event: "Unknown" }) === 999);
-
-    // Test scene order
-    check("SCENE_ORDER matches expected", JSON.stringify([
-      "Radar Wide", "Warning Focus", "Split View", "Multi-Cam", "Outlook", "Quiet Weather", "Standby"
-    ]) === JSON.stringify(["Radar Wide", "Warning Focus", "Split View", "Multi-Cam", "Outlook", "Quiet Weather", "Standby"]));
-
-    // Test scene policy logic (mock)
-    const mockRecap = (warnings) => ({ active: warnings.map(w => ({ event: w.event, emergencyLabel: w.emergencyLabel, areas: ["Test, ST"] })) });
-    const hasWarnings = (warnings) => warnings.length > 0;
-    const hasMultipleWarnings = (warnings) => warnings.length >= 2;
-    const hasActiveWatches = (warnings) => warnings.some(w => /Watch$/.test(w.event));
-    const hasActiveWarningsOrWatches = (warnings) => warnings.some(w => /Warning$|Watch$|Emergency$/.test(w.event));
-    const findMostSevereWarning = (warnings) => {
-      if (!warnings.length) return null;
-      return [...warnings].sort((a, b) => {
-        const rankA = a.emergencyLabel ? 0 : (a.event === "Tornado Warning" ? 10 : a.event === "Severe Thunderstorm Warning" ? 20 : a.event === "Flash Flood Warning" ? 30 : 999);
-        const rankB = b.emergencyLabel ? 0 : (b.event === "Tornado Warning" ? 10 : b.event === "Severe Thunderstorm Warning" ? 20 : b.event === "Flash Flood Warning" ? 30 : 999);
-        return rankA - rankB;
-      })[0];
-    };
-
-    check("hasWarnings: no warnings -> false", hasWarnings([]) === false);
-    check("hasWarnings: one warning -> true", hasWarnings([{ event: "Tornado Warning" }]) === true);
-    check("hasMultipleWarnings: one -> false", hasMultipleWarnings([{ event: "Tornado Warning" }]) === false);
-    check("hasMultipleWarnings: two -> true", hasMultipleWarnings([{ event: "Tornado Warning" }, { event: "Severe Thunderstorm Warning" }]) === true);
-    check("hasActiveWatches: Tornado Watch -> true", hasActiveWatches([{ event: "Tornado Watch" }]) === true);
-    check("hasActiveWatches: Tornado Warning -> false (not watch)", hasActiveWarningsOrWatches([{ event: "Tornado Warning" }]) === true);
-    check("hasActiveWatches: Tornado Warning -> false (not watch)", hasActiveWatches([{ event: "Tornado Warning" }]) === false);
-
-    check("findMostSevereWarning: none -> null", findMostSevereWarning([]) === null);
-    check("findMostSevereWarning: one -> that one", findMostSevereWarning([{ event: "Severe Thunderstorm Warning" }])?.event === "Severe Thunderstorm Warning");
-    check("findMostSevereWarning: two -> most severe", findMostSevereWarning([{ event: "Tornado Warning" }, { event: "Severe Thunderstorm Warning" }])?.event === "Tornado Warning");
-    check("findMostSevereWarning: emergency -> emergency first", findMostSevereWarning([{ event: "Tornado Warning" }, { event: "Flash Flood Warning", emergencyLabel: "Flash Flood Emergency" }])?.event === "Flash Flood Warning");
+    const p = P();
+    let r = p.evaluate({ recap: recap(W("Tornado Watch")), program: "Quiet Weather" });
+    check("first look: the scene on program was chosen by somebody else; held until the alerts change", r.scene === null && /holding/.test(r.reason), r);
+    t += 25_000;
+    r = p.evaluate({ recap: recap(W("Tornado Watch")), program: "Quiet Weather" });
+    check("... same alerts 25 s later: still held (the policy does not fight the choice)", r.scene === null, r);
+    r = p.evaluate({ recap: recap(W("Tornado Warning")), program: "Quiet Weather" });
+    check("the alerts change (a warning): switch to Warning Focus", r.scene === "Warning Focus", r);
+    p.switched("Warning Focus", true);
+    t += 5_000;
+    r = p.evaluate({ recap: recap(W("Tornado Warning", "a"), W("Severe Thunderstorm Warning", "b")), program: "Warning Focus" });
+    check("a second warning 5 s later: rate limited (one switch per SCENE_MIN_SECONDS)", r.scene === null && /rate limited/.test(r.reason), r);
+    t += 16_000;
+    r = p.evaluate({ recap: recap(W("Tornado Warning", "a"), W("Severe Thunderstorm Warning", "b")), program: "Warning Focus" });
+    check("... after 20 s: Split View", r.scene === "Split View", r);
+    p.switched("Split View", true);
+    t += 1_000;
+    r = p.evaluate({ recap: recap(W("Tornado Warning", "a"), W("Severe Thunderstorm Warning", "b")), warningKey: "KTAE.TO.W.0066", program: "Split View" });
+    check("Cheif starts a new warning 1 s later: Warning Focus at once (skips the rate limit)", r.scene === "Warning Focus", r);
+    p.switched("Warning Focus", true);
+    t += 1_000;
+    r = p.evaluate({ recap: recap(W("Tornado Warning", "a"), W("Severe Thunderstorm Warning", "b")), warningKey: "KTAE.TO.W.0066", cheifWarningWork: true, program: "Warning Focus" });
+    check("the same warning is focused once (no switch per tick)", r.scene === null && !p.due("KTAE.TO.W.0066"), r);
+    // A presenter (obs_scene) or the operator picks Radar Wide while Cheif reads.
+    t += 2_000;
+    r = p.evaluate({ recap: recap(W("Tornado Warning", "a"), W("Severe Thunderstorm Warning", "b")), warningKey: "KTAE.TO.W.0066", cheifWarningWork: true, program: "Radar Wide" });
+    check("a presenter's scene while Cheif reads: left alone", r.scene === null, r);
+    t += 60_000;
+    r = p.evaluate({ recap: recap(W("Tornado Warning", "a"), W("Severe Thunderstorm Warning", "b")), program: "Radar Wide" });
+    check("Cheif done, same two warnings a minute later: the presenter's Radar Wide still stands", r.scene === null && /holding/.test(r.reason), r);
+    r = p.evaluate({ recap: recap(W("Tornado Warning", "a")), program: "Radar Wide" });
+    check("one warning ends: the alerts changed, the policy moves again (Warning Focus)", r.scene === "Warning Focus", r);
+    p.switched("Warning Focus", false);
+    t += 2_000;
+    r = p.evaluate({ recap: recap(W("Tornado Warning", "a"), W("Severe Thunderstorm Warning", "c")), program: "Radar Wide" });
+    check("a refused switch counts against the rate limit (no retry every tick)", r.scene === null, r);
+    r = p.evaluate({ recap: recap(W("Tornado Warning", "a")), warningKey: "NEW.KEY", program: "Warning Focus" });
+    check("a new warning with Warning Focus already on program: nothing sent", r.scene === null && /already/.test(r.reason) && !p.due("NEW.KEY"), r);
   }
+  {
+    const p = P({ evalMs: 2000 });
+    p.evaluate({ recap: recap(), program: null });
+    t += 500;
+    check("looks every 2 s, at once for a new warning", !p.due(null) && p.due("K1"));
+    t += 1600;
+    check("... and again after 2 s", p.due(null));
+  }
+
+  // The runner hook: a real show runner with a stub hub.
+  const { createShowRunner } = await import("../lib/show-runner/runner.mjs");
+  const { createReplayFeed, loadReplaySet } = await import("../lib/alerts/feed.mjs");
+  const { createAlertSync } = await import("../lib/alerts/sync.mjs");
+  const { parseArea } = await import("../lib/alerts/area.mjs");
+  const set = loadReplaySet(join(ROOT, "test/fixtures/alerts/replay-2026-12-14-southeast"));
+  let rt = set.snapshots[0].ms;
+  const feed = createReplayFeed({ set, clock: { now: () => rt } });
+  const events = [];
+  const sync = createAlertSync({ feed, area: parseArea("CONUS"), now: () => rt, publish() {}, emit: (e, pl) => events.push(JSON.parse(JSON.stringify({ ...pl, type: e }))) });
+  for (; rt <= feed.endMs && !events.some((e) => e.type === "alert.new" && e.event === "Tornado Warning"); rt += 60_000) await sync.tick();
+  const tor = events.find((e) => e.type === "alert.new" && e.event === "Tornado Warning");
+  check("replay gives a Tornado Warning alert.new for the runner hook", !!tor);
+
+  function rig(o = {}) {
+    let wall = 5_000_000;
+    let program = o.program ?? "Radar Wide";
+    const calls = [];
+    const link = (name) => ({ name, sent: [], idle: true, send: async function (m) { this.sent.push(m); return { ok: true }; }, poll: async () => ({ ok: true }), isIdle() { return this.idle; }, status: () => ({}) });
+    const active = o.active ?? [];
+    const runner = createShowRunner({
+      eve: { cheif: link("cheif"), gale: link("gale") },
+      now: () => wall,
+      mergeMs: 1,
+      handback: false,
+      segments: false,
+      fillers: false,
+      log: () => {},
+      switchOnAir: async (sp) => ({ ok: true, onAir: sp }),
+      scenePolicy: o.scenePolicy,
+      hub: async (command, args) => {
+        calls.push([command, args]);
+        if (command === "alerts.recap") return { ok: true, status: 200, body: { ok: true, mode: "replay", active } };
+        if (command === "obs.program") return { ok: true, status: 200, body: { ok: true, scene: program, connected: true } };
+        if (command === "obs.scene") {
+          if (o.refuse) return { ok: false, status: 403, body: { error: "not allowed" } };
+          program = args.name;
+          return { ok: true, status: 200, body: { ok: true } };
+        }
+        return { ok: true, status: 200, body: { ok: true } };
+      },
+    });
+    runner.setOnAir(o.onAir ?? "gale");
+    return { runner, calls, scenes: () => calls.filter((c) => c[0] === "obs.scene").map((c) => c[1].name), setProgram: (s) => (program = s), advance: (ms) => (wall += ms), program: () => program };
+  }
+  {
+    // Cheif starts the warning: Warning Focus at once, once.
+    const r = rig({ active: [{ id: tor.id, key: tor.key, event: "Tornado Warning" }], program: "Radar Wide" });
+    r.runner.onAlertEvent(clone(tor));
+    await r.runner.flushBatch();
+    await r.runner.tick();
+    check("runner: Cheif starts reading the warning -> obs.scene Warning Focus in the same tick", JSON.stringify(r.scenes()) === '["Warning Focus"]', r.scenes());
+    check("... and it is recorded in history", r.runner.history().some((h) => h.kind === "scene" && h.scene === "Warning Focus" && h.ok));
+    for (let i = 0; i < 20; i++) {
+      r.advance(100);
+      await r.runner.tick();
+    }
+    check("runner: 20 more ticks while he reads: no second switch, and few hub calls (looks every 2 s)", r.scenes().length === 1 && r.calls.filter((c) => c[0] === "alerts.recap").length <= 4, { scenes: r.scenes(), recaps: r.calls.filter((c) => c[0] === "alerts.recap").length });
+  }
+  {
+    // A presenter picks Outlook during quiet weather: the policy leaves it.
+    const r = rig({ active: [], program: "Quiet Weather" });
+    await r.runner.tick();
+    check("runner: quiet weather already on program: nothing sent", r.scenes().length === 0);
+    r.setProgram("Outlook");
+    for (let i = 0; i < 5; i++) {
+      r.advance(30_000);
+      await r.runner.tick();
+    }
+    check("runner: a presenter's Outlook is not overridden while nothing changes (2.5 min)", r.scenes().length === 0 && r.program() === "Outlook", r.scenes());
+  }
+  {
+    const r = rig({ active: [{ id: "a", event: "Tornado Warning" }, { id: "b", event: "Flash Flood Warning" }], program: "Radar Wide" });
+    r.runner.setFrozen(true);
+    r.advance(60_000);
+    await r.runner.tick();
+    check("runner: frozen by the operator: no scene calls at all", r.calls.filter((c) => c[0].startsWith("obs.")).length === 0);
+    r.runner.setFrozen(false);
+    r.advance(60_000);
+    await r.runner.tick();
+    check("runner: unfrozen: the scene on program was chosen on air, so it holds until the alerts change", r.scenes().length === 0);
+  }
+  {
+    const r = rig({ active: [{ id: "a", event: "Tornado Warning" }], program: "Radar Wide", refuse: true });
+    r.runner.onAlertEvent(clone({ ...tor, id: "zz", key: "KXXX.TO.W.0001" }));
+    await r.runner.flushBatch();
+    await r.runner.tick();
+    for (let i = 0; i < 10; i++) {
+      r.advance(1000);
+      await r.runner.tick();
+    }
+    check("runner: a refused switch (403) is not retried every tick", r.scenes().length === 1, r.scenes());
+  }
+  {
+    const r = rig({ active: [{ id: "a", event: "Tornado Warning" }], program: "Radar Wide", scenePolicy: "off" });
+    r.runner.onAlertEvent(clone(tor));
+    await r.runner.flushBatch();
+    await r.runner.tick();
+    check("runner: SCENE_POLICY=off: no scene calls", r.calls.filter((c) => c[0].startsWith("obs.")).length === 0);
+  }
+  const srcRunner = readFileSync(join(ROOT, "scripts/show-runner.mjs"), "utf8");
+  check("scripts/show-runner.mjs reads SCENE_POLICY and SCENE_MIN_SECONDS", /env\.SCENE_POLICY/.test(srcRunner) && /env\.SCENE_MIN_SECONDS/.test(srcRunner));
+}
+
+console.log(`\n${passed} passed, ${failed} failed`);
 if (failed) {
   console.log("Failed:\n  - " + failures.join("\n  - "));
   process.exit(1);
