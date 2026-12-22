@@ -525,6 +525,18 @@ console.log("\n6. Scene policy (lib/show-runner/scene-policy.mjs): rules, rate l
     check("runner: a presenter's Outlook is not overridden while nothing changes (2.5 min)", r.scenes().length === 0 && r.program() === "Outlook", r.scenes());
   }
   {
+    // Gale's next topic is not an alert change: it does not end a hold.
+    const p = P();
+    p.evaluate({ recap: recap(W("Tornado Watch")), onAir: "gale", galeTopic: "recap", program: "Split View" });
+    t += 60_000;
+    const r1 = p.evaluate({ recap: recap(W("Tornado Watch")), onAir: "gale", galeTopic: "outlook", program: "Split View" });
+    t += 60_000;
+    const r2 = p.evaluate({ recap: recap(W("Tornado Watch")), onAir: "gale", galeTopic: "radar", program: "Split View" });
+    check("a scene chosen on air holds through Gale's topic changes (only the alerts end a hold)", r1.scene === null && r2.scene === null, { r1, r2 });
+    const r3 = p.evaluate({ recap: recap(), onAir: "gale", galeTopic: "radar", program: "Split View" });
+    check("... the watch ends: the policy moves (Quiet Weather)", r3.scene === "Quiet Weather", r3);
+  }
+  {
     const r = rig({ active: [{ id: "a", event: "Tornado Warning" }, { id: "b", event: "Flash Flood Warning" }], program: "Radar Wide" });
     r.runner.setFrozen(true);
     r.advance(60_000);
