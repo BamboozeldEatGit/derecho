@@ -1,10 +1,12 @@
 ---
-description: Use when deciding whether to show, change or hide a lower third, and when writing its headline (sentence case, under 60 characters, place then what's happening) or choosing an alert-colour tile.
+description: Use to understand the lower third on screen. The meteorologists run it (set, change, hide); you never stage, change or hide it.
 ---
 
 # Lower thirds
 
-A lower third is the headline strip at the bottom of the screen. It tells a viewer who just joined what you are talking about. Load `overlays-on-air` for the commands.
+A lower third is the headline strip at the bottom of the screen. It tells a viewer who just joined what you are talking about.
+
+**The meteorologists run the lower third, not you.** They set, update and clear it with their own tool; `overlay_stage` refuses it and a take that would change it is refused. The rules below are what they follow, so you know what is on screen. If it is wrong or stale, tell your meteorologist and keep talking.
 
 ## When to show one
 - You are starting a topic that will last at least about 20 seconds: a region, a forecast, a storm, an alert.
@@ -24,9 +26,8 @@ A lower third is the headline strip at the bottom of the screen. It tells a view
 A stale lower third is a false statement on screen. Hide it before it goes stale, not after.
 
 ## Alert names on a lower third
-- The `headline` of a lower third about an alert is the NWS name only, exactly as NWS gives it: "Tornado Warning". Nothing added: no "(Updated)", "Expired", "New" or "Cancelled". The place goes in `details`. `overlay_stage` refuses anything else.
-- When the alert ends, hide the lower third or stage a non-alert one; never relabel the alert name.
-- Take it live with `takeTab` on the `speak` call that talks about it, so it goes live when that line starts.
+- The headline is a short summary of what is happening now ("Damaging winds pushing into Lubbock"), never only an alert name. An alert name in it is the exact NWS name with nothing added: no "(Updated)", "Expired", "New" or "Cancelled". The place goes in `details`.
+- When the alert ends, the meteorologists clear it or replace it; it is never relabelled.
 
 ## Writing the headline
 1. **Sentence case.** First word capitalised, then lower case, except proper nouns: places and official NWS alert names keep their capitals (Tornado Warning, Flash Flood Emergency).

@@ -8,7 +8,7 @@ The overlay controller ("hub") puts graphics on the stream. You send it small co
 
 ## Who may touch what
 - **Only the presenter on air drives.** Cheif when Cheif has the air, Gale when Gale has the air. The other presenter sends nothing. Meteorologists never touch the stream.
-- **You drive editorial overlays only**: lower thirds, the tab you stage and take live, and OBS scene changes.
+- **You drive editorial overlays only**: the tab you stage and take live (for example a camera), and OBS scene changes. The meteorologists run the lower third; you never stage, change, take or hide it.
 - **Never touch data overlays.** The alert counter, ticker, new-alert box and bug time are driven by code from the NWS feed. Do not stage, patch, hide, clear or re-order them. If you are not sure whether an overlay is editorial or data, treat it as data and leave it alone.
 - **Never use admin commands**: `obs.startStream`, `obs.stopStream`, `obs.startRecord`, `obs.stopRecord`, `obs.request`, `hub:set-callback-url`. You never start, stop or change the stream or the recording.
 - If your tool list does not include a command, you do not have it. Do not try to reach it another way.
@@ -50,7 +50,7 @@ To switch one overlay off in a tab, `tab.stage` it with `enabled: false`. Use `t
 ## Handoff between presenters
 Leaving the air:
 1. Say the handoff out loud: "Gale, take us through the Northeast."
-2. Remove or hand off your editorial overlays. Either `live.hide` your lower third, or leave it only if it is still true for what the next presenter will say first, and say so in your handoff note to them.
+2. Remove or hand off your editorial overlays (not the lower third: the meteorologists run it).
 3. Send no more overlay commands. Your last command must be done (result received) before you stop.
 
 Taking the air:

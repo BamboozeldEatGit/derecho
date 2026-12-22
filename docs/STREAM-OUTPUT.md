@@ -89,14 +89,17 @@ guessed, and then the coverage zone (`ALERT_TIMEZONE`) is used, always shown
 with its zone.
 
 **Editorial overlays** belong to the presenter on air (overlay tools,
-docs/SHOW-RUNNER.md). Presenters cannot stage data overlays: the tools refuse
+docs/SHOW-RUNNER.md), except the lower third, which the meteorologists run
+with `lower_third` on the purple tab (docs/SHOW-RUNNER.md, "Lower third").
+Its headline is a short summary of what is happening now, at most 48
+characters ("Damaging winds pushing into Lubbock"), never only an alert name. Presenters cannot stage data overlays: the tools refuse
 any overlay with `kind: "data"` in the registry, the ids in
 `lib/show-runner/overlays.mjs`, or `DERECHO_DATA_OVERLAYS`.
 
 Scene changes follow the tab.go neutral rule (docs/ALERT-SYNC.md): a tab that
 does not mention the data overlays leaves them on air. Put the data overlays
-and radar on air once in a base tab (green), and stage lower thirds on other
-tabs.
+and radar on air once in a base tab (green); the meteorologists' lower third
+uses purple.
 
 ## Running it
 
