@@ -11,6 +11,9 @@ import { createAlertRegistry } from "./lib/alerts/registry.mjs";
 import { presenterSheet } from "./lib/alerts/fact-sheet.mjs";
 import { createSpeakDesk } from "./lib/voice/speak-desk.mjs";
 import { syncedAlerts } from "./lib/alerts/in-view.mjs";
+import { sceneWarnings } from "./lib/scenes/warnings.mjs";
+import { MULTICAM_SCENE } from "./lib/scenes/multicam.mjs";
+import { multicamGate } from "./lib/scenes/multicam-server.mjs";
 
 const PORT = process.env.SOCKET_PORT ? parseInt(process.env.SOCKET_PORT) : 3002;
 const VMIX_URL = process.env.VMIX_URL || "http://127.0.0.1:8088/api";
@@ -1018,6 +1021,18 @@ async function handleAgentCommand(command, args, role) {
         return fail(403, `Scene not allowed: ${name}`);
       }
 
+      // Multi-Cam only with 2+ live approved camera feeds (docs/SCENES.md).
+      // Refused with the scene to use instead; nothing is switched.
+      if (name === MULTICAM_SCENE && String(process.env.SCENE_MULTICAM_GUARD || "").toLowerCase() !== "off") {
+        const gate = await multicamGate({ data: alertData, receivedAtMs: alertDataAt, nowMs: Date.now() }, { sceneWarnings });
+        if (!gate.allow) {
+          return fail(409, `${MULTICAM_SCENE} refused: ${gate.decision.reason}${gate.decision.fallback ? ` Use ${gate.decision.fallback}.` : ""}`, {
+            fallback: gate.decision.fallback,
+            liveFeeds: gate.decision.liveFeeds,
+          });
+        }
+      }
+
       if (!obsClient || !obsClient.isConnected) {
         return fail(503, "OBS not connected");
       }
@@ -1221,7 +1236,9 @@ class ObsClient {
       op: 1,
       d: {
         rpcVersion: Math.min(rpcVersion, 1),
-        eventSubscriptions: (1 << 0) | (1 << 1) | (1 << 2) | (1 << 3) | (1 << 5) | (1 << 6) | (1 << 7),
+        // General, Config, Scenes, Inputs, Transitions (SceneTransitionVideoEnded:
+        // the stinger sync of the per-scene outputs), Filters, Outputs, SceneItems.
+        eventSubscriptions: (1 << 0) | (1 << 1) | (1 << 2) | (1 << 3) | (1 << 4) | (1 << 5) | (1 << 6) | (1 << 7),
       },
     };
     if (auth && this.password) {

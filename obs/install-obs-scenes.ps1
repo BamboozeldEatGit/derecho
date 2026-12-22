@@ -1,4 +1,5 @@
-# Installs the Derecho OBS scene collection (7 scenes) into OBS.
+# Installs the Derecho OBS scene collection (7 scenes, per-scene overlay sources,
+# the Derecho stinger as the default transition) into OBS.
 # Run from the repo:  powershell -ExecutionPolicy Bypass -File obs\install-obs-scenes.ps1
 # OBS must be closed. Any existing Derecho collection is backed up first.
 $ErrorActionPreference = 'Stop'
@@ -13,10 +14,12 @@ if (Test-Path $target) {
   Write-Host "Backed up the old Derecho collection to $bak"
 }
 $fwd = $obsDir -replace '\\', '/'
+# Every __DERECHO_OBS_DIR__ (the Standby image and the stinger video) becomes this folder.
 $text = (Get-Content (Join-Path $obsDir 'Derecho.json') -Raw).Replace('__DERECHO_OBS_DIR__', $fwd)
 [IO.File]::WriteAllText($target, $text, (New-Object System.Text.UTF8Encoding $false))
-foreach ($img in 'split-view','multi-cam','outlook','quiet-weather','standby') {
-  if (-not (Test-Path (Join-Path $obsDir "images\$img.png"))) { Write-Warning "Missing image: images\$img.png" }
+foreach ($f in 'images\standby.png','stinger\derecho-stinger.webm') {
+  if (-not (Test-Path (Join-Path $obsDir $f))) { Write-Warning "Missing file: $f" }
 }
 Write-Host "Installed $target"
 Write-Host "Open OBS, then Scene Collection > Derecho."
+Write-Host "Then, with the app and hub running: npm run scenes:setup (per-scene overlay configs, OBS mode)."

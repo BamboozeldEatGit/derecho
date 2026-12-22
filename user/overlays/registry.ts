@@ -103,6 +103,17 @@ export const overlays: OverlayConfig[] = [
         default: "reflectivity",
         options: [{ label: "Reflectivity", value: "reflectivity" }],
       },
+      // No "focus" prop here on purpose: the Warning Focus scene sets it in its
+      // per-scene config (lib/scenes/obs-scenes.mjs). Every registry prop is in
+      // the master live props with its default, and the per-scene output
+      // ([inputNumber]) lets the master win, so a registry "focus" would always
+      // be "off" there. focusAlert is master-wide: the warning to zoom on.
+      {
+        key: "focusAlert",
+        label: "Focus warning (key, id or NWS name)",
+        type: "string",
+        default: "",
+      },
     ],
     import: () => import("@/user/overlays/radar/RadarOverlay").then((m) => ({ default: m.default })),
   },
