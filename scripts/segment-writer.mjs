@@ -5,6 +5,7 @@ import { hubCommand, hubUrlFromEnv } from "../lib/show-runner/hub.mjs";
 import { segmentWriterPrompt } from "../lib/show-runner/writer-prompt.mjs";
 import { validateBankLine } from "../lib/show-runner/segment-bank.mjs";
 import { normalizeForSpeech, splitSentences } from "../lib/voice/normalize.mjs";
+import { spcOutlookSummary, spcDiscussionsSummary } from "../lib/presenters/tools.mjs";
 
 const env = process.env;
 const log = (s) => console.log(s);
@@ -41,11 +42,24 @@ async function makeOne() {
   if (!recapR?.ok) throw new Error("alerts.recap unavailable");
   const recap = recapR.body;
   const currentMode = recap.mode === "replay" ? "replay" : "live";
-  const [radarR, camerasR] = currentMode === "live" ? await Promise.all([command("radar.status"), command("cameras.queue")]) : [];
+  const [radarR, camerasR, outlookR, discussionsR] = await Promise.all([
+    currentMode === "live" ? command("radar.status") : Promise.resolve(null),
+    currentMode === "live" ? command("cameras.queue") : Promise.resolve(null),
+    spcOutlookSummary({}, { command, speaker: "gale" }).catch(() => null),
+    spcDiscussionsSummary({}, { command, speaker: "gale" }).catch(() => null),
+  ]);
+  let nextRisk = null;
+  if (currentMode === "live") {
+    const app = (env.SHOW_RUNNER_APP_URL || "http://localhost:3001").replace(/\/$/, "");
+    try { const r = await fetch(`${app}/api/scenes/next-risk`, { signal: AbortSignal.timeout(8000) }); if (r.ok) nextRisk = await r.json(); } catch {}
+  }
   const sourceData = {
     alerts: recap,
     radar: currentMode === "live" && radarR?.ok ? radarR.body : null,
     cameras: currentMode === "live" && camerasR?.ok ? camerasR.body : null,
+    spcOutlook: outlookR?.ok ? outlookR : null,
+    spcDiscussions: discussionsR?.ok ? discussionsR : null,
+    nextRisk,
   };
   if (mode && mode !== currentMode) { lastKindAt.clear(); speakerIndex = 0; }
   mode = currentMode;
@@ -83,7 +97,8 @@ async function makeOne() {
       } finally { synthJobs--; }
     }
   }
-  await publish({ speaker, kind, lines, dataStamp: JSON.stringify({ mode, syncClock: recap.syncClock, counts: recap.counts, alerts: recap.active }), alertIds, mode });
+  const dataStamp = JSON.stringify({ mode, syncClock: recap.syncClock, counts: recap.counts, alerts: recap.active, radarAt: sourceData.radar?.capturedAt ?? sourceData.radar?.updatedAt ?? null, spcIssued: sourceData.spcOutlook?.issued ?? null, discussionsAt: sourceData.spcDiscussions?.issued ?? null, nextRisk: sourceData.nextRisk?.valid ?? null });
+  await publish({ speaker, kind, lines, dataStamp, alertIds, mode });
   log(`[bank] fill ${(await bankStatus()).seconds ?? "?"}s`);
 }
 
