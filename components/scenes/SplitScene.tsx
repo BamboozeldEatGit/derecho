@@ -8,10 +8,14 @@
 // a replay).
 
 import { useEffect, useMemo, useState } from "react";
+import { io, type Socket } from "socket.io-client";
 import RadarOverlay from "@/user/overlays/radar/RadarOverlay";
 import { useNow, useOverlayData } from "@/lib/overlays/useOverlayData";
 import { sceneWarnings, splitLayout } from "@/lib/scenes/warnings.mjs";
 import { SceneStage, Panel, WarningLabel, CameraTile, EmptyState, SAFE_X, PANEL_TOP, HALF_W, SPLIT_H, RIGHT_X, type CameraFeed } from "./SceneKit";
+
+type PanelState = { a: { type: string; value?: string }; b: { type: string; value?: string } };
+const panelSnapshot = () => (typeof window === "undefined" ? null : (window as Window & { __derechoSplit?: PanelState }).__derechoSplit ?? null);
 
 type Bounds = [number, number, number, number];
 export interface SceneWarning {
@@ -29,7 +33,21 @@ export interface SceneWarning {
   bounds: Bounds | null;
 }
 
+export function splitWarningSelection(warnings: SceneWarning[], camera: CameraFeed | null, manual: PanelState | null) {
+  if (!manual) return { warnings, camera };
+  const find = (value?: string) => warnings.find((w) => w.key === value || w.id === value);
+  let selected = manual.a.type === "warning" ? [find(manual.a.value)].filter(Boolean) as SceneWarning[] : warnings.slice(0, 1);
+  if (manual.b.type === "warning") {
+    const second = find(manual.b.value);
+    if (second && !selected.some((w) => w.key === second.key)) selected = [...selected, second];
+  }
+  if (manual.a.type === "auto" && manual.b.type === "auto") return { warnings, camera };
+  const useCamera = manual.a.type === "camera" ? manual.a.value : manual.b.type === "camera" ? manual.b.value : undefined;
+  return { warnings: selected, camera: useCamera && camera?.cameraId === useCamera ? camera : useCamera ? null : camera };
+}
+
 const CAMERA_POLL_MS = 60_000;
+const SOCKET_URL = process.env.NEXT_PUBLIC_SOCKET_URL ?? "http://localhost:3002";
 
 function RadarPanel({ w, x, warning, stale }: { w: number; x: number; warning: SceneWarning; stale: boolean }) {
   return (
@@ -40,8 +58,9 @@ function RadarPanel({ w, x, warning, stale }: { w: number; x: number; warning: S
   );
 }
 
-export function SplitView({ warnings, camera, stale = false, state }: { warnings: SceneWarning[]; camera: CameraFeed | null; stale?: boolean; state: "unknown" | "stale" | "ok" }) {
-  const { layout, panels } = splitLayout(warnings, camera) as { layout: string; panels: SceneWarning[] };
+export function SplitView({ warnings, camera, stale = false, state, manual = null }: { warnings: SceneWarning[]; camera: CameraFeed | null; stale?: boolean; state: "unknown" | "stale" | "ok"; manual?: PanelState | null }) {
+  const { warnings: visible, camera: shownCamera } = splitWarningSelection(warnings, camera, manual);
+  const { layout, panels } = splitLayout(visible, shownCamera) as { layout: string; panels: SceneWarning[] };
   return (
     <SceneStage testId={`split-${layout}`}>
       {layout === "two-warnings" && (
@@ -66,10 +85,9 @@ export function SplitView({ warnings, camera, stale = false, state }: { warnings
 
 /** Live camera near the only warning (Split View panel B); null in a replay or when none is live. */
 export function useSplitCamera(warning: SceneWarning | null, mode: string | null, enabled: boolean) {
-  const [camera, setCamera] = useState<CameraFeed | null>(null);
+  const [cameraState, setCameraState] = useState<{ key: string; camera: CameraFeed | null }>({ key: "", camera: null });
   const ringsKey = warning ? JSON.stringify(warning.rings) : "";
   useEffect(() => {
-    setCamera(null);
     if (!enabled || !warning || mode !== "live") return;
     let cancelled = false;
     const load = async () => {
@@ -81,9 +99,9 @@ export function useSplitCamera(warning: SceneWarning | null, mode: string | null
         });
         const body = await r.json();
         const feed = Array.isArray(body?.feeds) ? body.feeds[0] : null;
-        if (!cancelled) setCamera(feed && feed.live && feed.credit ? feed : null);
+        if (!cancelled) setCameraState({ key: ringsKey, camera: feed && feed.live && feed.credit ? feed : null });
       } catch {
-        if (!cancelled) setCamera(null);
+        if (!cancelled) setCameraState({ key: ringsKey, camera: null });
       }
     };
     load();
@@ -94,7 +112,7 @@ export function useSplitCamera(warning: SceneWarning | null, mode: string | null
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ringsKey, mode, enabled]);
-  return camera;
+  return cameraState.key === ringsKey ? cameraState.camera : null;
 }
 
 export default function SplitScene() {
@@ -103,5 +121,17 @@ export default function SplitScene() {
   const sw = useMemo(() => sceneWarnings(data, receivedAt, now) as { state: "unknown" | "stale" | "ok"; mode: string | null; warnings: SceneWarning[] }, [data, receivedAt, now]);
   const only = sw.warnings.length === 1 ? sw.warnings[0] : null;
   const camera = useSplitCamera(only, sw.mode, !!only);
-  return <SplitView warnings={sw.warnings} camera={camera} stale={sw.state === "stale"} state={sw.state} />;
+  const [manualState, setManualState] = useState<{ ready: boolean; value: PanelState | null }>({ ready: false, value: null });
+  const manual = manualState.ready ? manualState.value : panelSnapshot();
+  useEffect(() => {
+    const update = (e: Event) => {
+      const detail = (e as CustomEvent<PanelState>).detail;
+      if (detail) { setManualState({ ready: true, value: detail }); (window as Window & { __derechoSplit?: PanelState }).__derechoSplit = detail; }
+    };
+    const socket: Socket = io(SOCKET_URL, { transports: ["websocket", "polling"] });
+    socket.on("split:view", (detail: PanelState) => update(new CustomEvent("split:view", { detail })));
+    window.addEventListener("split:view", update);
+    return () => { window.removeEventListener("split:view", update); socket.disconnect(); };
+  }, []);
+  return <SplitView warnings={sw.warnings} camera={camera} stale={sw.state === "stale"} state={sw.state} manual={manual} />;
 }

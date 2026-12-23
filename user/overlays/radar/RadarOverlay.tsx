@@ -208,6 +208,7 @@ export default function RadarOverlay({
   product = DEFAULT_RADAR_OVERLAY_PROPS.product,
   focus = DEFAULT_RADAR_OVERLAY_PROPS.focus,
   focusAlert = DEFAULT_RADAR_OVERLAY_PROPS.focusAlert,
+  spokenTarget = "",
   bounds: embedBounds = null,
   frameWidth = CANVAS_W,
   frameHeight = CANVAS_H,
@@ -236,10 +237,10 @@ export default function RadarOverlay({
   // Warning Focus: zoom on the most severe active warning polygon (or the one
   // named in focusAlert), from the same alert sync data. No warning: the preset.
   const focused = useMemo(() => {
-    if (focus !== "most-severe" || embedBounds) return null;
+    if ((focus !== "most-severe" && !spokenTarget) || embedBounds) return null;
     const sw = sceneWarnings(alertData, receivedAt, alertNow) as { warnings: { key: string; id: string; event: string; bounds: Bounds | null; timeZone: string | null }[] };
-    return pickFocus(sw.warnings, focusAlert) as { key: string; bounds: Bounds | null; timeZone: string | null } | null;
-  }, [focus, focusAlert, embedBounds, alertData, receivedAt, alertNow]);
+    return pickFocus(sw.warnings, spokenTarget || focusAlert) as { key: string; bounds: Bounds | null; timeZone: string | null } | null;
+  }, [focus, focusAlert, spokenTarget, embedBounds, alertData, receivedAt, alertNow]);
   const bounds: Bounds = embedBounds ?? focused?.bounds ?? preset?.bounds ?? CONUS_BOUNDS;
   const timeZone = embedTimeZone ?? focused?.timeZone ?? preset?.timeZone ?? "America/Chicago";
   // Snapshots carry the preset's view id; a zoom is not that view, so it never posts one.

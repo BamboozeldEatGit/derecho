@@ -30,6 +30,7 @@ export interface RadarOverlayProps {
   focus: RadarFocus;
   /** The warning to zoom on: its event key, alert id or exact NWS event name. Empty: the most severe. */
   focusAlert: string;
+  spokenTarget: string;
 }
 
 /**
@@ -58,6 +59,7 @@ export const DEFAULT_RADAR_OVERLAY_PROPS: RadarOverlayProps = {
   product: "reflectivity",
   focus: "off",
   focusAlert: "",
+  spokenTarget: "",
 };
 
 // Radar frame metadata (matches the ingester's meta.json shape).

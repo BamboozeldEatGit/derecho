@@ -548,7 +548,7 @@ console.log("\n9. Crew (Cheif and Gale)");
   check("render: Cheif at home, Gale out", /data-overlay="crew"/.test(html) && /data-y="784"/.test(html) && /data-gale="out"/.test(html) && /left:1624px;top:784px/.test(html) && /left:1400px/.test(html), html.slice(0, 400));
   check("render: both are the same 200 px", (html.match(/width="200" height="200"/g) ?? []).length === 2);
   const speaking = render(h(M.CrewView, { ...base, cheif: { expression: "determined", ring: C.ringScale(1), blink: false }, gale: { ...base.gale, in: true } }));
-  check("render: speaking scales the ring only (orb and eyes untouched), Gale in", /data-ring="1.060"/.test(speaking) && /data-part="ring"[^>]*scale\(1.06\)/.test(speaking) && !/data-part="orb"[^>]*transform/.test(speaking) && /data-gale="in"/.test(speaking) && /data-expression="determined"/.test(speaking));
+  check("render: speaking keeps disc fixed and raises soft voice glow, Gale in", /data-ring="1.060"/.test(speaking) && /data-disc-scale="1.000"/.test(speaking) && /data-part="voice-glow"/.test(speaking) && !/data-part="ring"[^>]*scale/.test(speaking) && !/data-part="orb"[^>]*transform/.test(speaking) && /data-gale="in"/.test(speaking) && /data-expression="determined"/.test(speaking));
   const angry = render(h(M.CrewCharacter, { character: "gale", expression: "angry" }));
   check("render: Angry uses the red orb on Gale too", /#E5534B/i.test(angry) && !/#64A5D9/i.test(angry));
   const blink = render(h(M.CrewCharacter, { character: "cheif", expression: "neutral", blink: true }));
@@ -803,6 +803,7 @@ console.log("\n10. Crew pointing");
   check("crew_point: Warning Focus, Gale, holdMs 4000", wf1.ok && wf1.who === "gale");
   const junk = await crewPoint(mk().ctx, { target: "over there", tab: "blue" });
   check("crew_point: a target that is not alert:/place:/lat,lon -> refused", !junk.ok && junk.status === 400);
+  check("crew_point parser accepts Split View panel targets", P.parseTarget("panel:a").kind === "panel" && P.parseTarget("panel:b").panel === "b");
 }
 
 rmSync(tmp, { recursive: true, force: true });

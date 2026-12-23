@@ -153,6 +153,9 @@ function noteCameraCut(entries, via) {
 // Radar snapshot store (latest snapshot per view, in memory only).
 const RADAR_SNAPSHOT_MAX_AGE_MS = 2 * 60 * 1000; // 2 minutes
 const radarSnapshots = new Map(); // view -> { meta, image, capturedAt }
+  const splitPanelState = { a: { type: "auto" }, b: { type: "auto" } };
+const spcViewState = { layer: "day1", focus: null, action: "layer" };
+const activePresenterView = { radar: "national", focus: "" };
 
 // Default state for relayState when no browser has connected yet
 const defaultState = {
@@ -1124,6 +1127,52 @@ async function handleAgentCommand(command, args, role) {
       }, leaveMs);
 
       return { ok: true, overlayId };
+    }
+
+    case "radar.view": {
+      const { view, spokenTarget = "" } = args ?? {};
+      const validViews = ["national", "south-plains", "southeast", "midwest", "northeast", "northern-plains", "west", "okc", "dfw", "austin"];
+      if (typeof view !== "string" || !validViews.includes(view)) return fail(400, `Unknown radar preset. Choose: ${validViews.join(", ")}`);
+      const props = { view, spokenTarget: typeof spokenTarget === "string" ? spokenTarget : "" };
+      if (role !== "admin" && frozen) return fail(423, "Agent Mode is frozen");
+      relayState = { ...relayState, liveOverlayProps: { ...relayState.liveOverlayProps, radar: { ...(relayState.liveOverlayProps?.radar ?? {}), ...props } } };
+      activePresenterView.radar = view;
+      activePresenterView.focus = props.spokenTarget;
+      io.emit("state:update", relayState);
+      return { ok: true, ...props };
+    }
+
+    case "split.view": {
+      const { action = "set", panel = "a", target = "auto" } = args ?? {};
+      if (role !== "admin" && agentFrozen) return fail(423, "Agent Mode is frozen");
+      if (action === "swap") [splitPanelState.a, splitPanelState.b] = [splitPanelState.b, splitPanelState.a];
+      else if (action === "reset") { splitPanelState.a = { type: "auto" }; splitPanelState.b = { type: "auto" }; }
+      else if (action === "set") {
+        if (!["a", "b"].includes(panel)) return fail(400, "panel must be a or b");
+        const parsed = String(target).match(/^(warning|place|camera|md|watch|outlook):(.+)$/i);
+        if (!parsed && target !== "auto") return fail(400, "Target must be warning:<id>, place:<known place>, camera:<id>, md:<number>, watch:<number>, outlook:day1|day2|day3, or auto");
+        if (parsed && ["md", "watch"].includes(parsed[1].toLowerCase())) return fail(400, "SPC discussion/watch geometry is not available in Split View");
+        if (parsed && parsed[1].toLowerCase() === "outlook" && !["day1", "day2", "day3"].includes(parsed[2].toLowerCase())) return fail(400, "outlook target must be day1, day2 or day3");
+        splitPanelState[panel] = parsed ? { type: parsed[1].toLowerCase(), value: parsed[2] } : { type: "auto" };
+      } else return fail(400, "Action must be set, swap or reset");
+      io.emit("split:view", splitPanelState);
+      return { ok: true, panels: structuredClone(splitPanelState) };
+    }
+
+    case "split.state": {
+      return { ok: true, panels: structuredClone(splitPanelState) };
+    }
+
+    case "spc.view": {
+      const { action = "layer", layer = "day1", focus = null } = args ?? {};
+      if (role !== "admin" && agentFrozen) return fail(423, "Agent Mode is frozen");
+      if (!["layer", "focus", "clear"].includes(action)) return fail(400, "action must be layer, focus or clear");
+      if (!["day1", "day2", "day3", "mds", "watches", "clear"].includes(layer)) return fail(400, "unknown SPC layer");
+      spcViewState.layer = action === "clear" ? "day1" : layer;
+      spcViewState.focus = action === "focus" ? String(focus ?? "") : null;
+      spcViewState.action = action;
+      io.emit("spc:view", spcViewState);
+      return { ok: true, ...spcViewState };
     }
 
     case "obs.program": {

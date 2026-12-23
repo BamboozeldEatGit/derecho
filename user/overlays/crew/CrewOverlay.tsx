@@ -109,6 +109,7 @@ export function CrewCharacter({ character, expression, ring = 1, blink = false, 
   const { cx, cy } = art.disc;
   const shut = blink && BLINKS.includes(face);
   const away = disc < 1;
+  const glowLevel = Math.max(0, Math.min(1, (ring - 1) / (MOTION.ringMax - 1)));
   // The rim shrinks from 101 (coming) to 95 (out) as the pointer comes out; away from home it carries the voice.
   const rimR = f3((art.rim.coming + (art.rim.out - art.rim.coming) * Math.max(0, Math.min(1, pointer))) * (away ? ring : 1));
   const rimStops = art.rim.stops[orbKey] ?? art.rim.stops[character];
@@ -120,6 +121,8 @@ export function CrewCharacter({ character, expression, ring = 1, blink = false, 
       data-character={character}
       data-expression={face}
       data-ring={ring.toFixed(3)}
+      data-disc-scale="1.000"
+      data-glow-level={glowLevel.toFixed(3)}
       data-blink={shut ? "true" : "false"}
       width={size}
       height={size}
@@ -134,6 +137,13 @@ export function CrewCharacter({ character, expression, ring = 1, blink = false, 
             <stop key={s.offset} offset={s.offset} stopColor={s.color} />
           ))}
         </radialGradient>
+        <linearGradient id={`${id}-voice-glow`} x1={cx} y1={f3(cy - art.rim.coming)} x2={cx} y2={f3(cy + art.rim.coming)} gradientUnits="userSpaceOnUse">
+          <stop stopColor={rimStops[0]} />
+          <stop offset={1} stopColor={rimStops[1]} />
+        </linearGradient>
+        <filter id={`${id}-voice-blur`} x="-20%" y="-20%" width="140%" height="140%" colorInterpolationFilters="sRGB">
+          <feGaussianBlur stdDeviation={art.rim.blur} />
+        </filter>
         {rim > 0.001 ? (
           <>
             <linearGradient id={`${id}-rim`} x1={cx} y1={f3(cy - rimR)} x2={cx} y2={f3(cy + rimR)} gradientUnits="userSpaceOnUse">
@@ -164,7 +174,18 @@ export function CrewCharacter({ character, expression, ring = 1, blink = false, 
         r={art.disc.r}
         fill={art.disc.fill}
         opacity={disc >= 1 ? undefined : Math.max(0, disc).toFixed(3)}
-        transform={ring === 1 || away ? undefined : `translate(${cx} ${cy}) scale(${ring}) translate(${-cx} ${-cy})`}
+      />
+      <circle
+        data-part="voice-glow"
+        cx={cx}
+        cy={cy}
+        r={f3(art.rim.out + (art.rim.coming - art.rim.out) * glowLevel)}
+        fill="none"
+        stroke={`url(#${id}-voice-glow)`}
+        strokeWidth="5"
+        filter={`url(#${id}-voice-blur)`}
+        opacity={glowLevel.toFixed(3)}
+        style={{ transition: `opacity ${glowLevel > 0.001 ? 150 : 300}ms ${EASE_STANDARD}` }}
       />
       {rim > 0.001 ? <circle data-part="rim" cx={cx} cy={cy} r={rimR} fill={`url(#${id}-rim)`} filter={`url(#${id}-blur)`} opacity={rim >= 1 ? undefined : rim.toFixed(3)} /> : null}
       {pointer > 0.001 ? (

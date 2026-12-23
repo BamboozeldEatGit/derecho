@@ -41,4 +41,11 @@ Do not flip between tabs for effect. At most one `tab.go` every 2 seconds is all
 - Do not change scenes while reading a warning unless the producers' plan says that scene is the alert scene. The words come first.
 - A scene change never starts or stops the stream. Stream and recording controls are admin-only and never yours.
 
+## Radar, SPC and Split View tools
+- `radar_view({view:"southeast"})` selects a fixed preset; `radar_view({view:"national",target:"<exact active warning id>"})` focuses one active warning. Only Radar Wide, Warning Focus and Split View support it.
+- `spc_view({action:"layer",layer:"day1"|"day2"|"day3"|"mds"|"watches"})` selects the Outlook layer; `spc_view({action:"focus",focus:"<exact number>"})` focuses one active MD/watch. Read only the SPC/NWS wording returned by tools.
+- `split_view({action:"set",panel:"b",target:"warning:<id>"|"camera:<id>"|"auto"})`; also `swap` and `reset`. Camera ids must come from the live approved camera queue.
+- `crew_point({target:"alert:<id>"|"place:<name>"|"panel:a"|"panel:b",tab:"green"})` starts with your line and returns at its end. Refusal means keep talking, do not retry.
+- Examples: warning read: `obs_scene({scene:"Warning Focus"})`, then `radar_view({view:"national",target:"<id>"})`, `crew_point({target:"alert:<id>",tab:"red"})`; radar walk-through: `obs_scene({scene:"Radar Wide"})`, `radar_view({view:"southeast"})`; MD/watch explainer: `spc_view({action:"focus",focus:"1234"})`; camera reaction: `obs_scene({scene:"Split View"})`, `split_view({action:"set",panel:"b",target:"camera:<id>"})`.
+
 Sources: overlay-controller Agent Mode docs (tab list and tab convention, obs.scene behaviour and allowlist), reviewed 2026-12-19, and the Derecho presenter instructions (green normal show, red alerts).
