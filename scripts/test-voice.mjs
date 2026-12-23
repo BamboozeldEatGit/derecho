@@ -780,5 +780,19 @@ console.log("\n13. Kokoro engine (VOICE_ENGINE=kokoro, the default): mocked serv
   }
 }
 
+// Pre-voiced bank audio goes straight through the existing single-speaker queue.
+{
+  let synthesized = 0;
+  const h = harness({ mode: "live", synthesize: async () => { synthesized++; return { audio: Buffer.alloc(200), mime: "audio/wav", durationMs: 100 }; } });
+  const audioBase64 = Buffer.from("prevoiced").toString("base64");
+  const queued = h.svc.speak({ speaker: "cheif", text: "Cached line.", preSynthesized: { audioBase64, mime: "audio/wav", durationMs: 100 } });
+  await h.until(() => h.events.some((e) => e.ev === "voice.done" && e.id === queued.id));
+  assert(queued.ok && synthesized === 0 && h.played[0]?.audioBase64 === audioBase64, "banked pre-voiced audio plays without running TTS again");
+  const dry = harness({ mode: "dry-run", synthesize: async () => { synthesized++; } });
+  dry.svc.speak({ speaker: "gale", text: "Cached line.", preSynthesized: { audioBase64, mime: "audio/wav", durationMs: 100 } });
+  await dry.until(() => dry.played.length > 0);
+  assert(dry.played[0]?.dryRun === true, "dry-run mode never plays cached live audio");
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);

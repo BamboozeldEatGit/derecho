@@ -128,6 +128,7 @@ async function main() {
       AGENT_CALLBACK_URL: "",
       AGENT_ALLOWED_SCENES: "",
       AGENT_LIVE_PATCH_ALLOW: "{}",
+      AGENT_MODE_ON_START: "off",
       NEXT_PUBLIC_APP_URL: `http://127.0.0.1:${mockPort}`,
       OBS_URL: `ws://127.0.0.1:${deadPort}`,
       OBS_PASSWORD: "",

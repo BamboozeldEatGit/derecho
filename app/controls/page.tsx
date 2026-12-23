@@ -657,6 +657,12 @@ function VoicePanel({ op, lastSpeaker }: { op: ReturnType<typeof useOperator>; l
           )}
           <span className="ml-auto text-[#9EA7A4] text-[13px]">{v.queued} queued</span>
         </div>
+        <div className="flex items-center gap-2 text-[12px] text-[#9EA7A4]" aria-label="Ready segment bank">
+          <span>Ready bank</span>
+          <span className={cn("font-medium", op.bank?.underMinimum ? "text-amber-300" : "text-[#F6F9F8]")}>{op.bank?.enabled ? `${Math.floor(op.bank.seconds ?? 0)}s` : "off"}</span>
+          {op.bank?.underMinimum && <span className="text-amber-300">below 2 min</span>}
+          {op.bank?.lastWriteAt && <span>· wrote {new Date(op.bank.lastWriteAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>}
+        </div>
         <button
           onClick={() => op.setOnAir(v.muted ? lastSpeaker : null)}
           className="h-11 rounded-md border border-[#1D2522] bg-[#151C1A] text-[14px] font-medium text-[#F6F9F8] hover:border-[#9EA7A4] flex items-center justify-center gap-2"

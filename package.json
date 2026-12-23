@@ -29,6 +29,8 @@
     "alerts:build-replay": "node --env-file-if-exists=.env scripts/alerts-build-replay.mjs",
     "cameras:review": "node --env-file-if-exists=.env scripts/camera-review.mjs",
     "runner": "node --env-file-if-exists=.env scripts/show-runner.mjs",
+    "segment-writer": "node --env-file-if-exists=.env scripts/segment-writer.mjs",
+    "test:segment-bank": "node scripts/test-segment-bank.mjs",
     "scenes:setup": "node --env-file-if-exists=.env scripts/scene-setup.mjs",
     "standby:watchdog": "node --env-file-if-exists=.env scripts/standby-watchdog.mjs",
     "radar:ingest": "docker build -f radar/ingester/Dockerfile -t derecho-radar-ingester . && docker run --rm -p 127.0.0.1:8077:8077 -e RADAR_PORT=8077 -v derecho-radar-replay:/app/replay derecho-radar-ingester",
@@ -42,7 +44,7 @@
     "dev:cheif-meteorologist": "eve dev --agent cheif-meteorologist",
     "dev:gale-meteorologist": "eve dev --agent gale-meteorologist",
     "dev:camera-scout": "eve dev --agent camera-scout",
-    "start:all": "concurrently -n docker,live,agents,watchdog -c cyan,green,yellow,magenta \"npm run services:up\" \"npm run start:live\" \"concurrently -n cheif,cheif-met,gale,gale-met,cam-scout -c cyan,magenta,yellow,magenta,blue \"npm run dev:cheif-presenter -- --port 2101 --no-ui\" \"npm run dev:cheif-meteorologist -- --port 2103 --no-ui\" \"npm run dev:gale-presenter -- --port 2102 --no-ui\" \"npm run dev:gale-meteorologist -- --port 2104 --no-ui\" \"npm run dev:camera-scout -- --port 2105 --no-ui\"\" \"while ($true) { npm run standby:watchdog; Start-Sleep 5 }\""
+    "start:all": "concurrently -n docker,live,agents,writer,watchdog -c cyan,green,yellow,magenta,blue \"npm run services:up\" \"npm run start:live\" \"concurrently -n cheif,cheif-met,gale,gale-met,cam-scout -c cyan,magenta,yellow,magenta,blue \"npm run dev:cheif-presenter -- --port 2101 --no-ui\" \"npm run dev:cheif-meteorologist -- --port 2103 --no-ui\" \"npm run dev:gale-presenter -- --port 2102 --no-ui\" \"npm run dev:gale-meteorologist -- --port 2104 --no-ui\" \"npm run dev:camera-scout -- --port 2105 --no-ui\"\" \"npm run segment-writer\" \"while ($true) { npm run standby:watchdog; Start-Sleep 5 }\""
   },
   "dependencies": {
     "@ai-sdk/openai-compatible": "^3.0.109",

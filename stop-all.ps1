@@ -1,14 +1,14 @@
 #!/usr/bin/env pwsh
 <#
 .SYNOPSIS
-    Stops all Derecho processes: agents, live server, Docker services.
+    Stops all Derecho processes: agents, segment writer, live server, Docker services.
 .DESCRIPTION
     Kills all node processes, PowerShell agent windows, and stops Docker containers.
 #>
 
 Write-Host "Stopping all Derecho processes..." -ForegroundColor Cyan
 
-# Kill all agent/live node processes
+# Kill all agent, segment-writer and live-server Node processes
 $nodeProcesses = Get-Process node -ErrorAction SilentlyContinue
 foreach ($proc in $nodeProcesses) {
     try { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue } catch {}

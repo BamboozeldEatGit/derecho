@@ -604,7 +604,7 @@ async function handleAgentCommand(command, args, role) {
     }
 
     case "voice.speak": {
-      const { speaker, text, priority = "normal", id, alertId = null, alertIds = null, takeTab = null, handoff = false } = args;
+      const { speaker, text, priority = "normal", id, alertId = null, alertIds = null, takeTab = null, handoff = false, preSynthesized = null } = args;
       if (!SPEAKERS.includes(speaker)) return fail(400, `speaker must be one of ${SPEAKERS.join(", ")}`);
       if (priority === "urgent" && speaker !== "cheif") {
         return fail(403, "Only Cheif reads warnings: urgent lines must come from Cheif. Hand the warning to Cheif.");
@@ -616,7 +616,7 @@ async function handleAgentCommand(command, args, role) {
       if (typeof text !== "string" || !text.trim()) return fail(400, "Missing text");
       // The speak guard runs before any audio is made (lib/voice/speak-desk.mjs).
       const ids = Array.isArray(alertIds) ? alertIds.filter((x) => typeof x === "string").slice(0, 20) : [];
-      const r = speakDesk.speak({ speaker, text, priority, id, alertId: typeof alertId === "string" ? alertId : null, alertIds: ids, front: !!handoff });
+      const r = speakDesk.speak({ speaker, text, priority, id, alertId: typeof alertId === "string" ? alertId : null, alertIds: ids, front: !!handoff, preSynthesized });
       if (!r.ok) {
         const { ok: _o, status: st, error, ...extra } = r;
         return fail(st ?? 400, error, extra);
@@ -627,6 +627,13 @@ async function handleAgentCommand(command, args, role) {
         r.take = { tab: takeTab, deferred: true, goesLiveWhen: "this line starts" };
       }
       return r;
+    }
+
+    case "voice.guard": {
+      const { speaker, text, alertId = null, alertIds = [] } = args;
+      if (!SPEAKERS.includes(speaker) || typeof text !== "string") return fail(400, "speaker and text are required");
+      const result = speakDesk.check({ speaker, text, alertId, alertIds });
+      return { ok: true, guard: result };
     }
 
     case "voice.template": {
@@ -2213,6 +2220,18 @@ setInterval(() => {
   refreshObsState();
   io.emit("obs:event", { type: "__ping__", data: {} });
 }, 5000);
+
+// The runner owns the segment bank; relay its read-only status to the operator desk.
+setInterval(async () => {
+  if (!AGENT_API_KEY) return;
+  try {
+    const base = (process.env.SHOW_RUNNER_URL || "http://127.0.0.1:3003").replace(/\/$/, "");
+    const response = await fetch(`${base}/status`, { headers: { authorization: `Bearer ${AGENT_API_KEY}` }, signal: AbortSignal.timeout(1500) });
+    if (!response.ok) return;
+    const status = await response.json();
+    io.emit("runner:status", { bank: status.bank ?? { enabled: false, seconds: 0, lastWriteAt: null } });
+  } catch {}
+}, 2000);
 
 // ---------------------------------------------------------------------------
 // Agent HTTP routes

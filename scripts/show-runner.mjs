@@ -37,6 +37,7 @@ import { createEveLink } from "../lib/show-runner/eve-client.mjs";
 import { connectRunnerHub, hubCommand, hubUrlFromEnv } from "../lib/show-runner/hub.mjs";
 import { autoState } from "../lib/cameras/auto.mjs";
 import { createFileStateStore } from "../lib/show-runner/state-store.mjs";
+import { createSegmentBank, createSegmentFileStore } from "../lib/show-runner/segment-bank.mjs";
 
 const env = process.env;
 const log = (m) => console.log(m);
@@ -64,9 +65,14 @@ if ((env.SHOW_RUNNER || "").toLowerCase() === "off") {
   const stateOff = (env.SHOW_RUNNER_STATE || "on").toLowerCase() === "off";
   const stateFile = resolve(env.SHOW_RUNNER_STATE_FILE || join(dirname(fileURLToPath(import.meta.url)), "..", ".show-runner-state.json"));
   const store = stateOff ? undefined : createFileStateStore({ file: stateFile, log });
+  const bankOn = (env.SEGMENT_BANK || "on").toLowerCase() !== "off";
+  const segmentStore = createSegmentFileStore(resolve(env.SEGMENT_BANK_FILE || join(dirname(fileURLToPath(import.meta.url)), "..", ".segment-bank.json")));
+  const segmentBank = bankOn ? createSegmentBank({ store: segmentStore, onLog: log, targetSeconds: num(env.BANK_TARGET_SECONDS, 480), minSeconds: num(env.BANK_MIN_SECONDS, 120) }) : null;
+  if (segmentBank) void segmentStore.load().then((items) => { segmentBank.load(items); log(`[bank] restored ${segmentBank.list().length} segment(s), ${Math.round(segmentBank.seconds())}s`); }).catch((e) => log(`[bank] state load failed: ${e.message}`));
   log(stateOff ? "[runner] SHOW_RUNNER_STATE=off: announcements are kept in memory only" : `[runner] state file ${stateFile}`);
   const runner = createShowRunner({
     eve,
+    segmentBank,
     log,
     store,
     meteorologists,
@@ -161,6 +167,14 @@ if ((env.SHOW_RUNNER || "").toLowerCase() === "off") {
     if (tok !== env.AGENT_API_KEY && !(env.AGENT_ADMIN_KEY && tok === env.AGENT_ADMIN_KEY)) return send(401, { ok: false, error: "Missing or invalid key" });
     const url = new URL(req.url, `http://${host}`);
     if (req.method === "GET" && url.pathname === "/status") return send(200, { ok: true, ...runner.status() });
+    if (req.method === "POST" && url.pathname === "/segment") {
+      if (!segmentBank) return send(503, { ok: false, error: "Segment bank is off" });
+      let body;
+      try { body = await new Promise((resolve, reject) => { let d = ""; req.on("data", (c) => { d += c; if (d.length > 16_000_000) reject(new Error("too large")); }); req.on("end", () => resolve(d ? JSON.parse(d) : {})); req.on("error", reject); }); }
+      catch { return send(400, { ok: false, error: "Invalid JSON body" }); }
+      try { const segment = segmentBank.add(body); return send(200, { ok: true, id: segment.id, bankSeconds: segmentBank.seconds(segment.mode) }); }
+      catch (e) { return send(400, { ok: false, error: e.message }); }
+    }
     if (req.method === "GET" && url.pathname === "/briefings/latest") {
       const p = url.searchParams.get("presenter");
       if (p !== "cheif" && p !== "gale") return send(400, { ok: false, error: "presenter must be cheif or gale" });
