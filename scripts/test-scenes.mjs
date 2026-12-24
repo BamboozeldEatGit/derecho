@@ -738,6 +738,313 @@ console.log("\n7. Shared view state (lib/scenes/view-hub.mjs), Split View layout
   check("parseViewTarget: md:/watch: numbers, outlook days, presets", parseViewTarget("md:2544").value === "2544" && parseViewTarget("watch: #727").value === "727" && parseViewTarget("outlook:day3").value === "day3" && parseViewTarget("dfw").kind === "preset" && parseViewTarget("outlook:day9").kind === "invalid");
 }
 
+// ---------------------------------------------------------------------------
+console.log("\n8. The director (lib/show-runner/director.mjs): shot plans, presenter holds, warnings cut in, map-follow limits, the visual cadence, nothing live in a replay");
+{
+  const { createViewHub } = await import("../lib/scenes/view-hub.mjs");
+  const { createDirector, classifyLine, spcLayerFor, DIRECTOR_DEFAULTS } = await import("../lib/show-runner/director.mjs");
+  const polyWarnings = (snap) => dataAt(snap).d.warnings.items.filter((w) => ["emergency", "short-fused-warning", "life-threatening-warning", "warning"].includes(w.tier)).length;
+  // Same moment as section 7: 3:32 PM CST on Dec 14, warnings in effect and MDs 2544 / 2545.
+  const snap = set.snapshots.find((s) => Math.abs(s.ms - Date.parse("Mon 2026-12-14 3:32 PM CST (UTC-06:00)")) < 3 * 60_000 && polyWarnings(s) >= 2) ?? set.snapshots.find((s) => polyWarnings(s) >= 2);
+  const { d } = dataAt(snap);
+  const at = Date.parse(d.bug.time);
+
+  /**
+   * The director on a fake clock against the real view hub (holds, matching,
+   * stale fallback) and a fake OBS / overlay hub. Every hub call is recorded.
+   */
+  async function rig({ program = "Radar Wide", mode = "replay", cams = [], onAir = "cheif", data = d, recapOverride = null, viewOverride = null, cfg = {} } = {}) {
+    let t = at;
+    let prog = program;
+    let air = onAir;
+    const calls = [];
+    const logs = [];
+    const tlogs = [];
+    const liveFetches = [];
+    const sceneLog = [];
+    const vh = createViewHub({
+      emit: () => {},
+      alertData: () => data,
+      clockMs: () => t,
+      mode: () => mode,
+      now: () => t,
+      holdMs: 20_000,
+      cameras: async () => cams,
+      getText: async (u) => (liveFetches.push(u), Promise.reject(new Error("offline in tests"))),
+    });
+    await vh.refreshMds(true);
+    const { SPLIT_GEOMETRY } = await import("../lib/scenes/split-layout.mjs");
+    const wrap = (r) => (r.ok ? { ok: true, status: 200, body: r } : { ok: false, status: r.status ?? 400, body: { ok: false, error: r.error } });
+    // The Split View and Outlook pages report what they drew (as they do in OBS, after a view:update).
+    const pagesReport = () => {
+      const v = vh.snapshot();
+      const layout = v.split.layout === "radar-cam" || v.split.b?.type === "camera" ? "radar-cam" : "two-panel";
+      const g = SPLIT_GEOMETRY[layout];
+      const panelOf = (slot, p) => (p && p.type && p.type !== "auto" ? { slot, rect: g[slot], type: p.type === "map" ? p.kind : p.type, bounds: p.bounds ?? null, alertId: p.alertId ?? null, number: p.number ?? null, cameraId: p.cameraId ?? null, label: p.label ?? null } : null);
+      vh.reportRendered("split", { layout, panels: [panelOf("a", v.split.a), panelOf("b", v.split.b)].filter(Boolean) });
+      vh.reportRendered("outlook", { viewBox: v.spc.focus?.bounds ?? [-95, 28, -78, 38], layer: v.spc.layer, focus: v.spc.focus?.key ?? null });
+    };
+    const after = async (p) => { const r = await p; pagesReport(); return r; };
+    const hub = async (command, args = {}, o = {}) => {
+      calls.push([command, args, !!o.admin, t]);
+      switch (command) {
+        case "obs.program": return { ok: true, status: 200, body: { ok: true, scene: prog } };
+        case "obs.scene": prog = args.name; sceneLog.push({ at: t, scene: args.name }); return { ok: true, status: 200, body: { ok: true } };
+        case "view.get": {
+          if (viewOverride) return { ok: true, status: 200, body: viewOverride };
+          await vh.tick();
+          return { ok: true, status: 200, body: { ok: true, ...vh.snapshot() } };
+        }
+        case "view.match": return { ok: true, status: 200, body: { ok: true, targets: await vh.matchLine(args.text) } };
+        case "radar.view": return wrap(await vh.setRadar({ ...args, setBy: o.admin && args.setBy === "runner" ? "runner" : "presenter", force: o.admin && !!args.force }));
+        case "split.view": return wrap(await after(vh.setSplit({ ...args, setBy: o.admin && args.setBy === "runner" ? "runner" : "presenter", force: o.admin && !!args.force })));
+        case "spc.view": return wrap(await after(vh.setSpc({ ...args, setBy: o.admin && args.setBy === "runner" ? "runner" : "presenter", force: o.admin && !!args.force })));
+        case "cameras.queue": return { ok: true, status: 200, body: { ok: true, entries: cams } };
+        case "voice.status": return { ok: true, status: 200, body: { ok: true, onAir: air, current: null, queue: [] } };
+        case "alerts.get": return { ok: true, status: 200, body: { ok: true, data } };
+        case "state.get": return { ok: true, status: 200, body: { ok: true, tabs: { red: { overlays: ["crew"], overlayProps: {} } }, live: [{ id: "crew" }], liveOverlayProps: {} } };
+        case "tab.stage": case "tab.go": return { ok: true, status: 200, body: { ok: true } };
+        default: return { ok: false, status: 404, body: { ok: false, error: `unknown ${command}` } };
+      }
+    };
+    const recap = async () => {
+      if (recapOverride) return recapOverride;
+      const ws = sceneWarnings(data, t, t).warnings;
+      return { mode, active: ws.map((w) => ({ id: w.id, key: w.key, event: w.event, counties: w.areas })) };
+    };
+    const dir = createDirector({ hub, recap, now: () => t, log: (m) => (logs.push(m), tlogs.push({ at: t, m })), cfg: { ...cfg } });
+    const warnings = () => sceneWarnings(data, t, t).warnings;
+    return {
+      dir, vh, calls, logs, tlogs, liveFetches, sceneLog, warnings,
+      adv: (ms) => (t += ms),
+      now: () => t,
+      program: () => prog,
+      setProgram: (s) => (prog = s),
+      setOnAir: (s) => (air = s),
+      line: (speaker, text, extra = {}) => dir.onLineStart({ type: "voice.started", speaker, text, ...extra }),
+      points: () => calls.filter((c) => c[0] === "tab.stage").map((c) => c[1].props.pointTarget),
+      since: (n) => calls.slice(n),
+    };
+  }
+
+  const sw = sceneWarnings(d, at, at).warnings;
+  check(`the director's moment has 2+ warnings (${sw.length}) and MDs in effect`, sw.length >= 2);
+  const W = sw.map((w) => ({ id: w.id, key: w.key, event: w.event }));
+  const w0 = sw[0];
+  const w1 = sw[1];
+
+  // a) classifyLine: every shot kind
+  check("classify: Cheif reading a warning by id -> warning-read", classifyLine({ speaker: "cheif", text: "x", alertId: w0.id }, { warnings: W }) === "warning-read");
+  check("classify: Gale with a warning id is never a warning read (only Cheif reads warnings)", classifyLine({ speaker: "gale", text: "x", alertId: w0.id }, { warnings: W }) !== "warning-read");
+  check("classify: a recap (two warning ids, or recap words with 2+ warnings) -> recap", classifyLine({ speaker: "gale", text: "x", alertIds: [w0.id, w1.id] }, { warnings: W }) === "recap" && classifyLine({ speaker: "gale", text: "Here's where all the warnings stand.", alertIds: [] }, { warnings: W }) === "recap");
+  check("classify: an MD or watch named -> spc; Gale's SPC words -> spc", classifyLine({ speaker: "gale", text: "x" }, { warnings: W, matched: [{ kind: "md" }] }) === "spc" && classifyLine({ speaker: "gale", text: "SPC's Day 2 outlook for tomorrow" }, { warnings: W }) === "spc");
+  check("classify: storms on the radar with warnings in effect -> radar-walk", classifyLine({ speaker: "gale", text: "The line of storms is moving east." }, { warnings: W }) === "radar-walk");
+  check("classify: a camera word with a live camera -> camera; with none -> not camera", classifyLine({ speaker: "gale", text: "Let's take a live look at the camera." }, { warnings: W, liveCameras: 1 }) === "camera" && classifyLine({ speaker: "gale", text: "Let's take a live look at the camera." }, { warnings: W, liveCameras: 0 }) !== "camera");
+  check("classify: nothing in effect -> quiet", classifyLine({ speaker: "gale", text: "A calm evening." }, { warnings: [], watches: 0, mds: 0 }) === "quiet");
+  check("classify: a handoff or handback sequence -> handoff", classifyLine({ speaker: "gale", text: "Cheif?", seqKind: "handoff" }, { warnings: W }) === "handoff" && classifyLine({ speaker: "cheif", text: "Gale?", seqKind: "handback" }, { warnings: W }) === "handoff");
+  check("classify: other talk -> talk (map-follow only)", classifyLine({ speaker: "gale", text: "Thanks for being with us tonight." }, { warnings: W }) === "talk");
+  check("classify: a shot the line carries wins", classifyLine({ speaker: "gale", text: "x", shot: "quiet" }, { warnings: W }) === "quiet");
+  check("spcLayerFor: day3 / day2 (tomorrow) / mds / watches / day1", spcLayerFor("the Day 3 outlook") === "day3" && spcLayerFor("tomorrow") === "day2" && spcLayerFor("the mesoscale discussion") === "mds" && spcLayerFor("the watches") === "watches" && spcLayerFor("SPC's outlook") === "day1");
+  check("defaults: scene hold 20 s, a move at most every 6 s, held 4 s, back to default after 20 s, cadence 25 s", DIRECTOR_DEFAULTS.sceneMinMs === 20_000 && DIRECTOR_DEFAULTS.followGapMs === 6_000 && DIRECTOR_DEFAULTS.followHoldMs === 4_000 && DIRECTOR_DEFAULTS.followReturnMs === 20_000 && DIRECTOR_DEFAULTS.cadenceMs === 25_000);
+
+  // b) each shot kind, through the director
+  {
+    const r = await rig({ program: "Radar Wide" });
+    await r.line("cheif", `A ${w0.event} for ${w0.areas[0]}.`, { alertId: w0.id });
+    const v = r.vh.snapshot();
+    check("warning-read: Warning Focus, the radar flies to the warning, Cheif points at it", r.program() === "Warning Focus" && v.radar?.target?.kind === "warning" && v.radar.target.alertId === w0.id && r.points().includes(`alert:${w0.id}`), { program: r.program(), radar: v.radar?.target?.key, points: r.points(), logs: r.logs });
+    check("warning-read: the shot is logged ([runner] shot warning-read -> ...)", r.logs.some((l) => /^\[runner\] shot warning-read -> zoom .*scene Warning Focus \(ok\)/.test(l)), r.logs);
+  }
+  {
+    const r = await rig({ program: "Radar Wide", onAir: "gale" });
+    await r.line("gale", "Let's run through all the warnings.", { alertIds: [w0.id, w1.id] });
+    const s = r.vh.snapshot().split;
+    check("recap: Split View two-panel, one warning per panel, the speaker points at panel A", r.program() === "Split View" && s.layout === "two-panel" && s.a.alertId === w0.id && s.b.alertId === w1.id && r.points().length >= 1, { program: r.program(), split: s, points: r.points(), logs: r.logs });
+  }
+  {
+    const r = await rig({ program: "Radar Wide", onAir: "gale" });
+    await r.line("gale", "The Storm Prediction Center has mesoscale discussion 2544 out.");
+    const s = r.vh.snapshot().spc;
+    check("spc (an MD by number): Outlook, MD 2544 focused (card), Gale points at it", r.program() === "Outlook" && s.layer === "mds" && s.focus?.label === "MD 2544" && r.points().includes("md:2544"), { program: r.program(), spc: s, points: r.points(), logs: r.logs });
+  }
+  {
+    const r = await rig({ program: "Radar Wide", onAir: "gale" });
+    await r.line("gale", "Looking ahead to tomorrow, SPC's Day 2 outlook.");
+    check("spc (Day 2 words): Outlook with the day2 layer", r.program() === "Outlook" && r.vh.snapshot().spc.layer === "day2", { program: r.program(), spc: r.vh.snapshot().spc });
+  }
+  {
+    const r = await rig({ program: "Outlook", onAir: "gale" });
+    await r.line("gale", "That line of storms keeps moving east.");
+    const v = r.vh.snapshot();
+    check("radar-walk: Radar Wide, the radar flies to the most severe warning, the speaker points at it", r.program() === "Radar Wide" && v.radar?.target?.alertId === w0.id && r.points().includes(`alert:${w0.id}`), { program: r.program(), radar: v.radar?.target?.key, points: r.points() });
+  }
+  {
+    const cams = [{ cameraId: "cam-1", sourceId: "tdot", credit: "TDOT SmartWay", place: "Jasper" }];
+    const r = await rig({ program: "Radar Wide", onAir: "gale", mode: "live", cams });
+    await r.line("gale", "Let's take a live look at that camera.");
+    const s = r.vh.snapshot().split;
+    check("camera (live, one feed): Split View radar-cam with the camera in panel B", r.program() === "Split View" && s.layout === "radar-cam" && s.b.type === "camera" && s.b.cameraId === "cam-1", { program: r.program(), split: s, logs: r.logs });
+    const r2 = await rig({ program: "Radar Wide", onAir: "gale", mode: "live", cams: [...cams, { cameraId: "cam-2", sourceId: "tdot", credit: "TDOT SmartWay", place: "Monteagle" }] });
+    await r2.line("gale", "Two live cameras up on the board now.");
+    check("camera (live, two feeds): Multi-Cam (the hub still checks the feeds)", r2.program() === "Multi-Cam", { program: r2.program(), logs: r2.logs });
+  }
+  {
+    const quietView = { ok: true, radar: null, split: {}, spc: { layer: "day1" }, spcData: { mds: [], watches: [] } };
+    const r = await rig({ program: "Radar Wide", onAir: "gale", recapOverride: { mode: "replay", active: [] }, viewOverride: quietView });
+    await r.line("gale", "A calm evening across the region.");
+    check("quiet: Quiet Weather", r.program() === "Quiet Weather", { program: r.program(), logs: r.logs });
+  }
+  {
+    const r = await rig({ program: "Radar Wide", onAir: "gale" });
+    const n = r.calls.length;
+    await r.line("gale", `Cheif, the ${w0.event} for ${w0.areas[0]}?`, { seqKind: "handoff" });
+    const moved = r.since(n).filter((c) => ["obs.scene", "radar.view", "split.view", "spc.view", "tab.stage"].includes(c[0]));
+    check("handoff: nothing moves (the incoming character enters and greets), and it is logged", moved.length === 0 && r.logs.some((l) => /shot handoff -> .*no move/.test(l)), { moved, logs: r.logs });
+  }
+  {
+    const r = await rig({ program: "Radar Wide", onAir: "gale" });
+    await r.line("gale", "Thanks for being with us tonight.");
+    check("talk with nothing named: no scene change, no map move", r.program() === "Radar Wide" && r.vh.snapshot().radar === null && !r.calls.some((c) => c[0] === "obs.scene"));
+  }
+  {
+    const r = await rig({ program: "Standby", onAir: "gale", recapOverride: { mode: "replay", active: [] }, viewOverride: { ok: true, spcData: { mds: [], watches: [] } } });
+    await r.line("gale", "x", { shot: "quiet" });
+    const r2 = await rig({ program: "Radar Wide" });
+    const sc = await (async () => { await r2.line("gale", "x", { shot: "quiet" }); return r2.sceneLog.map((s) => s.scene); })();
+    check("the director never switches to Standby", !r.sceneLog.some((s) => s.scene === "Standby") && !sc.includes("Standby"));
+  }
+
+  // c) a presenter's own choice is respected; a warning still cuts in
+  {
+    const r = await rig({ program: "Radar Wide", onAir: "gale" });
+    const pres = await r.vh.setRadar({ target: "state:Alabama", setBy: "presenter" });
+    r.adv(7_000);
+    await r.line("gale", "Heavy rain is moving into Georgia.");
+    check("map-follow while a presenter's radar_view holds: refused by the hub, the presenter's view stays", pres.ok && r.vh.snapshot().radar?.target?.label === "Alabama" && r.logs.some((l) => /follow .*refused: held/.test(l)), { radar: r.vh.snapshot().radar?.target?.label, logs: r.logs });
+    r.adv(25_000);
+    await r.line("gale", "Heavy rain is moving into Georgia.");
+    check("after the hold (SCENE_MIN_SECONDS) map-follow moves it again", r.vh.snapshot().radar?.target?.label === "Georgia", { radar: r.vh.snapshot().radar?.target?.label, logs: r.logs.slice(-3) });
+  }
+  {
+    const r = await rig({ program: "Radar Wide", onAir: "gale" });
+    await r.line("gale", "Let's run through all the warnings.", { alertIds: [w0.id, w1.id] }); // runner: Split View
+    r.adv(5_000);
+    r.setProgram("Outlook"); // the presenter's obs_scene
+    r.adv(3_000);
+    await r.line("gale", "That line of storms keeps moving east.");
+    check("a scene a presenter chose holds against the runner's shot plan", r.program() === "Outlook" && r.logs.some((l) => /scene Radar Wide \(skip: presenter chose Outlook\)/.test(l)), { program: r.program(), logs: r.logs.slice(-2) });
+    const pres = await r.vh.setRadar({ target: "state:Alabama", setBy: "presenter" });
+    r.setOnAir("cheif");
+    await r.line("cheif", `A ${w1.event} for ${w1.areas[0]}.`, { alertId: w1.id });
+    check("a warning cuts in through every hold: Warning Focus, the radar on the warning, Cheif points", pres.ok && r.program() === "Warning Focus" && r.vh.snapshot().radar?.target?.alertId === w1.id && r.points().includes(`alert:${w1.id}`), { program: r.program(), radar: r.vh.snapshot().radar?.target?.key, logs: r.logs.slice(-2) });
+  }
+
+  // d) map-follow limits
+  {
+    const r = await rig({ program: "Radar Wide", onAir: "gale" });
+    await r.line("gale", "Heavy rain is moving into Georgia.");
+    const first = r.vh.snapshot().radar?.target?.label;
+    r.adv(2_000);
+    await r.line("gale", "And over toward Alabama as well.");
+    check("map-follow: one move, then a second name 2 s later is skipped (at most one move every 6 s)", first === "Georgia" && r.vh.snapshot().radar?.target?.label === "Georgia" && r.logs.some((l) => /follow "Alabama" -> skip \(rate limit/.test(l)), { first, logs: r.logs });
+    r.adv(6_000);
+    await r.line("gale", "And over toward Alabama as well.");
+    check("map-follow: 6 s later it moves", r.vh.snapshot().radar?.target?.label === "Alabama");
+    r.adv(6_000);
+    await r.line("gale", "Storms from Georgia back into Alabama.");
+    check("map-follow: two things in one line -> one view that fits them both", r.vh.snapshot().radar?.target?.kind === "fit" && /Georgia/.test(r.vh.snapshot().radar.target.label) && /Alabama/.test(r.vh.snapshot().radar.target.label), r.vh.snapshot().radar?.target);
+    for (let i = 0; i < 12; i++) {
+      r.adv(2_000);
+      await r.dir.tick();
+    }
+    check("map-follow: ~20 s with nothing named -> back to the scene's default view", r.vh.snapshot().radar === null && r.logs.some((l) => /back to the scene's default view/.test(l)), r.logs.slice(-3));
+  }
+  {
+    const r = await rig({ program: "Split View", onAir: "gale" });
+    await r.line("gale", "Across Georgia tonight.");
+    check("map-follow on Split View: a state is too wide for a panel (skipped)", r.logs.some((l) => /Split View: a state is too wide/.test(l)) && r.vh.snapshot().split.a.type === "auto");
+    const r2 = await rig({ program: "Outlook", onAir: "gale" });
+    await r2.line("gale", "Rain chances across Georgia tonight.");
+    check("map-follow on Outlook: only MDs and watches move it", r2.logs.some((l) => /Outlook: only MDs and watches/.test(l)) && r2.vh.snapshot().spc.focus === null);
+    const r3 = await rig({ program: "Quiet Weather", onAir: "gale" });
+    await r3.line("gale", "Thanks for being with us. Heavy rain into Georgia.", { shot: "talk" });
+    check("map-follow on a scene with no map: skipped, logged", r3.logs.some((l) => /Quiet Weather has no map to move/.test(l)));
+  }
+
+  // e) nothing live in a replay
+  {
+    const r = await rig({ program: "Radar Wide", onAir: "gale", mode: "replay", cams: [{ cameraId: "cam-1", sourceId: "tdot", credit: "TDOT SmartWay", place: "Jasper" }] });
+    await r.line("gale", "Let's take a live look at the camera.");
+    await r.line("gale", "SPC has mesoscale discussion 2544 out.");
+    for (let i = 0; i < 20; i++) { r.adv(2_000); await r.dir.tick(); }
+    check("replay: no camera queue read, no camera panel, no Multi-Cam", !r.calls.some((c) => c[0] === "cameras.queue") && r.vh.snapshot().split.b.type !== "camera" && !r.sceneLog.some((s) => s.scene === "Multi-Cam"), r.calls.filter((c) => c[0] === "cameras.queue"));
+    check("replay: no live fetch anywhere (MDs from SPC's archive copies)", r.liveFetches.length === 0, r.liveFetches);
+  }
+
+  // f) a simulated 20-minute show: at least one visual change in every 30 s while someone talks
+  {
+    const r = await rig({ program: "Radar Wide", onAir: "gale" });
+    const t0 = r.now();
+    const lines = [
+      ["gale", "Thanks for being with us tonight."],
+      ["gale", "We are keeping an eye on things across the region."],
+      ["gale", "Here is what we know right now."],
+      ["gale", "Stay with us for the latest."],
+      ["gale", "The Storm Prediction Center has mesoscale discussion 2544 out."],
+      ["gale", "More in a moment."],
+      ["gale", "Let's run through all the warnings."],
+      ["gale", "We will keep you posted."],
+      ["gale", "That line of storms keeps moving east."],
+      ["gale", "Heavy rain is moving into Georgia."],
+    ];
+    let li = 0;
+    let nextLine = t0;
+    let warned = false;
+    for (let el = 0; el <= 20 * 60_000; el += 1_000) {
+      if (r.now() >= nextLine) {
+        if (!warned && el >= 9 * 60_000) {
+          warned = true;
+          r.setOnAir("cheif");
+          await r.line("cheif", `A ${w1.event} for ${w1.areas[0]}.`, { alertId: w1.id });
+          r.setOnAir("gale");
+        } else {
+          const [sp, text] = lines[li++ % lines.length];
+          await r.line(sp, text);
+        }
+        nextLine = r.now() + 12_000; // a line every ~12 s, talk without end
+      }
+      if (el % 2_000 === 0) await r.dir.tick();
+      r.adv(1_000);
+    }
+    const vis = r.dir.visuals().map((v) => v.at - t0);
+    let worst = 0;
+    let prev = 0;
+    for (const a of vis) { worst = Math.max(worst, a - prev); prev = a; }
+    worst = Math.max(worst, 20 * 60_000 - prev);
+    console.log(`    simulated 20 min: ${vis.length} visual changes, longest stretch without one ${(worst / 1000).toFixed(0)} s, ${r.sceneLog.length} scene switches`);
+    check("20-minute show: at least one visual change in every 30 s window", worst <= 30_000, { worst, count: vis.length });
+    const sceneGaps = r.sceneLog.slice(1).map((s, i) => ({ ms: s.at - r.sceneLog[i].at, to: s.scene })).filter((g) => g.ms < 20_000 && g.to !== "Warning Focus");
+    check("20-minute show: no scene switch within 20 s of the last, except a warning cutting in", sceneGaps.length === 0, sceneGaps);
+    check("20-minute show: never Standby", !r.sceneLog.some((s) => s.scene === "Standby"));
+    const cad = r.logs.filter((l) => /shot cadence/.test(l)).length;
+    const cadAt = r.tlogs.filter((l) => /shot cadence/.test(l.m)).map((l) => l.at);
+    const tooClose = cadAt.slice(1).filter((a, i) => a - cadAt[i] < 25_000);
+    check(`the cadence filled the quiet stretches (${cad} gentle changes), never two within 25 s (never flashing)`, cad > 0 && tooClose.length === 0, { cad, tooClose });
+    const st = r.dir.stats();
+    check("/status visuals: per-minute counts and the last shot", typeof st.visualsLastMinute === "number" && st.visualsPerMinute10 > 0 && Array.isArray(st.recentShots) && st.recentShots.length > 0, st);
+  }
+
+  // g) frozen: the director does nothing
+  {
+    let frozen = true;
+    const r = await rig({ program: "Radar Wide" });
+    const dir = createDirector({ hub: async (...a) => (r.calls.push(["x", ...a]), { ok: true, status: 200, body: {} }), recap: async () => ({ mode: "replay", active: [] }), frozen: () => frozen, now: r.now });
+    await dir.onLineStart({ speaker: "cheif", text: "x", alertId: w0.id });
+    await dir.tick();
+    check("Agent Mode frozen: no shot plans, no map-follow, no cadence", r.calls.length === 0);
+  }
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed) {
   console.log("Failed:\n  - " + failures.join("\n  - "));

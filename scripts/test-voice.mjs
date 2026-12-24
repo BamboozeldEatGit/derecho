@@ -794,5 +794,56 @@ console.log("\n13. Kokoro engine (VOICE_ENGINE=kokoro, the default): mocked serv
   assert(dry.played[0]?.dryRun === true, "dry-run mode never plays cached live audio");
 }
 
+// ---------------------------------------------------------------------------
+console.log("\n14. Locked sequences: voiced first, back to back, gates, a warning cuts and never resumes");
+{
+  // A handoff as a sequence: Gale's toss and Cheif's answer, gate "all": Cheif's warning read waits for both.
+  const h = harness({ playMs: 15 });
+  h.svc.speak({ speaker: "gale", text: "Gale is mid segment. Still going.", id: "g0" });
+  const seq = h.svc.speakSequence({ id: "hand", kind: "handoff", owner: "runner", gate: "all", lines: [{ speaker: "gale", text: "Cheif has a new warning." }, { speaker: "cheif", text: "Thanks, Gale." }] });
+  const warn = h.svc.speak({ speaker: "cheif", text: "A Tornado Warning is in effect. Get to your safe place now.", priority: "urgent", id: "warn" });
+  h.svc.speak({ speaker: "gale", text: "A later normal line.", id: "later" });
+  assert(seq.ok && seq.kind === "handoff" && seq.lines.length === 2 && warn.ok, "handoff sequence queued (two speakers), then a warning read");
+  await h.until(() => h.svc.idle());
+  const ids = [...new Set(h.played.map((c) => c.id))];
+  assertEq(ids, ["g0", "hand.1", "hand.2", "warn", "later"], "gate all: toss, answer, then the warning read (never answered before it is said), then the rest");
+  const st = h.events.filter((e) => e.ev === "voice.seq" && e.id === "hand").map((e) => e.state);
+  assertEq(st, ["queued", "ready", "start", "end"], "voice.seq: queued -> ready (all voiced before it starts) -> start -> end");
+  const startedSeq = h.events.filter((e) => e.ev === "voice.started" && e.seqId === "hand");
+  assert(startedSeq.length === 2 && startedSeq.every((e) => e.seqKind === "handoff") && startedSeq[0].seqIndex === 0 && startedSeq[1].seqIndex === 1, "voice.started carries seqId / seqIndex / seqKind (the director reads a handoff and moves nothing)");
+  assert(h.maxConcurrent() === 1, "no overlap inside a sequence");
+}
+{
+  // Back to back: nothing queued after it gets in between its lines.
+  const h = harness({ playMs: 20 });
+  const b = h.svc.speakSequence({ id: "bank-1", kind: "bank", owner: "runner", lines: [{ speaker: "gale", text: "Bank line one." }, { speaker: "gale", text: "Bank line two." }, { speaker: "gale", text: "Bank line three." }] });
+  await h.until(() => h.events.some((e) => e.ev === "voice.seq" && e.id === "bank-1" && e.state === "start"));
+  h.svc.speak({ speaker: "gale", text: "A presenter line queued mid-sequence.", id: "mid" });
+  await h.until(() => h.svc.idle());
+  assertEq([...new Set(h.played.map((c) => c.id))], ["bank-1.1", "bank-1.2", "bank-1.3", "mid"], "a banked segment airs as one sequence: nothing inserted between its lines");
+  assert(b.ok && b.kind === "bank", "kind bank accepted");
+}
+{
+  // A warning cuts it at the end of the current sentence; the rest is dropped and never resumed.
+  const h = harness({ playMs: 40 });
+  h.svc.speakSequence({ id: "list", kind: "list", owner: "gale", lines: [{ speaker: "gale", text: "First item. More on the first." }, { speaker: "gale", text: "Second item." }, { speaker: "gale", text: "Third item." }] });
+  await h.until(() => h.events.some((e) => e.ev === "voice.started" && e.id === "list.1"));
+  await sleep(10);
+  h.svc.speak({ speaker: "cheif", text: "A Tornado Warning is in effect.", priority: "urgent", id: "warn", alertId: "w1" });
+  await h.until(() => h.svc.idle());
+  const ids = h.played.map((c) => `${c.id}${c.seq}`);
+  assertEq(ids, ["list.10", "warn0"], "cut after its current sentence; the warning plays; nothing of the sequence resumes");
+  const cut = h.events.find((e) => e.ev === "voice.seq" && e.id === "list" && e.state === "cut-by-warning");
+  assert(cut && cut.playedLines === 1 && cut.droppedLines.length === 2 && cut.lineSpeakers.join() === "gale,gale", "voice.seq cut-by-warning: lines played, dropped ids and speakers (the runner's re-entry reads them)");
+}
+{
+  const h = harness();
+  assert(h.svc.speakSequence({ lines: [{ speaker: "gale", text: "Tornado Warning!", priority: "urgent" }] }).status === 403, "an urgent line from Gale in a sequence is refused (only Cheif reads warnings)");
+  assert(h.svc.speakSequence({ lines: Array.from({ length: 13 }, () => ({ speaker: "gale", text: "x." })) }).status === 400, "at most 12 lines");
+  assert(h.svc.speakSequence({ lines: [] }).status === 400, "no lines -> refused");
+  const big = h.svc.speakSequence({ lines: [{ speaker: "gale", text: Array.from({ length: 400 }, () => "word").join(" ") + "." }] });
+  assert(big.ok === false && /cap/.test(big.error ?? ""), "over the 90 s cap -> refused, split it");
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);
