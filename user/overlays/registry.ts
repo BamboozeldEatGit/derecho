@@ -117,7 +117,6 @@ export const overlays: OverlayConfig[] = [
         type: "string",
         default: "",
       },
-      { key: "spokenTarget", label: "Presenter spoken target", type: "string", default: "" },
     ],
     import: () => import("@/user/overlays/radar/RadarOverlay").then((m) => ({ default: m.default })),
   },

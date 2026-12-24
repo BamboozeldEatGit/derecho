@@ -1186,6 +1186,13 @@ async function handleAgentCommand(command, args, role) {
       return { ok: true, ...v, places: viewHub.places().length };
     }
 
+    case "view.match": {
+      // Map-follow (the runner): the warnings, places, counties, states, MDs and watches a line names, from real data only.
+      const { text } = args ?? {};
+      if (typeof text !== "string" || !text.trim()) return fail(400, "text is required");
+      return { ok: true, targets: await viewHub.matchLine(text.slice(0, 4000)) };
+    }
+
     case "radar.view": {
       // radar_view, map-follow and the shot plans: the full-frame radar's view (Radar Wide, Warning Focus).
       if (role !== "admin" && agentFrozen) return fail(423, "Agent Mode is frozen");
@@ -1999,6 +2006,13 @@ io.on("connection", (socket) => {
   // The radar pages report the place labels on their map: the places map-follow and radar_view may name.
   socket.on("radar:places", (list) => {
     viewHub.reportPlaces(list);
+  });
+  // Split View and Outlook report what they drew (panels and their rects, the map's view), for the crew and crew_point.
+  socket.on("split:rendered", (v) => {
+    viewHub.reportRendered("split", v);
+  });
+  socket.on("outlook:rendered", (v) => {
+    viewHub.reportRendered("outlook", v);
   });
   socket.emit("vmix:state", vmixState);
   socket.emit("obs:state", obsState);

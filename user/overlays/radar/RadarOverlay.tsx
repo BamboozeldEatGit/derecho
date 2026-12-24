@@ -50,6 +50,8 @@ import {
   LABEL_FADE_MS,
 } from "@/lib/radar/labels.mjs";
 import { publishRadarView } from "@/lib/radar/view-store";
+import { useViewState, reportToHub } from "@/lib/scenes/useViewState";
+import { FLY_MS, flyEasing } from "@/lib/scenes/fly.mjs";
 import type { Map as MapLibreMap, ImageSource, GeoJSONSource } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 
@@ -208,7 +210,6 @@ export default function RadarOverlay({
   product = DEFAULT_RADAR_OVERLAY_PROPS.product,
   focus = DEFAULT_RADAR_OVERLAY_PROPS.focus,
   focusAlert = DEFAULT_RADAR_OVERLAY_PROPS.focusAlert,
-  spokenTarget = "",
   bounds: embedBounds = null,
   frameWidth = CANVAS_W,
   frameHeight = CANVAS_H,
@@ -234,17 +235,24 @@ export default function RadarOverlay({
   );
   const alerts = warningLayer.alerts;
   const warningsStale = warningLayer.state === "stale";
+  // The hub's view (radar_view, the runner's shot plans and map-follow:
+  // lib/scenes/view-hub.mjs) moves the full-frame radar on Radar Wide and
+  // Warning Focus: a preset, a warning, a place, county or state, an MD or a
+  // watch. Panel radars (embedBounds) are Split View's own.
+  const hubView = useViewState();
+  const hubTarget = !embedBounds ? hubView?.radar?.target ?? null : null;
   // Warning Focus: zoom on the most severe active warning polygon (or the one
   // named in focusAlert), from the same alert sync data. No warning: the preset.
   const focused = useMemo(() => {
-    if ((focus !== "most-severe" && !spokenTarget) || embedBounds) return null;
+    if (focus !== "most-severe" || embedBounds) return null;
     const sw = sceneWarnings(alertData, receivedAt, alertNow) as { warnings: { key: string; id: string; event: string; bounds: Bounds | null; timeZone: string | null }[] };
-    return pickFocus(sw.warnings, spokenTarget || focusAlert) as { key: string; bounds: Bounds | null; timeZone: string | null } | null;
-  }, [focus, focusAlert, spokenTarget, embedBounds, alertData, receivedAt, alertNow]);
-  const bounds: Bounds = embedBounds ?? focused?.bounds ?? preset?.bounds ?? CONUS_BOUNDS;
+    return pickFocus(sw.warnings, focusAlert) as { key: string; bounds: Bounds | null; timeZone: string | null } | null;
+  }, [focus, focusAlert, embedBounds, alertData, receivedAt, alertNow]);
+  const hubBounds = hubTarget?.bounds && hubTarget.bounds.length === 4 ? (hubTarget.bounds as Bounds) : null;
+  const bounds: Bounds = embedBounds ?? hubBounds ?? focused?.bounds ?? preset?.bounds ?? CONUS_BOUNDS;
   const timeZone = embedTimeZone ?? focused?.timeZone ?? preset?.timeZone ?? "America/Chicago";
   // Snapshots carry the preset's view id; a zoom is not that view, so it never posts one.
-  const postSnapshots = snapshots && !embedBounds && !focused;
+  const postSnapshots = snapshots && !embedBounds && !focused && !hubBounds;
   const [basemap, setBasemap] = useState<Basemap | null>(null);
   // Frame index lives in React state so each step re-renders the canvas.
   const [frameIndex, setFrameIndex] = useState(0);
@@ -535,14 +543,38 @@ export default function RadarOverlay({
   }, [mapReady, health.status, health.reason]);
 
   // The view: fit the preset, remember what is really on screen.
+  // A change of view flies there (FLY_MS, ease standard, no bounce): the radar
+  // frame drawn for the old view rides along with the map (it is geo-anchored)
+  // and the frames are redrawn for the new view when the move ends.
   const boundsKey = bounds.join(",");
+  const firstFitRef = useRef(true);
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
     map.resize();
-    map.fitBounds(bounds, { padding: 0, animate: false });
-    const b = map.getBounds();
-    setViewBox([b.getWest(), b.getSouth(), b.getEast(), b.getNorth()]);
+    const settle = () => {
+      const b = map.getBounds();
+      setViewBox([b.getWest(), b.getSouth(), b.getEast(), b.getNorth()]);
+    };
+    if (firstFitRef.current) {
+      firstFitRef.current = false;
+      map.fitBounds(bounds, { padding: 0, animate: false });
+      settle();
+      return;
+    }
+    let done = false;
+    const end = () => {
+      if (done) return;
+      done = true;
+      settle();
+    };
+    map.once("moveend", end);
+    map.fitBounds(bounds, { padding: 0, duration: FLY_MS, easing: flyEasing, essential: true });
+    const guard = setTimeout(end, FLY_MS + 400);
+    return () => {
+      clearTimeout(guard);
+      map.off("moveend", end);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mapReady, boundsKey]);
 
@@ -815,6 +847,20 @@ export default function RadarOverlay({
     if (embedBounds) return;
     return () => publishRadarView(null);
   }, [embedBounds]);
+
+  // The place labels this map shows go to the hub: the only places radar_view,
+  // split_view and map-follow may name (never geocoded).
+  const reportedPlacesRef = useRef("");
+  useEffect(() => {
+    if (renderer !== "map" || places.key !== viewKey || !places.list.length) return;
+    const k = `${places.key}|${places.list.length}`;
+    if (reportedPlacesRef.current === k) return;
+    reportedPlacesRef.current = k;
+    reportToHub(
+      "radar:places",
+      places.list.map((p) => ({ name: p.name_en || p["name:en"] || p.name || "", lon: p.lon, lat: p.lat, rank: p.rank })).filter((p) => p.name),
+    );
+  }, [renderer, places, viewKey]);
 
   return (
     <div className="absolute inset-0 overflow-hidden" style={{ background: RADAR_PALETTE.background, zIndex: 0 }}>

@@ -47,11 +47,12 @@ import {
   pointerReduce,
   pointerRotation,
   sceneForPath,
-  sceneMapView,
+  sceneMapViews,
 } from "@/lib/overlays/crew-point.mjs";
 import { useCrewVoice } from "@/lib/overlays/useCrewVoice";
 import { useNow, useOverlayData } from "@/lib/overlays/useOverlayData";
 import { readRadarView, subscribeRadarView } from "@/lib/radar/view-store";
+import { useViewState } from "@/lib/scenes/useViewState";
 import { useLowerThirdPhase } from "@/lib/overlays/stage";
 import "@/user/overlays/crew/crew.css";
 
@@ -108,10 +109,14 @@ export function CrewCharacter({ character, expression, ring = 1, blink = false, 
   const id = `derecho-crew-${character}-${orbKey}`;
   const { cx, cy } = art.disc;
   const shut = blink && BLINKS.includes(face);
-  const away = disc < 1;
   const glowLevel = Math.max(0, Math.min(1, (ring - 1) / (MOTION.ringMax - 1)));
-  // The rim shrinks from 101 (coming) to 95 (out) as the pointer comes out; away from home it carries the voice.
-  const rimR = f3((art.rim.coming + (art.rim.out - art.rim.coming) * Math.max(0, Math.min(1, pointer))) * (away ? ring : 1));
+  // The rim shrinks from 101 (coming) to 95 (out) as the pointer comes out. It never scales with the
+  // voice, at home or away: the voice glow below is the only audio visualizer.
+  const rimR = f3(art.rim.coming + (art.rim.out - art.rim.coming) * Math.max(0, Math.min(1, pointer)));
+  // The voice glow: a soft filled disc (blurred, like Figma's rim 6:25 / 6:27) behind the orb, its
+  // radius 95-101 and opacity following the level. Filled, so it meets the orb with no seam (a
+  // stroked ring left a dark band between the orb's edge at r 93.3 and the ring).
+  const glowR = f3(art.rim.out + (art.rim.coming - art.rim.out) * glowLevel);
   const rimStops = art.rim.stops[orbKey] ?? art.rim.stops[character];
   const ptrStops = art.pointer.stops[character];
   const pg = art.pointer.gradient;
@@ -121,6 +126,7 @@ export function CrewCharacter({ character, expression, ring = 1, blink = false, 
       data-character={character}
       data-expression={face}
       data-ring={ring.toFixed(3)}
+      data-rim-r={rimR}
       data-disc-scale="1.000"
       data-glow-level={glowLevel.toFixed(3)}
       data-blink={shut ? "true" : "false"}
@@ -137,7 +143,7 @@ export function CrewCharacter({ character, expression, ring = 1, blink = false, 
             <stop key={s.offset} offset={s.offset} stopColor={s.color} />
           ))}
         </radialGradient>
-        <linearGradient id={`${id}-voice-glow`} x1={cx} y1={f3(cy - art.rim.coming)} x2={cx} y2={f3(cy + art.rim.coming)} gradientUnits="userSpaceOnUse">
+        <linearGradient id={`${id}-voice-glow`} x1={cx} y1={f3(cy - glowR)} x2={cx} y2={f3(cy + glowR)} gradientUnits="userSpaceOnUse">
           <stop stopColor={rimStops[0]} />
           <stop offset={1} stopColor={rimStops[1]} />
         </linearGradient>
@@ -177,12 +183,11 @@ export function CrewCharacter({ character, expression, ring = 1, blink = false, 
       />
       <circle
         data-part="voice-glow"
+        data-glow-r={glowR}
         cx={cx}
         cy={cy}
-        r={f3(art.rim.out + (art.rim.coming - art.rim.out) * glowLevel)}
-        fill="none"
-        stroke={`url(#${id}-voice-glow)`}
-        strokeWidth="5"
+        r={glowR}
+        fill={`url(#${id}-voice-glow)`}
         filter={`url(#${id}-voice-blur)`}
         opacity={glowLevel.toFixed(3)}
         style={{ transition: `opacity ${glowLevel > 0.001 ? 150 : 300}ms ${EASE_STANDARD}` }}
@@ -240,6 +245,8 @@ export interface CrewViewProps {
   aside: boolean;
   cheifX: number;
   galeX: number;
+  /** Gale's top when it differs from Cheif's (Split View radar-cam: the right column, Gale under Cheif) */
+  galeY?: number;
   cheif: CrewSlotState;
   gale: CrewSlotState & { in: boolean };
   /** the overlay itself is on (enter/leave) */
@@ -251,13 +258,13 @@ export interface CrewViewProps {
 }
 
 /** Both characters in 1920x1080 coordinates. Pure. */
-export function CrewView({ layout, y, aside, cheifX, galeX, cheif, gale, visible = true, breathe = true, pointing = null }: CrewViewProps) {
-  const slot = (x: number) => ({ position: "absolute" as const, left: x, top: y, width: CREW_SIZE, height: CREW_SIZE, transition: `top ${MOTION.liftMs}ms ${EASE_STANDARD}` });
+export function CrewView({ layout, y, aside, cheifX, galeX, galeY, cheif, gale, visible = true, breathe = true, pointing = null }: CrewViewProps) {
+  const slot = (x: number, top = y) => ({ position: "absolute" as const, left: x, top, width: CREW_SIZE, height: CREW_SIZE, transition: `top ${MOTION.liftMs}ms ${EASE_STANDARD}, left ${MOTION.liftMs}ms ${EASE_STANDARD}` });
   // Out pointing: the clock drives the position (no CSS transition), the disc fades, the rim comes up, the pointer comes out.
   const away = (who: Character) => (pointing && pointing.who === who ? pointing : null);
   const placed = (who: Character, x: number) => {
     const p = away(who);
-    return p ? { position: "absolute" as const, left: Math.round(p.x * 10) / 10, top: Math.round(p.y * 10) / 10, width: CREW_SIZE, height: CREW_SIZE } : slot(x);
+    return p ? { position: "absolute" as const, left: Math.round(p.x * 10) / 10, top: Math.round(p.y * 10) / 10, width: CREW_SIZE, height: CREW_SIZE } : slot(x, who === "gale" && galeY != null ? galeY : y);
   };
   const pose = (who: Character) => {
     const p = away(who);
@@ -398,9 +405,15 @@ export default function CrewOverlay({ cheifExpression = "auto", galeExpression =
   const galeIn = useGaleIn(galeWanted(voice) || pointingGale);
 
   const reading = readKind(alertEvent(data, voice.alertId));
-  const slots = crewSlots({ layout, ltPhase: lt });
+  const hubView = useViewState();
+  // Split View radar + cam: the crew's home is the top of the right column (Gale under Cheif), clear of the map and the lower third.
+  const columnHome = scene === "Split View" ? hubView?.rendered?.split?.crewHome ?? null : null;
+  const baseSlots = crewSlots({ layout, ltPhase: lt });
+  const slots = columnHome
+    ? { ...baseSlots, aside: false, y: columnHome.cheif.y, cheifX: columnHome.cheif.x, galeX: columnHome.gale.x, galeY: columnHome.gale.y }
+    : { ...baseSlots, galeY: undefined as number | undefined };
   const warnings = useMemo(() => pointWarnings(data, receivedAt, dataNow) as { key: string }[], [data, receivedAt, dataNow]);
-  const homeOf = (who: string) => ({ x: who === "gale" ? slots.galeX : slots.cheifX, y: slots.y });
+  const homeOf = (who: string) => ({ x: who === "gale" ? slots.galeX : slots.cheifX, y: who === "gale" && slots.galeY != null ? slots.galeY : slots.y });
 
   // A new pointId: resolve the target on this output's radar map and send the character.
   const lastId = useRef<string | null>(null);
@@ -424,11 +437,17 @@ export default function CrewOverlay({ cheifExpression = "auto", galeExpression =
       console.warn(`[crew] point ${pointId} refused: ${error}`);
     };
     if (slots.aside) return fail("The crew is stepped aside (lower third up on a panel scene).");
-    const mv = sceneMapView({ scene, published: radarView, warnings });
+    const mv = sceneMapViews({ scene, published: radarView, warnings, view: hubView });
     if (!mv.ok) return fail(mv.error);
     const other = who === "gale" ? homeOf("cheif") : homeOf("gale");
     const avoid = [...(who === "cheif" && !galeIn ? [] : [{ ...other, w: CREW_SIZE, h: CREW_SIZE }]), ...(lt !== "hidden" ? [AVOID_LOWER_THIRD] : [])];
-    const plan = planPoint({ id: pointId, who, target: pointTarget, holdMs: pointHoldMs, view: mv.view, warnings, home: homeOf(who), avoid });
+    const spc = { mds: hubView?.spcData?.mds ?? [], watches: hubView?.spcData?.watches ?? [] };
+    // The first map on screen the target is on (Split View: panel A, then B).
+    let plan: ReturnType<typeof planPoint> = { ok: false, error: "No map on screen." };
+    for (const view of mv.views) {
+      plan = planPoint({ id: pointId, who, target: pointTarget, holdMs: pointHoldMs, view, warnings, home: homeOf(who), avoid, spc });
+      if (plan.ok) break;
+    }
     if (!plan.ok) return fail(plan.error);
     setRefusal(null);
     dispatch({ type: "point", req: plan.req, t: performance.now() });
@@ -467,7 +486,7 @@ export default function CrewOverlay({ cheifExpression = "auto", galeExpression =
       const now = performance.now();
       const a = ptrRef.current.active;
       const s = tickInfo.current.slots;
-      const home = a ? { x: a.who === "gale" ? s.galeX : s.cheifX, y: s.y } : undefined;
+      const home = a ? { x: a.who === "gale" ? s.galeX : s.cheifX, y: a.who === "gale" && s.galeY != null ? s.galeY : s.y } : undefined;
       dispatch({ type: "tick", t: now, speaking: tickInfo.current.speaking, home });
       setT(now);
       if (ptrRef.current.active || ptrRef.current.pending) raf = requestAnimationFrame(step);
