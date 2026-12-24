@@ -150,3 +150,11 @@ Returns `{ "ok": true, "scene": "Main" }`. 403 if that scene is not on the allow
 `tab.go` returns 429 with `"retryAfterMs": 850`. Wait 850 ms. Send the same body with the same `idempotencyKey` once. If that fails, skip the graphic and keep talking.
 
 Source: overlay-controller docs/AGENT-MODE.md and socket-server.mjs (commands, validation, tab.go replacement behaviour, rate limits of 10 commands per second and 1 tab.go per 2 seconds, 10-minute idempotency cache), reviewed 2026-12-19. Response shapes for overlays.list are inferred from the hub code (id, name, props with key/type/options/min/max, animation enter/leave) and may include more fields.
+
+## Map view commands (behind radar_view, split_view, spc_view)
+Your tools send these; you never send them by hand. Shown so the results make sense.
+- `radar.view {"target":"warning:<id>"}` -> `{"ok":true,"radar":{"target":{"kind":"warning","label":"Tornado Warning · Coffee, AL","bounds":[w,s,e,n]}}}`. `target` also takes `place:<town>`, `county:<name, ST>`, `state:<name>`, `md:<n>`, `watch:<n>`, a preset or `auto` (`"radar":null`: the scene's default).
+- `split.view {"action":"set","panel":"b","target":"camera:<id>","layout":"radar-cam"}` -> `{"ok":true,"split":{"layout":"radar-cam","a":{"type":"auto"},"b":{"type":"camera",...}}}`; `{"action":"swap"}`, `{"action":"reset"}`.
+- `spc.view {"action":"focus","focus":"md:2544"}` -> `{"ok":true,"spc":{"layer":"mds","focus":{"kind":"md","number":2544,"label":"MD 2544"}}}`; `{"action":"layer","layer":"watches"}`, `{"action":"clear"}`.
+- `view.get` (read only): the current radar view, Split View panels, Outlook layer, and the MDs and watches in effect.
+- Refusals: 404 (not real or not in effect), 409 (held by a presenter's choice, or not on air), 400 (bad format), 423 (frozen). The `next` field says: keep talking, do not retry.

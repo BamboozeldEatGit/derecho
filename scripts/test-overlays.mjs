@@ -802,6 +802,82 @@ console.log("\n10. Crew pointing");
   const junk = await crewPoint(mk().ctx, { target: "over there", tab: "blue" });
   check("crew_point: a target that is not alert:/place:/lat,lon -> refused", !junk.ok && junk.status === 400);
   check("crew_point parser accepts Split View panel targets", P.parseTarget("panel:a").kind === "panel" && P.parseTarget("panel:b").panel === "b");
+
+  // md: / watch: / panel targets on the maps the scene pages report (hub view.get)
+  check("target: md:<n> and watch:<n> parse; md: without a number is refused", P.parseTarget("md:2544").kind === "md" && P.parseTarget("md:2544").number === 2544 && P.parseTarget("watch: 727").kind === "watch" && P.parseTarget("md:soon").kind === "invalid");
+  const mdRing = [[-87.9, 33.4], [-86.2, 35.4], [-84.7, 34.9], [-85.5, 33.0], [-87.9, 33.4]];
+  const spcData = { mds: [{ number: 2544, label: "MD 2544", polygon: mdRing, bounds: [-87.9, 33.0, -84.7, 35.4] }], watches: [{ number: 727, event: "Tornado Watch", label: "Tornado Watch 727", bounds: [-82.9, 27.3, -80.5, 29.3] }] };
+  const outlookVb = P.mercatorFit([-91, 30, -80, 37], 1920, 1080);
+  const viewOutlook = { spcData, rendered: { outlook: { viewBox: outlookVb, layer: "mds", focus: "md:2544" } } };
+  const ov = P.sceneMapViews({ scene: "Outlook", warnings, view: viewOutlook });
+  const mdHit = ov.ok && P.resolveTarget("md:2544", ov.views[0], warnings, spcData);
+  check("Outlook: the map the page reported; md:2544 resolves to its polygon's centroid on screen", ov.ok && ov.views[0].source === "outlook" && mdHit.ok && mdHit.label === "MD 2544" && mdHit.x > 0 && mdHit.x < 1920, mdHit);
+  check("Outlook with no report from the page: refused, never guessed", !P.sceneMapViews({ scene: "Outlook", warnings, view: null }).ok);
+  check("an MD that is not in effect: refused", !P.resolveTarget("md:2549", ov.views[0], warnings, spcData).ok);
+  check("watch:727 resolves to the middle of its counties (when on the map)", (() => { const v = { ...ov.views[0], viewBox: P.mercatorFit([-84, 26, -79, 31], 1920, 1080) }; const r = P.resolveTarget("watch:727", v, warnings, spcData); return r.ok && r.label === "Tornado Watch 727"; })());
+  const splitRendered = { spcData, rendered: { split: { layout: "two-panel", panels: [
+    { slot: "a", rect: { x: 96, y: 118, w: 856, h: 640 }, type: "warning", bounds: warnings[0].bounds, alertId: warnings[0].id },
+    { slot: "b", rect: { x: 968, y: 118, w: 856, h: 640 }, type: "md", bounds: [-87.9, 33.0, -84.7, 35.4], number: 2544 },
+  ] } } };
+  const svs = P.sceneMapViews({ scene: "Split View", warnings, view: splitRendered });
+  check("Split View (as the page drew it): both map panels are pointable views", svs.ok && svs.views.length === 2 && svs.views[1].rect.x === 968 && svs.views[1].slot === "b");
+  check("panel:a -> its warning; panel:b -> its MD", P.panelTargetOf(splitRendered, "a").target === `alert:${warnings[0].id}` && P.panelTargetOf(splitRendered, "b").target === "md:2544");
+  const camPanel = { rendered: { split: { layout: "radar-cam", panels: [{ slot: "b", rect: { x: 1416, y: 680, w: 408, h: 230 }, type: "camera", cameraId: "c" }] } } };
+  check("panel:b on a camera: refused (a camera is not a map)", !P.panelTargetOf(camPanel, "b").ok && /camera/.test(P.panelTargetOf(camPanel, "b").error));
+  const mdB = P.resolveTarget("md:2544", svs.views[1], warnings, spcData);
+  check("md:2544 on Split View panel B lands inside panel B", mdB.ok && mdB.x > 968 && mdB.x < 1824 && mdB.y > 118 && mdB.y < 758, mdB);
+  // the tool: Outlook md target, Split View panel B (md) and panel on a camera, through view.get
+  const mkV = ({ scene, view }) => {
+    const sent = [];
+    const command = async (c, args) => {
+      sent.push([c, args]);
+      if (c === "voice.status") return { ok: true, status: 200, body: { onAir: "gale" } };
+      if (c === "obs.program") return { ok: true, status: 200, body: { scene, connected: true } };
+      if (c === "alerts.get") return { ok: true, status: 200, body: { data: d2 } };
+      if (c === "state.get") return { ok: true, status: 200, body: stateC };
+      if (c === "view.get") return { ok: true, status: 200, body: view };
+      if (c === "tab.stage") return { ok: true, status: 200, body: { tab: args.tab } };
+      if (c === "tab.go") return { ok: true, status: 200, body: { tab: args.tab, deferred: true } };
+      return { ok: false, status: 400, body: { error: "?" } };
+    };
+    return { sent, ctx: { speaker: "gale", command, viewBounds: () => null, now: () => Date.now(), newId: () => "pid-v" } };
+  };
+  const o1 = mkV({ scene: "Outlook", view: viewOutlook });
+  const po = await crewPoint(o1.ctx, { target: "md:2544", tab: "blue" });
+  check("crew_point md:2544 on Outlook: Gale points at the MD (staged and taken with her line)", po.ok && po.at?.label === "MD 2544" && o1.sent.find(([c]) => c === "tab.stage")?.[1]?.props?.pointTarget === "md:2544", po);
+  const s1 = mkV({ scene: "Split View", view: splitRendered });
+  const pb = await crewPoint(s1.ctx, { target: "panel:b", tab: "blue" });
+  check("crew_point panel:b on Split View: resolves to that panel's MD and points inside panel B", pb.ok && s1.sent.find(([c]) => c === "tab.stage")?.[1]?.props?.pointTarget === "md:2544" && pb.at.x > 968, pb);
+  const pc = await crewPoint(mkV({ scene: "Split View", view: camPanel }).ctx, { target: "panel:b", tab: "blue" });
+  check("crew_point panel:b on a camera panel: refused, keep talking", !pc.ok && /camera/.test(pc.error) && /Keep talking/.test(pc.next));
+  check("crew_point md: on Radar Wide: refused (MDs are pointed at on Outlook or a Split View panel)", !(await crewPoint(mkV({ scene: "Radar Wide", view: viewOutlook }).ctx, { target: "md:2544", tab: "blue" })).ok);
+}
+
+// ---------------------------------------------------------------------------
+console.log("\n11. Voice glow ring (Part A): the glow is the visualizer; disc and rim never scale with the voice");
+{
+  const C = await import("../lib/overlays/crew.mjs");
+  const glowOf = (html) => {
+    const m = /data-part="voice-glow" data-glow-r="([\d.]+)"[^>]*opacity="([\d.]+)"/.exec(html);
+    return m ? { r: Number(m[1]), o: Number(m[2]) } : null;
+  };
+  const one = (props) => render(h(M.CrewCharacter, { character: "cheif", expression: "neutral", ...props }));
+  const silent = one({ ring: C.ringScale(0) });
+  const half = one({ ring: C.ringScale(0.5) });
+  const full = one({ ring: C.ringScale(1) });
+  check("silent: no glow (opacity 0), disc scale fixed 1.000", glowOf(silent)?.o === 0 && /data-disc-scale="1.000"/.test(silent), glowOf(silent));
+  check("the glow rises with the level: radius 95 -> 98 -> 101 (Figma rim radii), opacity 0 -> 0.5 -> 1", glowOf(half)?.r === 98 && glowOf(half)?.o === 0.5 && glowOf(full)?.r === 101 && glowOf(full)?.o === 1, { half: glowOf(half), full: glowOf(full) });
+  check("talking: the disc and the orb never scale or move", /data-disc-scale="1.000"/.test(full) && /data-part="ring"[^>]*r="128"/.test(full) && !/data-part="orb"[^>]*transform/.test(full));
+  check("fade in ~150 ms, out ~300 ms (CSS on the glow's opacity)", /opacity 150ms/.test(full) && /opacity 300ms/.test(silent));
+  const awayLoud = one({ ring: C.ringScale(1), disc: 0, rim: 1, pointer: 1 });
+  const awayQuiet = one({ ring: C.ringScale(0), disc: 0, rim: 1, pointer: 1 });
+  const rimR = (html) => Number(/data-part="rim"[^>]*r="([\d.]+)"/.exec(html)?.[1]);
+  check("away from home: the rim stays at its Figma radius whatever the voice does (95 out, never x1.06)", rimR(awayLoud) === 95 && rimR(awayQuiet) === 95, { loud: rimR(awayLoud), quiet: rimR(awayQuiet) });
+  check("away from home: the glow is still the visualizer", glowOf(awayLoud)?.o === 1 && glowOf(awayQuiet)?.o === 0);
+  check("no seam: the glow is a filled soft disc behind the orb (no stroked ring leaving a dark band at the orb's edge)", /data-part="voice-glow"[^>]*fill="url\(#derecho-crew-cheif-cheif-voice-glow\)"/.test(full) && !/data-part="voice-glow"[^>]*stroke=/.test(full) && /data-glow-r="95"/.test(silent) && 95 > 93.291);
+  check("the glow sits under the orb (drawn before it)", full.indexOf('data-part="voice-glow"') < full.indexOf('data-part="orb"'));
+  const gale = render(h(M.CrewCharacter, { character: "gale", expression: "neutral", ring: C.ringScale(1) }));
+  check("Gale the same, in blue", glowOf(gale)?.o === 1 && /#4A94DB/.test(gale));
 }
 
 rmSync(tmp, { recursive: true, force: true });

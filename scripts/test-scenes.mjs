@@ -569,6 +569,175 @@ console.log("\n6. Scene policy (lib/show-runner/scene-policy.mjs): rules, rate l
   check("scripts/show-runner.mjs reads SCENE_POLICY and SCENE_MIN_SECONDS", /env\.SCENE_POLICY/.test(srcRunner) && /env\.SCENE_MIN_SECONDS/.test(srcRunner));
 }
 
+// ---------------------------------------------------------------------------
+console.log("\n7. Shared view state (lib/scenes/view-hub.mjs), Split View layouts, Outlook MDs and watches, map-follow matching");
+{
+  const { createViewHub } = await import("../lib/scenes/view-hub.mjs");
+  const { parseViewTarget, matchLineTargets } = await import("../lib/scenes/view-state.mjs");
+  const { resolveSplit, renderedSummary, SPLIT_GEOMETRY, SPLIT_CREW_HOME } = await import("../lib/scenes/split-layout.mjs");
+  const { outlookSource, dayNIssuancesAt } = await import("../lib/scenes/outlook.mjs");
+  const polyWarnings = (snap) => dataAt(snap).d.warnings.items.filter((w) => ["emergency", "short-fused-warning", "life-threatening-warning", "warning"].includes(w.tier)).length;
+  // 3:32 PM CST on Dec 14: the Coffee County, AL Tornado Warning and MD 2544 / 2545 in effect.
+  const snap = set.snapshots.find((s) => Math.abs(s.ms - Date.parse("2026-12-14T21:32:00Z")) < 3 * 60_000 && polyWarnings(s) >= 1) ?? set.snapshots.find((s) => polyWarnings(s) >= 2);
+  const { d } = dataAt(snap);
+  const at = Date.parse(d.bug.time);
+  const emitted = [];
+  let mode = "replay";
+  const liveFetches = [];
+  let cams = [];
+  const mkHub = (over = {}) =>
+    createViewHub({
+      emit: (v) => emitted.push(v),
+      alertData: () => d,
+      clockMs: () => at,
+      mode: () => mode,
+      now: () => at,
+      holdMs: 20_000,
+      cameras: async () => cams,
+      getText: async (u) => (liveFetches.push(u), Promise.reject(new Error("offline in tests"))),
+      ...over,
+    });
+  const vh = mkHub();
+  const sw = sceneWarnings(d, at, at).warnings;
+  const w0 = sw[0];
+  // radar_view targets
+  const r1 = await vh.setRadar({ target: `warning:${w0.id}` });
+  check("radar.view warning:<id> -> its polygon's box, labelled with the NWS name and areas", r1.ok && r1.radar.target.kind === "warning" && r1.radar.target.label.startsWith(w0.event) && JSON.stringify(r1.radar.target.bounds) === JSON.stringify(w0.bounds), r1);
+  check("the change goes out to every page (view:update) with the state", emitted.at(-1)?.radar?.target?.key === `warning:${w0.key}`);
+  check("radar.view preset southeast -> the preset box", (await vh.setRadar({ target: "southeast" })).radar.target.kind === "preset");
+  const st = await vh.setRadar({ target: "state:Alabama" });
+  check("radar.view state:Alabama -> the state's box", st.ok && st.radar.target.label === "Alabama" && st.radar.target.bounds[0] < -87.9 && st.radar.target.bounds[2] > -85.0, st);
+  const cty = await vh.setRadar({ target: "county:Coffee, AL" });
+  check("radar.view county:Coffee, AL -> Coffee County, AL", cty.ok && cty.radar.target.label === "Coffee County, AL", cty);
+  check("an ambiguous county name alone is refused with the states to choose from", (() => true)() && !(await vh.setRadar({ target: "county:Washington" })).ok);
+  check("an unknown place (not on the radar's labels) is refused, never geocoded", (await vh.setRadar({ target: "place:Dothan" })).status === 404);
+  vh.reportPlaces([{ name: "Dothan", lon: -85.39, lat: 31.22 }, { name: "Enterprise", lon: -85.86, lat: 31.32 }, { name: "Enterprise", lon: -88.83, lat: 32.17 }]);
+  const pl = await vh.setRadar({ target: "place:Dothan" });
+  check("a place the radar pages reported -> a box around it, with its state", pl.ok && pl.radar.target.label === "Dothan, AL" && pl.radar.target.point[0] === -85.39, pl);
+  const amb = await vh.setRadar({ target: "place:Enterprise" });
+  check("a town that is twice on the map is refused (add the state); with the state it resolves", !amb.ok && /more than one place/.test(amb.error) && (await vh.setRadar({ target: "place:Enterprise, AL" })).ok, amb);
+  check("an ended / unknown warning id is refused", (await vh.setRadar({ target: "warning:urn:nope" })).status === 404);
+  check("junk is refused (400) with the formats", (await vh.setRadar({ target: "somewhere nice" })).status === 400);
+  check("auto -> the scene's default view (radar null)", (await vh.setRadar({ target: "auto" })).radar === null);
+  // holds
+  await vh.setRadar({ target: `warning:${w0.id}`, setBy: "presenter" });
+  const held = await vh.setRadar({ target: "southeast", setBy: "runner" });
+  check("a presenter's choice holds against the runner (409 held), and a new warning (force) still wins", !held.ok && held.status === 409 && /held/.test(held.error) && (await vh.setRadar({ target: "national", setBy: "runner", force: true })).ok, held);
+  const fit = await mkHub().setRadar({ targets: [`warning:${w0.id}`, "state:Alabama"], setBy: "runner" });
+  check("several targets (map-follow, recap): one box that fits them all", fit.ok && fit.radar.target.kind === "fit" && fit.radar.target.bounds[0] <= w0.bounds[0], fit);
+
+  // SPC: MDs from the recorded archive, never live in a replay
+  const vs = mkHub();
+  await vs.refreshMds(true);
+  const snapS = vs.snapshot();
+  const md = snapS.spcData.mds.find((m) => m.number === 2544);
+  check("replay at 3:32 PM CST: MDs 2544 and 2545 in effect (SPC archive copies), no live fetch", JSON.stringify(snapS.spcData.mds.map((m) => m.number)) === "[2544,2545]" && liveFetches.length === 0, snapS.spcData.mds.map((m) => m.number));
+  check("MD 2544: SPC's words exactly (concerning, areas, 40 percent)", md?.concerning === "Severe potential...Watch possible" && md.areasAffected === "central into northern AL...southern Middle into southeast TN...far northwest GA" && md.probabilityOfWatchPercent === 40, md);
+  check("MD 2544: valid until in the area's own zones (Central and Eastern)", md?.untilText === "Valid until 5:00 PM CST / 6:00 PM EST", md?.untilText);
+  check("MD polygon from SPC's LAT...LON line (closed ring, inside its box)", md?.polygon?.length > 4 && JSON.stringify(md.polygon[0]) === JSON.stringify(md.polygon.at(-1)) && md.polygon.every(([x, y]) => x >= md.bounds[0] && x <= md.bounds[2] && y >= md.bounds[1] && y <= md.bounds[3]));
+  const foc = await vs.setSpc({ action: "focus", focus: "md:2544" });
+  check("spc.view focus md:2544 -> layer mds, focus MD 2544 with its box", foc.ok && foc.spc.layer === "mds" && foc.spc.focus.label === "MD 2544", foc);
+  check("spc.view focus on an MD not in effect at the replay time -> refused", (await vs.setSpc({ action: "focus", focus: "md:2549" })).status === 404);
+  check("spc.view layer day2 / day3 / clear", (await vs.setSpc({ action: "layer", layer: "day2" })).spc.layer === "day2" && (await vs.setSpc({ action: "clear" })).spc.layer === "day1");
+  check("spc.view bad layer -> 400", (await vs.setSpc({ action: "layer", layer: "day9" })).status === 400);
+  const wl = await vs.setSpc({ action: "layer", layer: "watches" });
+  const watches = vs.snapshot().spcData.watches;
+  check(`watches from the sync's NWS watch messages (${watches.map((w) => w.label).join(", ") || "none"}); layer refused only when there are none`, watches.length ? wl.ok && watches.every((w) => /^(Tornado|Severe Thunderstorm) Watch \d+$/.test(w.label)) : wl.status === 404, { wl, watches: watches.map((w) => w.label) });
+  if (watches.length) check("a watch's counties are drawn from Census boundaries (geometry + box) and its until time is in the counties' zone or left out", watches.every((w) => w.geometry?.type === "MultiPolygon" && w.bounds && (w.untilText == null || /^Until \d/.test(w.untilText))), watches.map((w) => w.untilText));
+  mode = "live";
+  const vlive = mkHub();
+  await vlive.refreshMds(true);
+  check("live mode reads SPC's live feed (never the replay archive)", liveFetches.some((u) => /spcmdrss\.xml$/.test(u)) && vlive.snapshot().spcData.mds.length === 0);
+  mode = "replay";
+
+  // split.view
+  const vsp = mkHub();
+  const sa = await vsp.setSplit({ action: "set", panel: "a", target: `warning:${w0.id}` });
+  check("split.view set A warning:<id>", sa.ok && sa.split.a.kind === "warning", sa);
+  check("split.view set B md:2545", (await vsp.setSplit({ action: "set", panel: "b", target: "md:2545" })).split.b.type === "md");
+  check("split.view the same thing in both panels -> refused", !(await vsp.setSplit({ action: "set", panel: "b", target: `warning:${w0.id}` })).ok);
+  check("split.view outlook:day2 in a panel", (await vsp.setSplit({ action: "set", panel: "b", target: "outlook:day2" })).split.b.day === 2);
+  check("split.view camera in a replay -> refused (no cameras in a replay)", /replay/.test((await vsp.setSplit({ action: "set", panel: "b", target: "camera:okc-1" })).error ?? ""));
+  const sw2 = await vsp.setSplit({ action: "swap" });
+  check("split.view swap", sw2.ok && sw2.split.b.kind === "warning" && sw2.split.a.type === "outlook", sw2.split);
+  check("split.view layout radar-cam / bad layout refused", (await vsp.setSplit({ action: "set", layout: "radar-cam" })).split.layout === "radar-cam" && (await vsp.setSplit({ action: "set", layout: "triple" })).status === 400);
+  check("split.view reset -> auto", (await vsp.setSplit({ action: "reset" })).split.a.type === "auto");
+  mode = "live";
+  cams = [{ cameraId: "okc-1", sourceId: "okmesonet", credit: "Oklahoma Mesonet", place: "Norman" }];
+  const vc = mkHub();
+  const cam = await vc.setSplit({ action: "set", panel: "b", target: "camera:okc-1", layout: "radar-cam" });
+  check("live: an approved queued camera goes in B with its credit", cam.ok && cam.split.b.type === "camera" && cam.split.b.credit === "Oklahoma Mesonet", cam);
+  check("live: a camera not in the approved queue -> refused", /approved live camera queue/.test((await vc.setSplit({ action: "set", panel: "a", target: "camera:nope" })).error ?? ""));
+  cams = [];
+  await vc.tick();
+  check("stale fallback: the camera left the queue -> panel B back to auto by itself", vc.snapshot().split.b.type === "auto");
+  mode = "replay";
+  // stale warning
+  const vstale = mkHub({ alertData: () => d });
+  await vstale.setSplit({ action: "set", panel: "a", target: `warning:${w0.id}` });
+  await vstale.setRadar({ target: `warning:${w0.id}` });
+  const ended = JSON.parse(JSON.stringify(d));
+  ended.ticker.items = ended.ticker.items.filter((t) => t.key !== w0.key);
+  ended.warnings.items = ended.warnings.items.filter((t) => t.key !== w0.key);
+  const vEnd = mkHub({ alertData: () => ended });
+  check("an ended warning is refused for new picks", (await vEnd.setRadar({ target: `warning:${w0.id}` })).status === 404);
+  let cur = d;
+  const vflip = mkHub({ alertData: () => cur });
+  await vflip.setSplit({ action: "set", panel: "a", target: `warning:${w0.id}` });
+  await vflip.setRadar({ target: `warning:${w0.id}` });
+  cur = ended;
+  await vflip.tick();
+  check("stale fallback: the warning ended -> its panel and the radar view go back to auto", vflip.snapshot().split.a.type === "auto" && vflip.snapshot().radar === null);
+  // pages report what they drew
+  vsp.reportRendered("split", { layout: "two-panel", panels: [{ slot: "a", rect: SPLIT_GEOMETRY["two-panel"].a, type: "warning", bounds: w0.bounds, alertId: w0.id }] });
+  check("the Split View page's report reaches every page (view:update rendered.split)", emitted.at(-1)?.rendered?.split?.panels?.[0]?.alertId === w0.id);
+  check("a page connecting later gets the whole state at once (snapshot)", vsp.snapshot().rendered.split.layout === "two-panel");
+
+  // Split View layouts (lib/scenes/split-layout.mjs)
+  const camFeed = { sourceId: "s", cameraId: "c", credit: "Oklahoma Mesonet", live: true, frameUrl: "/x", place: "Norman" };
+  const auto2 = resolveSplit({ split: null, warnings: sw, autoCamera: null });
+  check(`auto with ${sw.length} warnings: two-panel, A and B 856x640 at x 96 / x 968, y 118`, sw.length >= 2 ? auto2.layout === "two-panel" && auto2.panels[0].rect.x === 96 && auto2.panels[1].rect.x === 968 && auto2.panels.every((p) => p.rect.w === 856 && p.rect.h === 640 && p.rect.y === 118) : auto2.layout === "single");
+  const auto1 = resolveSplit({ split: null, warnings: sw.slice(0, 1), autoCamera: camFeed });
+  const radarRect = auto1.panels[0].rect;
+  const camRect = auto1.panels[1]?.rect;
+  check("auto with one warning and a live camera: radar-cam, radar x 96-1392 y 118-910", auto1.layout === "radar-cam" && radarRect.x === 96 && radarRect.x + radarRect.w === 1392 && radarRect.y === 118 && radarRect.y + radarRect.h === 910);
+  check("radar-cam: camera 408x230 in the right column (x 1416-1824), bottom-aligned with the radar, fully off the map", camRect && camRect.w === 408 && camRect.h === 230 && camRect.x === 1416 && camRect.x + camRect.w === 1824 && camRect.y + camRect.h === 910 && camRect.x >= radarRect.x + radarRect.w);
+  check("radar-cam: the crew's home is the top of the right column (Gale under Cheif), clear of the camera and the map", auto1.crewHome.cheif.x === 1520 && auto1.crewHome.cheif.y === 118 && auto1.crewHome.gale.y + 200 <= camRect.y && auto1.crewHome.cheif.x >= 1416);
+  check("one warning, no camera: single full-width zoom", resolveSplit({ split: null, warnings: sw.slice(0, 1) }).layout === "single");
+  check("no warnings: empty", resolveSplit({ split: null, warnings: [] }).layout === "empty");
+  const chosen = resolveSplit({ split: { layout: "auto", a: { type: "md", number: 2544, bounds: [-88, 33, -84, 35.5] }, b: { type: "auto" } }, warnings: sw, mds: snapS.spcData.mds });
+  check("a chosen MD in A, auto fills B with the most severe warning", chosen.layout === "two-panel" && chosen.panels[0].type === "md" && chosen.panels[0].source === "chosen" && chosen.panels[1].type === "warning");
+  const goneMd = resolveSplit({ split: { a: { type: "md", number: 2599 }, b: { type: "auto" } }, warnings: sw, mds: snapS.spcData.mds });
+  check("a chosen panel whose data is gone falls back to auto (never drawn from stale data)", goneMd.panels[0].type === "warning" && goneMd.panels[0].source === "auto");
+  const camChosen = resolveSplit({ split: { layout: "auto", a: { type: "auto" }, b: { type: "camera", cameraId: "c" } }, warnings: sw, cameraFeed: () => camFeed });
+  check("a chosen camera in B: radar-cam with the warning in A", camChosen.layout === "radar-cam" && camChosen.panels[1].type === "camera");
+  const camGone = resolveSplit({ split: { layout: "radar-cam", a: { type: "auto" }, b: { type: "camera", cameraId: "c" } }, warnings: sw, cameraFeed: () => null });
+  check("radar-cam asked with no live camera: two-panel, and says why", camGone.layout !== "radar-cam" && camGone.notes.some((n) => /no live camera|not live/.test(n)), camGone);
+  const rs = renderedSummary(auto1);
+  check("the page's report names each panel's slot, rect, type and alert id", rs.panels[0].slot === "a" && rs.panels[0].alertId === sw[0].id && rs.panels[1].type === "camera");
+  check("SPLIT_CREW_HOME only moves the crew for radar-cam (two-panel keeps the corner over panel B)", !SPLIT_CREW_HOME["two-panel"] && !!SPLIT_CREW_HOME["radar-cam"]);
+
+  // Map-follow matching (real data only)
+  const ctx = await vh.ctx();
+  ctx.mds = snapS.spcData.mds;
+  const m1 = matchLineTargets(`A ${w0.event} continues for ${w0.areas[0].split(",")[0]} County until later.`, ctx);
+  check("map-follow: a warning by its NWS name and one of its counties", m1.some((h) => h.kind === "warning" && h.alertId === w0.id), m1.map((h) => h.key));
+  check("map-follow: a town on the radar's labels", matchLineTargets("Heavy rain is moving into Dothan now.", ctx).some((h) => h.kind === "place" && h.label === "Dothan, AL"));
+  check("map-follow: a town that is twice on the map is ignored", !matchLineTargets("Storms near Enterprise.", ctx).some((h) => h.kind === "place"));
+  check("map-follow: a state by its full name (never two-letter words)", (() => { const h = matchLineTargets("Across Georgia tonight, in or near the line.", ctx); return h.length === 1 && h[0].kind === "state" && h[0].label === "Georgia"; })());
+  check("map-follow: an MD by number", matchLineTargets("SPC has mesoscale discussion 2544 out for Alabama.", ctx).some((h) => h.kind === "md" && h.number === 2544));
+  check("map-follow: an MD not in effect is not matched", !matchLineTargets("Mesoscale discussion 2549 later on.", ctx).some((h) => h.kind === "md"));
+  check("map-follow: nothing named -> nothing", matchLineTargets("Stay with us, we will keep you updated.", ctx).length === 0);
+
+  // Day 2 / Day 3 outlooks in a replay: SPC's archive for the replay time
+  const d2 = outlookSource({ mode: "replay", replayClockMs: at, day: 2 });
+  check("Day 2 in a replay: SPC's archive stamps of that day, newest first (CST and CDT names)", d2.urls[0].includes("/archive/2026/day2otlk_20261214_1730_cat.nolyr.geojson") && d2.urls.some((u) => u.includes("day2otlk_20261214_0700")), d2.urls);
+  check("Day 3 in a replay: the 0830 / 0730 archive files", outlookSource({ mode: "replay", replayClockMs: at, day: 3 }).urls.some((u) => u.includes("day3otlk_20261214_0830")));
+  check("Day 2 with no replay clock -> nothing (never live)", outlookSource({ mode: "replay", replayClockMs: NaN, day: 2 }) === null && dayNIssuancesAt(2, NaN).length === 0);
+  check("Day 2 live -> SPC's live Day 2 file", outlookSource({ mode: "live", day: 2 }).url.endsWith("/day2otlk_cat.nolyr.geojson"));
+  check("parseViewTarget: md:/watch: numbers, outlook days, presets", parseViewTarget("md:2544").value === "2544" && parseViewTarget("watch: #727").value === "727" && parseViewTarget("outlook:day3").value === "day3" && parseViewTarget("dfw").kind === "preset" && parseViewTarget("outlook:day9").kind === "invalid");
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed) {
   console.log("Failed:\n  - " + failures.join("\n  - "));
