@@ -12,6 +12,7 @@ import { presenterSheet } from "./lib/alerts/fact-sheet.mjs";
 import { createSpeakDesk } from "./lib/voice/speak-desk.mjs";
 import { syncedAlerts } from "./lib/alerts/in-view.mjs";
 import { sceneWarnings } from "./lib/scenes/warnings.mjs";
+import { createViewHub } from "./lib/scenes/view-hub.mjs";
 import { MULTICAM_SCENE } from "./lib/scenes/multicam.mjs";
 import { multicamGate } from "./lib/scenes/multicam-server.mjs";
 import { createCameraQueue, verifyForQueue, publicEntry } from "./lib/cameras/camera-queue.mjs";
@@ -153,9 +154,6 @@ function noteCameraCut(entries, via) {
 // Radar snapshot store (latest snapshot per view, in memory only).
 const RADAR_SNAPSHOT_MAX_AGE_MS = 2 * 60 * 1000; // 2 minutes
 const radarSnapshots = new Map(); // view -> { meta, image, capturedAt }
-  const splitPanelState = { a: { type: "auto" }, b: { type: "auto" } };
-const spcViewState = { layer: "day1", focus: null, action: "layer" };
-const activePresenterView = { radar: "national", focus: "" };
 
 // Default state for relayState when no browser has connected yet
 const defaultState = {
@@ -540,6 +538,7 @@ const voiceService = createVoiceService({
   emit: voiceEmit,
   play: voicePlay,
   beforePlay: (item) => speakDesk.beforePlay(item),
+  beforeSequence: (seq) => speakDesk.beforeSequence(seq),
   synthesize:
     VOICE_ENGINE === "kokoro"
       ? ({ speaker, text, signal }) => kokoroSynthesize({ speaker, text, signal })
@@ -563,6 +562,27 @@ if (VOICE_ENGINE === "elevenlabs") {
     });
 }
 const speakDesk = createSpeakDesk({ registry: alertRegistry, voice: voiceService, syncNow, log: guardLog, syncData: () => alertData });
+
+// What the map scenes show (radar view, Split View panels, Outlook layer) and the SPC MDs / watches
+// (lib/scenes/view-hub.mjs). Every change goes to every page as "view:update".
+const viewHub = createViewHub({
+  emit: (v) => io.emit("view:update", v),
+  alertData: () => alertData,
+  clockMs: () => syncNow(),
+  mode: () => syncMode(),
+  cameras: async () => {
+    await pruneCameraQueue();
+    return cameraQueueState().entries ?? [];
+  },
+  getText: async (url) => {
+    const res = await fetch(url, { headers: { "user-agent": process.env.NWS_USER_AGENT || "Derecho (derecho live weather)", accept: "text/html, application/xml, text/xml, */*" }, signal: AbortSignal.timeout(120_000) });
+    if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
+    return res.text();
+  },
+  holdMs: (Number(process.env.SCENE_MIN_SECONDS) || 20) * 1000,
+  log: (m) => console.log(m),
+});
+setInterval(() => void viewHub.tick().catch(() => {}), 5000).unref?.();
 
 // Graphics go live when their line starts: a take waiting on a line (voice id -> take).
 const deferredTakes = new Map();
@@ -628,6 +648,36 @@ async function handleAgentCommand(command, args, role) {
       if (takeTab && typeof takeTab === "string") {
         deferredTakes.set(r.id, { tab: takeTab, animate: true, role, snapshot: tabSnapshot(takeTab) });
         r.take = { tab: takeTab, deferred: true, goesLiveWhen: "this line starts" };
+      }
+      return r;
+    }
+
+    case "voice.sequence": {
+      // A locked sequence (docs/SHOW-RUNNER.md, "Locked sequences"): lines that only make sense
+      // together, voiced before they start, aired back to back with nothing in between.
+      const { id, kind = "custom", lines, owner = null, gate = null } = args ?? {};
+      if (!Array.isArray(lines) || !lines.length) return fail(400, "lines[] is required");
+      if (lines.length > 12) return fail(400, "A sequence has at most 12 lines");
+      for (const l of lines) {
+        if (!SPEAKERS.includes(l?.speaker)) return fail(400, `speaker must be one of ${SPEAKERS.join(", ")}`);
+        if (l.priority === "urgent" && l.speaker !== "cheif") return fail(403, "Only Cheif reads warnings: urgent lines must come from Cheif.");
+      }
+      // An agent may queue a sequence only when its first speaker is on air (the runner, with the admin key, may queue any).
+      if (role !== "admin" && voiceOnAir !== lines[0].speaker) return fail(409, `${lines[0].speaker} is not on air (on air: ${voiceOnAir ?? "nobody"})`, { onAir: voiceOnAir });
+      const clean = lines.map((l) => ({
+        speaker: l.speaker,
+        text: typeof l.text === "string" ? l.text : "",
+        priority: l.priority === "urgent" ? "urgent" : "normal",
+        alertId: typeof l.alertId === "string" ? l.alertId : null,
+        alertIds: Array.isArray(l.alertIds) ? l.alertIds.filter((x) => typeof x === "string").slice(0, 20) : [],
+        ...(l.preSynthesized && typeof l.preSynthesized.audioBase64 === "string" ? { preSynthesized: l.preSynthesized } : {}),
+      }));
+      // gate (runner only): later lines wait for this sequence ("normal"), or every later line, warnings too ("all": the handoff before a warning read).
+      const g = role === "admin" && (gate === "normal" || gate === "all") ? gate : null;
+      const r = speakDesk.speakSequence({ id: typeof id === "string" ? id : undefined, kind, owner: typeof owner === "string" ? owner : null, gate: g, lines: clean });
+      if (!r.ok) {
+        const { ok: _o, status: st, error, ...extra } = r;
+        return fail(st ?? 400, error, extra);
       }
       return r;
     }
@@ -1129,50 +1179,40 @@ async function handleAgentCommand(command, args, role) {
       return { ok: true, overlayId };
     }
 
+    case "view.get": {
+      // Read-only: what the map scenes show (radar view, Split View panels, Outlook layer) and the SPC MDs / watches.
+      await viewHub.tick();
+      const v = viewHub.snapshot();
+      return { ok: true, ...v, places: viewHub.places().length };
+    }
+
     case "radar.view": {
-      const { view, spokenTarget = "" } = args ?? {};
-      const validViews = ["national", "south-plains", "southeast", "midwest", "northeast", "northern-plains", "west", "okc", "dfw", "austin"];
-      if (typeof view !== "string" || !validViews.includes(view)) return fail(400, `Unknown radar preset. Choose: ${validViews.join(", ")}`);
-      const props = { view, spokenTarget: typeof spokenTarget === "string" ? spokenTarget : "" };
-      if (role !== "admin" && frozen) return fail(423, "Agent Mode is frozen");
-      relayState = { ...relayState, liveOverlayProps: { ...relayState.liveOverlayProps, radar: { ...(relayState.liveOverlayProps?.radar ?? {}), ...props } } };
-      activePresenterView.radar = view;
-      activePresenterView.focus = props.spokenTarget;
-      io.emit("state:update", relayState);
-      return { ok: true, ...props };
+      // radar_view, map-follow and the shot plans: the full-frame radar's view (Radar Wide, Warning Focus).
+      if (role !== "admin" && agentFrozen) return fail(423, "Agent Mode is frozen");
+      const { target = "auto", setBy = "presenter", force = false, reason = null } = args ?? {};
+      const r = await viewHub.setRadar({ target, setBy: setBy === "runner" ? "runner" : "presenter", force: !!force && setBy === "runner", reason });
+      if (!r.ok) return fail(r.status ?? 400, r.error, { next: r.next });
+      return r;
     }
 
     case "split.view": {
-      const { action = "set", panel = "a", target = "auto" } = args ?? {};
       if (role !== "admin" && agentFrozen) return fail(423, "Agent Mode is frozen");
-      if (action === "swap") [splitPanelState.a, splitPanelState.b] = [splitPanelState.b, splitPanelState.a];
-      else if (action === "reset") { splitPanelState.a = { type: "auto" }; splitPanelState.b = { type: "auto" }; }
-      else if (action === "set") {
-        if (!["a", "b"].includes(panel)) return fail(400, "panel must be a or b");
-        const parsed = String(target).match(/^(warning|place|camera|md|watch|outlook):(.+)$/i);
-        if (!parsed && target !== "auto") return fail(400, "Target must be warning:<id>, place:<known place>, camera:<id>, md:<number>, watch:<number>, outlook:day1|day2|day3, or auto");
-        if (parsed && ["md", "watch"].includes(parsed[1].toLowerCase())) return fail(400, "SPC discussion/watch geometry is not available in Split View");
-        if (parsed && parsed[1].toLowerCase() === "outlook" && !["day1", "day2", "day3"].includes(parsed[2].toLowerCase())) return fail(400, "outlook target must be day1, day2 or day3");
-        splitPanelState[panel] = parsed ? { type: parsed[1].toLowerCase(), value: parsed[2] } : { type: "auto" };
-      } else return fail(400, "Action must be set, swap or reset");
-      io.emit("split:view", splitPanelState);
-      return { ok: true, panels: structuredClone(splitPanelState) };
+      const { action = "set", panel = null, target = null, layout = null, setBy = "presenter", force = false } = args ?? {};
+      const r = await viewHub.setSplit({ action, panel, target, layout, setBy: setBy === "runner" ? "runner" : "presenter", force: !!force && setBy === "runner" });
+      if (!r.ok) return fail(r.status ?? 400, r.error, { next: r.next });
+      return r;
     }
 
     case "split.state": {
-      return { ok: true, panels: structuredClone(splitPanelState) };
+      return { ok: true, ...viewHub.snapshot().split, panels: { a: viewHub.snapshot().split.a, b: viewHub.snapshot().split.b } };
     }
 
     case "spc.view": {
-      const { action = "layer", layer = "day1", focus = null } = args ?? {};
       if (role !== "admin" && agentFrozen) return fail(423, "Agent Mode is frozen");
-      if (!["layer", "focus", "clear"].includes(action)) return fail(400, "action must be layer, focus or clear");
-      if (!["day1", "day2", "day3", "mds", "watches", "clear"].includes(layer)) return fail(400, "unknown SPC layer");
-      spcViewState.layer = action === "clear" ? "day1" : layer;
-      spcViewState.focus = action === "focus" ? String(focus ?? "") : null;
-      spcViewState.action = action;
-      io.emit("spc:view", spcViewState);
-      return { ok: true, ...spcViewState };
+      const { action = "layer", layer = null, focus = null, setBy = "presenter", force = false } = args ?? {};
+      const r = await viewHub.setSpc({ action, layer, focus, setBy: setBy === "runner" ? "runner" : "presenter", force: !!force && setBy === "runner" });
+      if (!r.ok) return fail(r.status ?? 400, r.error, { next: r.next });
+      return r;
     }
 
     case "obs.program": {
@@ -1955,6 +1995,11 @@ function refreshMissingFromScans() {
 io.on("connection", (socket) => {
   socket.emit("state:update", relayState);
   if (alertData) socket.emit("data:update", alertData);
+  socket.emit("view:update", viewHub.snapshot());
+  // The radar pages report the place labels on their map: the places map-follow and radar_view may name.
+  socket.on("radar:places", (list) => {
+    viewHub.reportPlaces(list);
+  });
   socket.emit("vmix:state", vmixState);
   socket.emit("obs:state", obsState);
   socket.emit("browser:needed", missingBrowsers);
@@ -2235,6 +2280,7 @@ dataNs.on("connection", (socket) => {
     alertData = data;
     alertDataAt = Date.now();
     io.emit("data:update", alertData);
+    void viewHub.tick().catch(() => {});
   });
   socket.on("data:alert.new", (evt) => {
     if (!evt || typeof evt !== "object" || !evt.id || !evt.event) return;
