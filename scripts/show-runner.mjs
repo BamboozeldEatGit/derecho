@@ -126,6 +126,9 @@ if ((env.SHOW_RUNNER || "").toLowerCase() === "off") {
     // Scene policy (lib/show-runner/scene-policy.mjs).
     scenePolicy: (env.SCENE_POLICY || "on").toLowerCase() === "off" ? "off" : "on",
     sceneMinSeconds: num(env.SCENE_MIN_SECONDS, 20),
+    // Shot plans, map-follow and the visual cadence (lib/show-runner/director.mjs); SHOT_PLANS=off turns them off.
+    director: (env.SHOT_PLANS || "on").toLowerCase() === "off" ? "off" : "on",
+    pointTab: env.RUNNER_POINT_TAB || "red",
     queueCap: num(env.SHOW_RUNNER_QUEUE_CAP, 20),
     queueTtlMs: num(env.SHOW_RUNNER_QUEUE_TTL_SECONDS, 600) * 1000,
     dedupeTtlMs: num(env.SHOW_RUNNER_DEDUPE_HOURS, 12) * 3600_000,

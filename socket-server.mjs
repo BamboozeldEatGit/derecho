@@ -1196,8 +1196,10 @@ async function handleAgentCommand(command, args, role) {
     case "radar.view": {
       // radar_view, map-follow and the shot plans: the full-frame radar's view (Radar Wide, Warning Focus).
       if (role !== "admin" && agentFrozen) return fail(423, "Agent Mode is frozen");
-      const { target = "auto", setBy = "presenter", force = false, reason = null } = args ?? {};
-      const r = await viewHub.setRadar({ target, setBy: setBy === "runner" ? "runner" : "presenter", force: !!force && setBy === "runner", reason });
+      const { target = "auto", targets = null, setBy = "presenter", force = false, reason = null } = args ?? {};
+      // Only the runner (admin key) sets a view as "runner" (shot plans, map-follow) or forces one (a new warning).
+      const runner = role === "admin" && setBy === "runner";
+      const r = await viewHub.setRadar({ target, targets: runner && Array.isArray(targets) ? targets.slice(0, 6) : null, setBy: runner ? "runner" : "presenter", force: runner && !!force, reason: typeof reason === "string" ? reason.slice(0, 120) : null });
       if (!r.ok) return fail(r.status ?? 400, r.error, { next: r.next });
       return r;
     }
@@ -1205,7 +1207,8 @@ async function handleAgentCommand(command, args, role) {
     case "split.view": {
       if (role !== "admin" && agentFrozen) return fail(423, "Agent Mode is frozen");
       const { action = "set", panel = null, target = null, layout = null, setBy = "presenter", force = false } = args ?? {};
-      const r = await viewHub.setSplit({ action, panel, target, layout, setBy: setBy === "runner" ? "runner" : "presenter", force: !!force && setBy === "runner" });
+      const runner = role === "admin" && setBy === "runner";
+      const r = await viewHub.setSplit({ action, panel, target, layout, setBy: runner ? "runner" : "presenter", force: runner && !!force });
       if (!r.ok) return fail(r.status ?? 400, r.error, { next: r.next });
       return r;
     }
@@ -1217,7 +1220,8 @@ async function handleAgentCommand(command, args, role) {
     case "spc.view": {
       if (role !== "admin" && agentFrozen) return fail(423, "Agent Mode is frozen");
       const { action = "layer", layer = null, focus = null, setBy = "presenter", force = false } = args ?? {};
-      const r = await viewHub.setSpc({ action, layer, focus, setBy: setBy === "runner" ? "runner" : "presenter", force: !!force && setBy === "runner" });
+      const runner = role === "admin" && setBy === "runner";
+      const r = await viewHub.setSpc({ action, layer, focus, setBy: runner ? "runner" : "presenter", force: runner && !!force });
       if (!r.ok) return fail(r.status ?? 400, r.error, { next: r.next });
       return r;
     }

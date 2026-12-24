@@ -310,6 +310,7 @@ console.log("\n2. Runner on the replay: Cheif-only warnings, Gale handoff, routi
   const gale = await createStubEve("gale", { mode: "auto", turnMs: 5 });
   const onAirCalls = [];
   const runner = createShowRunner({
+      director: "off", // shot plans and map-follow have their own section (lib/show-runner/director.mjs)
       lookahead: false, // these sections test the timer/silence-threshold mode (section 12 tests continuous talk)
       bridgePool: false,
     eve: { cheif: createEveLink({ name: "cheif-presenter", url: cheif.url }), gale: createEveLink({ name: "gale-presenter", url: gale.url }) },
@@ -455,6 +456,7 @@ console.log("\n3. Briefings: urgent vs queued ordering, warning-class to Cheif, 
   const onAirCalls = [];
   const cheifLink = createEveLink({ name: "cheif-presenter", url: cheif.url, now: () => t });
   const runner = createShowRunner({
+      director: "off", // shot plans and map-follow have their own section (lib/show-runner/director.mjs)
       lookahead: false, // these sections test the timer/silence-threshold mode (section 12 tests continuous talk)
       bridgePool: false,
     eve: { cheif: cheifLink, gale: createEveLink({ name: "gale-presenter", url: gale.url, now: () => t }) },
@@ -749,6 +751,8 @@ console.log("\n6. Cheif's queue: severity order, one line per warning, ends, spo
     const met = fakeLink("gale-meteorologist");
     const recap = { mode: "replay", counts: [{ label: "Tornado Warning", count: 1 }], active: [{ id: "w", event: "Tornado Warning", counties: ["Marion County, Tennessee"] }, { id: "tw", event: "Tornado Watch", counties: ["Brevard County, Florida"] }], recentlyEnded: [] };
     const runner = createShowRunner({
+      director: "off", // shot plans and map-follow have their own section (lib/show-runner/director.mjs)
+      sequences: false, // the front-line handoff path (SHOW_RUNNER_SEQUENCES=off); section 13 tests handoffs as locked sequences
       lookahead: false, // these sections test the timer/silence-threshold mode (section 12 tests continuous talk)
       bridgePool: false,
       eve: { cheif, gale },
@@ -966,6 +970,7 @@ console.log("\n7. Restarts: the runner keeps what it announced (rehearsal v2: 4 
   const link = (name) => ({ name, sent: [], send: async function (m) { this.sent.push(m); return { ok: true }; }, poll: async () => ({ ok: true }), isIdle: () => true, status: () => ({}) });
   const makeRunner = (store, recap = recapBody) => {
     const r = createShowRunner({
+      director: "off", // shot plans and map-follow have their own section (lib/show-runner/director.mjs)
       eve: { cheif: link("cheif"), gale: link("gale") },
       now: () => wall,
       mergeMs: 5,
@@ -1181,6 +1186,8 @@ console.log("\n8. No dead air: silence timer, filler rotation and grounding, war
     const gale = fakeLink("gale");
     const v = { ...voice };
     const runner = createShowRunner({
+      director: "off", // shot plans and map-follow have their own section (lib/show-runner/director.mjs)
+      sequences: false, // the front-line handoff path (SHOW_RUNNER_SEQUENCES=off); section 13 tests handoffs as locked sequences
       lookahead: false, // these sections test the timer/silence-threshold mode (section 12 tests continuous talk)
       bridgePool: false,
       eve: { cheif, gale },
@@ -1429,6 +1436,7 @@ console.log("\n9. Camera cut queue: add, dedupe, expire, kill switch, replay, cu
   const cheif = fakeLink("cheif");
   const gale = fakeLink("gale");
   const runner = createShowRunner({
+      director: "off", // shot plans and map-follow have their own section (lib/show-runner/director.mjs)
       lookahead: false, // these sections test the timer/silence-threshold mode (section 12 tests continuous talk)
       bridgePool: false,
     eve: { cheif, gale },
@@ -1659,6 +1667,8 @@ console.log("\n12. Continuous talk: bridges at handoffs, stalled turns, look-ahe
     let onAir = "gale";
     const voice = { mode: "live", current: null, queue: [] };
     const runner = createShowRunner({
+      director: "off", // shot plans and map-follow have their own section (lib/show-runner/director.mjs)
+      sequences: false, // the front-line handoff path (SHOW_RUNNER_SEQUENCES=off); section 13 tests handoffs as locked sequences
       eve: { cheif, gale },
       now: () => t,
       mergeMs: 10,
@@ -2026,6 +2036,7 @@ async function simulateShow({ minutes, llmMs, tor, svr, recap, nextRisk }) {
   const cheif = mkPresenter("cheif");
   const gale = mkPresenter("gale");
   runner = createShowRunner({
+    director: "off", // shot plans and map-follow have their own section (lib/show-runner/director.mjs)
     eve: { cheif: cheif.link, gale: gale.link },
     now: () => t,
     log: (m) => logs.push(m),
