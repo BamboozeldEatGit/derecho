@@ -1040,6 +1040,64 @@ console.log("\n8. The director (lib/show-runner/director.mjs): shot plans, prese
     check("/status visuals: per-minute counts and the last shot", typeof st.visualsLastMinute === "number" && st.visualsPerMinute10 > 0 && Array.isArray(st.recentShots) && st.recentShots.length > 0, st);
   }
 
+  // h) one scene gate for the policy and the director (no ping-pong)
+  {
+    const { createSceneGate } = await import("../lib/show-runner/scene-gate.mjs");
+    let gt = 0;
+    const g = createSceneGate({ minMs: 20_000, now: () => gt });
+    check("scene gate: free at first", g.check() === null);
+    g.switched("Warning Focus", true);
+    gt = 3_000;
+    check("scene gate: 3 s after any runner switch -> held; a warning (force) still goes", /scene held 17 s/.test(g.check() ?? "") && g.check({ force: true }) === null && g.last() === "Warning Focus");
+    gt = 20_000;
+    check("scene gate: free again after SCENE_MIN_SECONDS", g.check() === null);
+    const r = await rig({ program: "Outlook", onAir: "gale" });
+    const gate = createSceneGate({ minMs: 20_000, now: r.now });
+    const dir = createDirector({ hub: async (c, a, o) => { if (c === "obs.scene") { r.setProgram(a.name); r.sceneLog.push({ at: r.now(), scene: a.name }); return { ok: true, status: 200, body: { ok: true } }; } return c === "obs.program" ? { ok: true, status: 200, body: { ok: true, scene: r.program() } } : { ok: true, status: 200, body: { ok: true, spcData: { mds: [], watches: [] } } }; }, recap: async () => ({ mode: "replay", active: [] }), now: r.now, gate, log: () => {} });
+    // The policy puts Warning Focus up (one warning in effect), through the shared gate.
+    r.setProgram("Warning Focus");
+    gate.switched("Warning Focus", true);
+    r.adv(1_000);
+    await dir.onLineStart({ speaker: "gale", text: "x", shot: "quiet" });
+    check("ping-pong: a director shot 1 s after the policy's switch is held (no Warning Focus -> Quiet -> ...)", r.program() === "Warning Focus" && r.sceneLog.length === 0, r.sceneLog);
+    r.adv(20_000);
+    await dir.onLineStart({ speaker: "gale", text: "x", shot: "quiet" });
+    check("after SCENE_MIN_SECONDS the director's shot may switch", r.program() === "Quiet Weather");
+    const src = (await import("node:fs")).readFileSync(new URL("../lib/show-runner/runner.mjs", import.meta.url), "utf8");
+    check("runner: the scene policy and the director share one gate (sceneGate.check before every policy switch, gate: sceneGate to the director)", /sceneGate\.check\(/.test(src) && /sceneGate\.switched\(/.test(src) && /gate: sceneGate/.test(src));
+  }
+
+  // i) the map returns ~20 s after the last move (never mid-read), and ended warnings are never zoomed
+  {
+    const r = await rig({ program: "Warning Focus", onAir: "cheif" });
+    await r.line("cheif", `A ${w0.event} for ${w0.areas[0]}.`, { alertId: w0.id });
+    const zoomed = r.vh.snapshot().radar?.target?.alertId === w0.id;
+    for (let i = 0; i < 15; i++) { r.adv(2_000); await r.dir.tick(); } // a 30 s read, no done yet
+    check("warning read: the zoom holds for the whole read (no return, no cadence pulling the map away)", zoomed && r.vh.snapshot().radar?.target?.alertId === w0.id, { radar: r.vh.snapshot().radar?.target?.key, logs: r.logs.slice(-3) });
+    r.dir.onVoiceEvent({ type: "voice.done", speaker: "cheif" });
+    for (let i = 0; i < 5; i++) { r.adv(2_000); await r.dir.tick(); } // 10 s after the read
+    check("10 s after the read: still on the warning (not back immediately)", r.vh.snapshot().radar?.target?.alertId === w0.id, r.logs.slice(-2));
+    for (let i = 0; i < 6; i++) { r.adv(2_000); await r.dir.tick(); }
+    const back = r.logs.find((l) => /back to the scene's default view after (\d+) s/.test(l));
+    const secs = Number(/after (\d+) s/.exec(back ?? "")?.[1]);
+    check("~20 s after the read: back to the default view, and the log says how long it was quiet (not 0 s)", r.vh.snapshot().radar === null && secs >= 20 && secs <= 24, { back, radar: r.vh.snapshot().radar?.target?.key });
+  }
+  {
+    const clockIso = new Date(at).toISOString();
+    const goneId = "urn:oid:ended.test.1";
+    const r = await rig({ program: "Radar Wide", onAir: "gale", recapOverride: { mode: "replay", syncClock: clockIso, active: [
+      { id: "urn:oid:expired.test.2", key: "x2", event: "Tornado Warning", state: "active", expiresAt: new Date(at - 60_000).toISOString(), counties: ["Gone County, AL"] },
+      { id: goneId, key: "x1", event: "Flash Flood Warning", state: "active", expiresAt: null, counties: ["Old County, NC"] },
+      { id: w0.id, key: w0.key, event: w0.event, state: "active", expiresAt: new Date(at + 3_600_000).toISOString(), counties: w0.areas },
+    ] } });
+    await r.line("gale", "Thanks for being with us tonight.");
+    const zooms = () => r.calls.filter((c) => c[0] === "radar.view" && /^warning:/.test(c[1].target ?? "")).map((c) => c[1].target);
+    for (let i = 0; i < 40; i++) { r.adv(2_000); await r.dir.tick(); if (i % 6 === 5) await r.line("gale", "Thanks for being with us tonight."); }
+    const z = zooms();
+    check("cadence: a warning past its expiry at the sync clock is never zoomed", !z.includes("warning:urn:oid:expired.test.2"), z);
+    check("cadence: a warning the hub says has ended is tried at most once, then dropped", z.filter((x) => x === `warning:${goneId}`).length <= 1 && z.some((x) => x === `warning:${w0.id}`), z);
+  }
+
   // g) frozen: the director does nothing
   {
     let frozen = true;

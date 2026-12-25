@@ -72,6 +72,8 @@ function run() {
   if (!Array.isArray(state?.live) || state.live.length === 0 || !state.previewTabs) {
     fail("the hub has no app state yet: open http://localhost:3001 once (the operator UI), then run this again");
   }
+  const radarLive = state.live.some((o) => o.id === "radar" && o.enabled);
+  if (!radarLive) console.warn("  note: the radar is not live on the master output; Radar Wide and Warning Focus draw only the radar. Put radar live in /controls (Take) before going on air.");
   const { configs, applied } = mergeSceneConfigs(state.inputOverlayConfigs, scenes);
   for (const a of applied) console.log(`  ${a.scene}: ${a.overlays.join(", ")} (${a.uuid})`);
   const next = { ...state, broadcastMode: "obs", inputOverlayConfigs: configs };
