@@ -574,7 +574,7 @@ console.log("\n7. Shared view state (lib/scenes/view-hub.mjs), Split View layout
 {
   const { createViewHub } = await import("../lib/scenes/view-hub.mjs");
   const { parseViewTarget, matchLineTargets } = await import("../lib/scenes/view-state.mjs");
-  const { resolveSplit, renderedSummary, SPLIT_GEOMETRY, SPLIT_CREW_HOME } = await import("../lib/scenes/split-layout.mjs");
+  const { resolveSplit, renderedSummary, SPLIT_GEOMETRY, SPLIT_CREW_HOME, panelMountKey } = await import("../lib/scenes/split-layout.mjs");
   const { outlookSource, dayNIssuancesAt } = await import("../lib/scenes/outlook.mjs");
   const polyWarnings = (snap) => dataAt(snap).d.warnings.items.filter((w) => ["emergency", "short-fused-warning", "life-threatening-warning", "warning"].includes(w.tier)).length;
   // 3:32 PM CST on Dec 14: the Coffee County, AL Tornado Warning and MD 2544 / 2545 in effect.
@@ -722,6 +722,23 @@ console.log("\n7. Shared view state (lib/scenes/view-hub.mjs), Split View layout
   const rs = renderedSummary(auto1);
   check("the page's report names each panel's slot, rect, type and alert id", rs.panels[0].slot === "a" && rs.panels[0].alertId === sw[0].id && rs.panels[1].type === "camera");
   check("SPLIT_CREW_HOME only moves the crew for radar-cam (two-panel keeps the corner over panel B)", !SPLIT_CREW_HOME["two-panel"] && !!SPLIT_CREW_HOME["radar-cam"]);
+
+  // Split View panels showed the whole US, then nothing (r4): each new warning
+  // remounted the panel's map, which was made at CONUS and loaded again.
+  if (sw.length >= 3) {
+    const before = resolveSplit({ split: null, warnings: sw });
+    const after = resolveSplit({ split: null, warnings: [sw[2], ...sw.slice(1, 2)] });
+    check("a new warning in panel A keeps A's map (same mount key, new bounds: it flies, never reloads)", before.panels[0].data.id !== after.panels[0].data.id && panelMountKey(before.panels[0]) === panelMountKey(after.panels[0]) && JSON.stringify(before.panels[0].data.bounds) !== JSON.stringify(after.panels[0].data.bounds));
+  }
+  check("panel mount keys: one per slot and kind (radar / camera / outlook)", panelMountKey({ slot: "a", type: "warning" }) === panelMountKey({ slot: "a", type: "md" }) && panelMountKey({ slot: "a", type: "warning" }) !== panelMountKey({ slot: "b", type: "warning" }) && panelMountKey({ slot: "b", type: "camera" }) !== panelMountKey({ slot: "b", type: "warning" }) && panelMountKey({ slot: "a", type: "outlook" }) === "a:outlook");
+  {
+    const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../user/overlays/radar/RadarOverlay.tsx"), "utf8");
+    const ctor = /new maplibre\.Map\(\{([\s\S]*?)\}\);/.exec(src)?.[1] ?? "";
+    check("the radar's map is made at the view it should show (a panel's warning), not at the whole US", /bounds: mountBoundsRef\.current/.test(ctor) && !/bounds: CONUS_BOUNDS/.test(ctor), ctor.slice(0, 200));
+    check("a panel that changes size keeps its map and fits its view again", /map\.resize\(\);\s*map\.fitBounds\(bounds, \{ padding: 0, animate: false \}\);[\s\S]{0,120}\[mapReady, FW, FH\]/.test(src));
+    const split = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../components/scenes/SplitScene.tsx"), "utf8");
+    check("Split View mounts panels by panelMountKey", /<Panel key=\{panelMountKey\(p\)\}/.test(split));
+  }
 
   // Map-follow matching (real data only)
   const ctx = await vh.ctx();

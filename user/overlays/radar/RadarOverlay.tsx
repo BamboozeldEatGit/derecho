@@ -250,6 +250,13 @@ export default function RadarOverlay({
   }, [focus, focusAlert, embedBounds, alertData, receivedAt, alertNow]);
   const hubBounds = hubTarget?.bounds && hubTarget.bounds.length === 4 ? (hubTarget.bounds as Bounds) : null;
   const bounds: Bounds = embedBounds ?? hubBounds ?? focused?.bounds ?? preset?.bounds ?? CONUS_BOUNDS;
+  // The view the map is made at: whatever this radar should show when its map
+  // is created (a panel's warning, the zoom, the preset), never the whole US
+  // first. A map made while its page is hidden (OBS throttles sources off
+  // program) cannot fit until it is shown; made at CONUS it would show the
+  // whole US, then nothing while the zoomed tiles load (Split View, r4).
+  const mountBoundsRef = useRef<Bounds>(bounds);
+  mountBoundsRef.current = bounds;
   const timeZone = embedTimeZone ?? focused?.timeZone ?? preset?.timeZone ?? "America/Chicago";
   // Snapshots carry the preset's view id; a zoom is not that view, so it never posts one.
   const postSnapshots = snapshots && !embedBounds && !focused && !hubBounds;
@@ -455,7 +462,7 @@ export default function RadarOverlay({
         map = new maplibre.Map({
           container: mapBoxRef.current,
           style: buildRadarStyle({ config: BASEMAP_CONFIG, origin: window.location.origin }) as never,
-          bounds: CONUS_BOUNDS,
+          bounds: mountBoundsRef.current,
           interactive: false,
           attributionControl: false, // the credit is drawn by the overlay, always on screen
           fadeDuration: 0,
@@ -577,6 +584,19 @@ export default function RadarOverlay({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mapReady, boundsKey]);
+
+  // The frame changed size (a Split View panel kept its map across a layout
+  // change): resize the map and fit the same view again.
+  const sizeKeyRef = useRef(`${FW}x${FH}`);
+  useEffect(() => {
+    const map = mapRef.current;
+    const key = `${FW}x${FH}`;
+    if (!map || !mapReady || sizeKeyRef.current === key) return;
+    sizeKeyRef.current = key;
+    map.resize();
+    map.fitBounds(bounds, { padding: 0, animate: false });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mapReady, FW, FH]);
 
   // Radar frames for this view, redrawn in Mercator rows (nearest, no blending).
   const viewKey = viewBox ? viewBox.map((v) => v.toFixed(5)).join(",") : "";
