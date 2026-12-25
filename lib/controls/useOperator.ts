@@ -25,6 +25,7 @@ export interface VoiceStatus {
   queue?: { id: string; speaker: string; priority: string }[];
   onAir?: string | null;
 }
+export interface RunnerBankStatus { enabled?: boolean; seconds?: number; liveSeconds?: number; replaySeconds?: number; lastWriteAt?: string | null; underMinimum?: boolean }
 
 interface CallResult {
   ok?: boolean;
@@ -46,6 +47,7 @@ export function useOperator() {
   const [connected, setConnected] = useState(false);
   const [agent, setAgent] = useState<AgentStatus | null>(null);
   const [voice, setVoice] = useState<VoiceStatus | null>(null);
+  const [bank, setBank] = useState<RunnerBankStatus | null>(null);
   // The result of the last operator command, shown for a few seconds.
   const [lastAction, setLastAction] = useState<{ text: string; ok: boolean; at: number } | null>(null);
   const actionTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -70,10 +72,12 @@ export function useOperator() {
     const onDisconnect = () => setConnected(false);
     const onStatus = (st: AgentStatus) => setAgent((prev) => ({ ...(prev ?? ({} as AgentStatus)), ...st }));
     const onFrozen = (frozen: boolean) => setAgent((prev) => (prev ? { ...prev, frozen: !!frozen } : prev));
+    const onRunner = (v: { bank?: RunnerBankStatus }) => setBank(v?.bank ?? null);
     s.on("connect", onConnect);
     s.on("disconnect", onDisconnect);
     s.on("agent:status", onStatus);
     s.on("agent:frozen", onFrozen);
+    s.on("runner:status", onRunner);
     for (const e of VOICE_EVENTS) s.on(e, refreshVoice);
     if (s.connected) onConnect();
     // Sentence progress has no event of its own: poll while the page is open.
@@ -87,6 +91,7 @@ export function useOperator() {
       s.off("disconnect", onDisconnect);
       s.off("agent:status", onStatus);
       s.off("agent:frozen", onFrozen);
+      s.off("runner:status", onRunner);
       for (const e of VOICE_EVENTS) s.off(e, refreshVoice);
     };
   }, [takeVoice]);
@@ -147,5 +152,5 @@ export function useOperator() {
     setVoice((v) => (v ? { ...v, current: null, queue: [] } : v));
   }, [call]);
 
-  return { connected, agent, voice, lastAction, lastOnAir, report, setAgentMode, setFrozen, setOnAir, stopVoice };
+  return { connected, agent, voice, bank, lastAction, lastOnAir, report, setAgentMode, setFrozen, setOnAir, stopVoice };
 }

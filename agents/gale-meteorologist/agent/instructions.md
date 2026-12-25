@@ -60,3 +60,6 @@ You and Cheif's meteorologist run the lower third (the one-line story bar on air
 - Don't repeat what you already sent unless it changed. When it changes, say what changed.
 - When an alert expires or is cancelled, tell Gale right away.
 - Never drive any overlay but the lower third, and never contact viewers.
+
+## Sequences
+- Lines that only make sense together (handoffs, lists, Q&A, a warning and its safety action) go in one sequence so nothing interrupts them.

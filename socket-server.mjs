@@ -12,6 +12,7 @@ import { presenterSheet } from "./lib/alerts/fact-sheet.mjs";
 import { createSpeakDesk } from "./lib/voice/speak-desk.mjs";
 import { syncedAlerts } from "./lib/alerts/in-view.mjs";
 import { sceneWarnings } from "./lib/scenes/warnings.mjs";
+import { createViewHub } from "./lib/scenes/view-hub.mjs";
 import { MULTICAM_SCENE } from "./lib/scenes/multicam.mjs";
 import { multicamGate } from "./lib/scenes/multicam-server.mjs";
 import { createCameraQueue, verifyForQueue, publicEntry } from "./lib/cameras/camera-queue.mjs";
@@ -537,6 +538,7 @@ const voiceService = createVoiceService({
   emit: voiceEmit,
   play: voicePlay,
   beforePlay: (item) => speakDesk.beforePlay(item),
+  beforeSequence: (seq) => speakDesk.beforeSequence(seq),
   synthesize:
     VOICE_ENGINE === "kokoro"
       ? ({ speaker, text, signal }) => kokoroSynthesize({ speaker, text, signal })
@@ -560,6 +562,27 @@ if (VOICE_ENGINE === "elevenlabs") {
     });
 }
 const speakDesk = createSpeakDesk({ registry: alertRegistry, voice: voiceService, syncNow, log: guardLog, syncData: () => alertData });
+
+// What the map scenes show (radar view, Split View panels, Outlook layer) and the SPC MDs / watches
+// (lib/scenes/view-hub.mjs). Every change goes to every page as "view:update".
+const viewHub = createViewHub({
+  emit: (v) => io.emit("view:update", v),
+  alertData: () => alertData,
+  clockMs: () => syncNow(),
+  mode: () => syncMode(),
+  cameras: async () => {
+    await pruneCameraQueue();
+    return cameraQueueState().entries ?? [];
+  },
+  getText: async (url) => {
+    const res = await fetch(url, { headers: { "user-agent": process.env.NWS_USER_AGENT || "Derecho (derecho live weather)", accept: "text/html, application/xml, text/xml, */*" }, signal: AbortSignal.timeout(120_000) });
+    if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
+    return res.text();
+  },
+  holdMs: (Number(process.env.SCENE_MIN_SECONDS) || 20) * 1000,
+  log: (m) => console.log(m),
+});
+setInterval(() => void viewHub.tick().catch(() => {}), 5000).unref?.();
 
 // Graphics go live when their line starts: a take waiting on a line (voice id -> take).
 const deferredTakes = new Map();
@@ -604,7 +627,7 @@ async function handleAgentCommand(command, args, role) {
     }
 
     case "voice.speak": {
-      const { speaker, text, priority = "normal", id, alertId = null, alertIds = null, takeTab = null, handoff = false } = args;
+      const { speaker, text, priority = "normal", id, alertId = null, alertIds = null, takeTab = null, handoff = false, preSynthesized = null } = args;
       if (!SPEAKERS.includes(speaker)) return fail(400, `speaker must be one of ${SPEAKERS.join(", ")}`);
       if (priority === "urgent" && speaker !== "cheif") {
         return fail(403, "Only Cheif reads warnings: urgent lines must come from Cheif. Hand the warning to Cheif.");
@@ -616,7 +639,7 @@ async function handleAgentCommand(command, args, role) {
       if (typeof text !== "string" || !text.trim()) return fail(400, "Missing text");
       // The speak guard runs before any audio is made (lib/voice/speak-desk.mjs).
       const ids = Array.isArray(alertIds) ? alertIds.filter((x) => typeof x === "string").slice(0, 20) : [];
-      const r = speakDesk.speak({ speaker, text, priority, id, alertId: typeof alertId === "string" ? alertId : null, alertIds: ids, front: !!handoff });
+      const r = speakDesk.speak({ speaker, text, priority, id, alertId: typeof alertId === "string" ? alertId : null, alertIds: ids, front: !!handoff, preSynthesized });
       if (!r.ok) {
         const { ok: _o, status: st, error, ...extra } = r;
         return fail(st ?? 400, error, extra);
@@ -627,6 +650,43 @@ async function handleAgentCommand(command, args, role) {
         r.take = { tab: takeTab, deferred: true, goesLiveWhen: "this line starts" };
       }
       return r;
+    }
+
+    case "voice.sequence": {
+      // A locked sequence (docs/SHOW-RUNNER.md, "Locked sequences"): lines that only make sense
+      // together, voiced before they start, aired back to back with nothing in between.
+      const { id, kind = "custom", lines, owner = null, gate = null } = args ?? {};
+      if (!Array.isArray(lines) || !lines.length) return fail(400, "lines[] is required");
+      if (lines.length > 12) return fail(400, "A sequence has at most 12 lines");
+      for (const l of lines) {
+        if (!SPEAKERS.includes(l?.speaker)) return fail(400, `speaker must be one of ${SPEAKERS.join(", ")}`);
+        if (l.priority === "urgent" && l.speaker !== "cheif") return fail(403, "Only Cheif reads warnings: urgent lines must come from Cheif.");
+      }
+      // An agent may queue a sequence only when its first speaker is on air (the runner, with the admin key, may queue any).
+      if (role !== "admin" && voiceOnAir !== lines[0].speaker) return fail(409, `${lines[0].speaker} is not on air (on air: ${voiceOnAir ?? "nobody"})`, { onAir: voiceOnAir });
+      const clean = lines.map((l) => ({
+        speaker: l.speaker,
+        text: typeof l.text === "string" ? l.text : "",
+        priority: l.priority === "urgent" ? "urgent" : "normal",
+        alertId: typeof l.alertId === "string" ? l.alertId : null,
+        alertIds: Array.isArray(l.alertIds) ? l.alertIds.filter((x) => typeof x === "string").slice(0, 20) : [],
+        ...(l.preSynthesized && typeof l.preSynthesized.audioBase64 === "string" ? { preSynthesized: l.preSynthesized } : {}),
+      }));
+      // gate (runner only): later lines wait for this sequence ("normal"), or every later line, warnings too ("all": the handoff before a warning read).
+      const g = role === "admin" && (gate === "normal" || gate === "all") ? gate : null;
+      const r = speakDesk.speakSequence({ id: typeof id === "string" ? id : undefined, kind, owner: typeof owner === "string" ? owner : null, gate: g, lines: clean });
+      if (!r.ok) {
+        const { ok: _o, status: st, error, ...extra } = r;
+        return fail(st ?? 400, error, extra);
+      }
+      return r;
+    }
+
+    case "voice.guard": {
+      const { speaker, text, alertId = null, alertIds = [] } = args;
+      if (!SPEAKERS.includes(speaker) || typeof text !== "string") return fail(400, "speaker and text are required");
+      const result = speakDesk.check({ speaker, text, alertId, alertIds });
+      return { ok: true, guard: result };
     }
 
     case "voice.template": {
@@ -1117,6 +1177,53 @@ async function handleAgentCommand(command, args, role) {
       }, leaveMs);
 
       return { ok: true, overlayId };
+    }
+
+    case "view.get": {
+      // Read-only: what the map scenes show (radar view, Split View panels, Outlook layer) and the SPC MDs / watches.
+      await viewHub.tick();
+      const v = viewHub.snapshot();
+      return { ok: true, ...v, places: viewHub.places().length };
+    }
+
+    case "view.match": {
+      // Map-follow (the runner): the warnings, places, counties, states, MDs and watches a line names, from real data only.
+      const { text } = args ?? {};
+      if (typeof text !== "string" || !text.trim()) return fail(400, "text is required");
+      return { ok: true, targets: await viewHub.matchLine(text.slice(0, 4000)) };
+    }
+
+    case "radar.view": {
+      // radar_view, map-follow and the shot plans: the full-frame radar's view (Radar Wide, Warning Focus).
+      if (role !== "admin" && agentFrozen) return fail(423, "Agent Mode is frozen");
+      const { target = "auto", targets = null, setBy = "presenter", force = false, reason = null } = args ?? {};
+      // Only the runner (admin key) sets a view as "runner" (shot plans, map-follow) or forces one (a new warning).
+      const runner = role === "admin" && setBy === "runner";
+      const r = await viewHub.setRadar({ target, targets: runner && Array.isArray(targets) ? targets.slice(0, 6) : null, setBy: runner ? "runner" : "presenter", force: runner && !!force, reason: typeof reason === "string" ? reason.slice(0, 120) : null });
+      if (!r.ok) return fail(r.status ?? 400, r.error, { next: r.next });
+      return r;
+    }
+
+    case "split.view": {
+      if (role !== "admin" && agentFrozen) return fail(423, "Agent Mode is frozen");
+      const { action = "set", panel = null, target = null, layout = null, setBy = "presenter", force = false } = args ?? {};
+      const runner = role === "admin" && setBy === "runner";
+      const r = await viewHub.setSplit({ action, panel, target, layout, setBy: runner ? "runner" : "presenter", force: runner && !!force });
+      if (!r.ok) return fail(r.status ?? 400, r.error, { next: r.next });
+      return r;
+    }
+
+    case "split.state": {
+      return { ok: true, ...viewHub.snapshot().split, panels: { a: viewHub.snapshot().split.a, b: viewHub.snapshot().split.b } };
+    }
+
+    case "spc.view": {
+      if (role !== "admin" && agentFrozen) return fail(423, "Agent Mode is frozen");
+      const { action = "layer", layer = null, focus = null, setBy = "presenter", force = false } = args ?? {};
+      const runner = role === "admin" && setBy === "runner";
+      const r = await viewHub.setSpc({ action, layer, focus, setBy: runner ? "runner" : "presenter", force: runner && !!force });
+      if (!r.ok) return fail(r.status ?? 400, r.error, { next: r.next });
+      return r;
     }
 
     case "obs.program": {
@@ -1899,6 +2006,18 @@ function refreshMissingFromScans() {
 io.on("connection", (socket) => {
   socket.emit("state:update", relayState);
   if (alertData) socket.emit("data:update", alertData);
+  socket.emit("view:update", viewHub.snapshot());
+  // The radar pages report the place labels on their map: the places map-follow and radar_view may name.
+  socket.on("radar:places", (list) => {
+    viewHub.reportPlaces(list);
+  });
+  // Split View and Outlook report what they drew (panels and their rects, the map's view), for the crew and crew_point.
+  socket.on("split:rendered", (v) => {
+    viewHub.reportRendered("split", v);
+  });
+  socket.on("outlook:rendered", (v) => {
+    viewHub.reportRendered("outlook", v);
+  });
   socket.emit("vmix:state", vmixState);
   socket.emit("obs:state", obsState);
   socket.emit("browser:needed", missingBrowsers);
@@ -2179,6 +2298,7 @@ dataNs.on("connection", (socket) => {
     alertData = data;
     alertDataAt = Date.now();
     io.emit("data:update", alertData);
+    void viewHub.tick().catch(() => {});
   });
   socket.on("data:alert.new", (evt) => {
     if (!evt || typeof evt !== "object" || !evt.id || !evt.event) return;
@@ -2213,6 +2333,18 @@ setInterval(() => {
   refreshObsState();
   io.emit("obs:event", { type: "__ping__", data: {} });
 }, 5000);
+
+// The runner owns the segment bank; relay its read-only status to the operator desk.
+setInterval(async () => {
+  if (!AGENT_API_KEY) return;
+  try {
+    const base = (process.env.SHOW_RUNNER_URL || "http://127.0.0.1:3003").replace(/\/$/, "");
+    const response = await fetch(`${base}/status`, { headers: { authorization: `Bearer ${AGENT_API_KEY}` }, signal: AbortSignal.timeout(1500) });
+    if (!response.ok) return;
+    const status = await response.json();
+    io.emit("runner:status", { bank: status.bank ?? { enabled: false, seconds: 0, lastWriteAt: null } });
+  } catch {}
+}, 2000);
 
 // ---------------------------------------------------------------------------
 // Agent HTTP routes

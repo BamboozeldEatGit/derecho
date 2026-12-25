@@ -17,6 +17,8 @@ const VOICE_EVENTS = ["voice.queued", "voice.started", "voice.done", "voice.cut"
 const LEVEL_QUIET_MS = 250;
 const LEVEL_MISSING_MS = 700;
 const TICK_MS = 33;
+const ATTACK_MS = 60;
+const RELEASE_MS = 200;
 
 export interface CrewVoiceState {
   speaking: "cheif" | "gale" | null;
@@ -31,6 +33,7 @@ export function useCrewVoice(): { voice: CrewVoiceState; levels: { cheif: number
   const [levels, setLevels] = useState({ cheif: 0, gale: 0 });
   const raw = useRef({ cheif: { v: 0, at: 0 }, gale: { v: 0, at: 0 } });
   const speakingRef = useRef<{ who: string | null; since: number }>({ who: null, since: 0 });
+  const levelTickAt = useRef(0);
 
   useEffect(() => {
     const s: Socket = io(SOCKET_URL, { transports: ["websocket", "polling"] });
@@ -61,6 +64,8 @@ export function useCrewVoice(): { voice: CrewVoiceState; levels: { cheif: number
     // Levels at ~30 fps: the real reading while it is fresh, else the approximation while that character speaks.
     const tick = setInterval(() => {
       const now = Date.now();
+      const dt = levelTickAt.current ? Math.min(100, Math.max(1, now - levelTickAt.current)) : TICK_MS;
+      levelTickAt.current = now;
       const sp = speakingRef.current;
       const next = { cheif: 0, gale: 0 };
       for (const who of ["cheif", "gale"] as const) {
@@ -70,7 +75,11 @@ export function useCrewVoice(): { voice: CrewVoiceState; levels: { cheif: number
       }
       // Light smoothing (the analyser reading is jittery): a steady ring, no flashing.
       setLevels((p) => {
-        const sm = { cheif: p.cheif + (next.cheif - p.cheif) * 0.4, gale: p.gale + (next.gale - p.gale) * 0.4 };
+        const ease = (current: number, target: number) => {
+          const tau = target > current ? ATTACK_MS : RELEASE_MS;
+          return current + (target - current) * (1 - Math.exp(-dt / tau));
+        };
+        const sm = { cheif: ease(p.cheif, next.cheif), gale: ease(p.gale, next.gale) };
         if (next.cheif === 0 && sm.cheif < 0.01) sm.cheif = 0;
         if (next.gale === 0 && sm.gale < 0.01) sm.gale = 0;
         return Math.abs(p.cheif - sm.cheif) < 0.003 && Math.abs(p.gale - sm.gale) < 0.003 ? p : sm;

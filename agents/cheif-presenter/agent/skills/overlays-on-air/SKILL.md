@@ -58,6 +58,9 @@ Taking the air:
 2. Hide or replace any editorial overlay that no longer matches what you will say.
 3. Then drive as normal.
 
+## Map tools and pointing
+`radar_view`, `split_view`, `spc_view` and `crew_point` move the picture, not a tab: they go through the hub's shared view (every output agrees) and never touch the data overlays. Formats, worked examples and what each refusal means are in scenes-and-tabs ("Moving the picture"). `crew_point` stages the crew's point props in the tab you give and takes it when your line starts. Every refusal: keep talking, do not retry.
+
 ## Idempotency keys
 - Send an `idempotencyKey` with every command that changes state (`tab.stage`, `tab.clear`, `tab.go`, `live.patch`, `live.hide`, `obs.scene`).
 - One new key per intended action, for example `cheif-20261219T2245Z-lt-01`. Reuse the same key only to retry that same action after a timeout or a 429, so it cannot run twice. The hub remembers keys for 10 minutes and returns the earlier result for a repeat.

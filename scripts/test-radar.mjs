@@ -857,8 +857,18 @@ const readyPromise = new Promise((resolve) => {
 
 await readyPromise;
 
-// Give the hub time to fetch the overlay schema from Next.js (retries every 10s)
-await new Promise((r) => setTimeout(r, 15000));
+// Give the hub time to fetch the overlay schema from Next.js (it retries every 10 s). Wait until the
+// hub has it rather than a fixed 15 s: on a slow machine `next start` serves its first route late
+// and the checks below then failed on timing alone. Still at most 90 s; the checks are unchanged.
+{
+  const t0 = Date.now();
+  await new Promise((r) => setTimeout(r, 5000));
+  while (Date.now() - t0 < 90_000) {
+    const r = await fetch(`http://localhost:${HUB_PORT}/agent/command`, { method: "POST", headers: { Authorization: `Bearer ${AGENT_API_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify({ command: "overlays.list" }) }).then((x) => x.json()).catch(() => null);
+    if ((r?.overlays ?? []).some((o) => o.id === "radar")) break;
+    await new Promise((res) => setTimeout(res, 1000));
+  }
+}
 
 async function hubReq(path, opts = {}) {
   const url = `http://localhost:${HUB_PORT}${path}`;

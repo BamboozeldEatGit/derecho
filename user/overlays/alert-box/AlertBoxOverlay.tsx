@@ -1,23 +1,25 @@
 "use client";
 
-// New alert box (Figma section 65:3683, component set 65:3944). Top centre,
-// y 54, min width 560 (hugs wider content): a 36 px icon tile in the alert's
+// New alert box (Figma section 65:3683, component set 65:3944). Top left,
+// directly under the alert counter chips and left-aligned with them (Hussain,
+// 2026-12-22, "alert-box-top-left": x 96, y 98 = chips at y 54, 32 px high,
+// 12 px gap), min width 560 (hugs wider content): a 36 px icon tile in the alert's
 // official NWS colour (emergencies: #E724AB) with a black icon (white on dark
 // NWS colours), the NWS alert name in the alert colour (Medium
 // 20, Figma 96:3419), the place in white (Regular 48, one line), then an "Until <time>
 // <zone>" chip and one NWS tag chip (20% alert tint, alert-colour text).
 // It shows the most severe queued new warning from the alert sync, one at a
-// time. Motion (65:5017): enters sliding down from above the top edge with a
-// fade, exits sliding up with a fade; the next alert follows the exit.
+// time. Motion (65:5017, adapted to the top-left spot): enters sliding in from
+// the left with a fade, exits sliding back out to the left with a fade; the
+// next alert follows the exit. It never crosses the counter above it.
 // On the dark surface (name, tag text, texture) dark NWS colours are lightened
 // just enough to read at 4.5:1 (alertPalette in lib/overlays/format.mjs).
 // Texture (Figma 96:3419): a dot matrix in the alert colour on the right of
 // the box, fading out diagonally toward the left and top, clipped to the
 // box radius, behind the content. Static.
-// It never covers the counter: when the counter reaches under it, the box
-// drops below the counter (still top centre). Nothing to show: nothing drawn.
+// It sits below the counter, so it never covers it. Nothing to show: nothing drawn.
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import type { AnimationPhase } from "@/user/overlays/registry";
 import Stage1080 from "@/user/overlays/shared/Stage1080";
@@ -46,9 +48,12 @@ export interface BoxContent {
   icon: string | null;
 }
 
-export const BOX_TOP = 54;
-/** Below the 32 px counter with a 16 px gap, when the counter reaches under the box. */
-export const BOX_TOP_BELOW_COUNTER = 54 + 32 + 16;
+/** Under the counter chips (y 54, 32 px high) with a 12 px gap. */
+export const BOX_TOP = 54 + 32 + 12;
+/** Left-aligned with the counter chips (title safe). */
+export const BOX_LEFT = 96;
+/** How far the box travels in from the left as it enters (and back out as it exits). */
+export const BOX_TRAVEL = 64;
 export const BOX_MAX_WIDTH = 1120;
 const PAD = 24;
 /** Dot-matrix texture on the right of the box (Figma 96:3419): 10 px pitch, 8 px cells. */
@@ -127,7 +132,7 @@ export function AlertBoxCard({ box, place }: { box: BoxContent; place: string | 
 export function AlertBoxView({ box, place, top = BOX_TOP, stale }: { box: BoxContent | null; place: string | null; top?: number; stale: boolean }) {
   if (!box) return <div data-overlay="alert-box" data-empty="true" />;
   return (
-    <div data-overlay="alert-box" data-stale={stale ? "true" : "false"} style={{ position: "absolute", left: 0, width: 1920, top, display: "flex", justifyContent: "center", ...(stale ? STALE_STYLE : null) }}>
+    <div data-overlay="alert-box" data-stale={stale ? "true" : "false"} style={{ position: "absolute", left: BOX_LEFT, top, display: "flex", justifyContent: "flex-start", ...(stale ? STALE_STYLE : null) }}>
       <AlertBoxCard box={box} place={place} />
     </div>
   );
@@ -158,26 +163,8 @@ export default function AlertBoxOverlay({ phase }: { phase?: AnimationPhase }) {
   const state = dataState(data);
   const box = phase === "leaving" ? null : (boxContent(data) as BoxContent | null);
   const { place, measureRef } = usePlaceFit(box?.places ?? []);
-  const [top, setTop] = useState(BOX_TOP);
-  const cardRef = useRef<HTMLDivElement | null>(null);
+  const top = BOX_TOP;
 
-  // Stay clear of the alert counter (same page): drop below it on overlap.
-  useEffect(() => {
-    const check = () => {
-      const counter = document.querySelector('[data-overlay="alert-counter"]') as HTMLElement | null;
-      const card = cardRef.current?.firstElementChild as HTMLElement | null;
-      if (!counter || !card || counter.childElementCount === 0) return setTop(BOX_TOP);
-      const a = counter.getBoundingClientRect();
-      const b = card.getBoundingClientRect();
-      const scale = b.width / (card.offsetWidth || b.width || 1);
-      setTop(a.right + 24 * scale > b.left ? BOX_TOP_BELOW_COUNTER : BOX_TOP);
-    };
-    check();
-    const t = setInterval(check, 500);
-    return () => clearInterval(t);
-  }, [box?.id]);
-
-  const lift = -(top + 260);
   return (
     <Stage1080>
       <div ref={measureRef} aria-hidden style={{ position: "absolute", visibility: "hidden", left: 0, top: 0, fontSize: 48, fontWeight: 400, letterSpacing: "-0.96px", whiteSpace: "nowrap" }}>
@@ -192,12 +179,11 @@ export default function AlertBoxOverlay({ phase }: { phase?: AnimationPhase }) {
           {box && (
             <motion.div
               key={box.id}
-              ref={cardRef}
-              initial={{ y: lift, opacity: 0 }}
-              animate={{ y: 0, opacity: 1, top }}
-              exit={{ y: lift, opacity: 0, transition: { duration: 0.4, ease: [0.4, 0, 1, 1] } }}
+              initial={{ x: -BOX_TRAVEL, opacity: 0 }}
+              animate={{ x: 0, opacity: 1 }}
+              exit={{ x: -BOX_TRAVEL, opacity: 0, transition: { duration: 0.4, ease: [0.4, 0, 1, 1] } }}
               transition={{ duration: 0.6, ease: [0, 0, 0.2, 1] }}
-              style={{ position: "absolute", left: 0, width: 1920, top, display: "flex", justifyContent: "center" }}
+              style={{ position: "absolute", left: BOX_LEFT, top, display: "flex", justifyContent: "flex-start" }}
             >
               <AlertBoxCard box={box} place={place} />
             </motion.div>

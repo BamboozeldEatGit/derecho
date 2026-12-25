@@ -16,8 +16,14 @@ export default defineTool({
     alertId: z.string().optional().describe("The NWS alert id this line reads, from the show runner message or alert_facts"),
     alertIds: z.array(z.string()).max(20).optional().describe("Every NWS alert id a line covers when it is about more than one alert (a wrap-up or recap); its places and times are checked against all their fact sheets"),
     takeTab: z.string().optional().describe("A preview tab to take live when this line starts (stage it first with overlay_stage)"),
+    lines: z
+      .array(z.object({ text: z.string().min(1).max(600), speaker: z.enum(["cheif", "gale"]).optional(), alertId: z.string().optional(), alertIds: z.array(z.string()).max(20).optional(), priority: z.enum(["normal", "urgent"]).optional() }))
+      .max(8)
+      .optional()
+      .describe("Lines that must air right after text, in order, as one locked sequence (a handoff and its answer, a list, a Q&A, a warning and its safety action). Nothing is inserted between them; only a new warning can cut in. Example: text \"Three things to watch tonight.\", lines [{text:\"One, ...\"},{text:\"Two, ...\"},{text:\"Three, ...\"}]"),
+    sequenceKind: z.enum(["handoff", "list", "qa", "warning", "recap", "reentry", "custom"]).optional().describe("What the sequence is (with lines)"),
   }),
-  async execute({ text, priority, alertId, alertIds, takeTab }) {
-    return speakLine({ speaker: SPEAKER, command: agentHubCommand }, { text, priority: priority ?? "normal", alertId, alertIds, takeTab });
+  async execute({ text, priority, alertId, alertIds, takeTab, lines, sequenceKind }) {
+    return speakLine({ speaker: SPEAKER, command: agentHubCommand }, { text, priority: priority ?? "normal", alertId, alertIds, takeTab, lines, sequenceKind });
   },
 });

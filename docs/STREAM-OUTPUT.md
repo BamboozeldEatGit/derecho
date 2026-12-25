@@ -16,7 +16,7 @@ registered in `user/overlays/registry.ts`. Positions are Figma pixels on the
 | `radar` | data | Derecho radar (docs/RADAR.md): MRMS reflectivity over an OpenFreeMap basemap (towns, roads, borders), warning polygons, "Updated" label bottom left, map credit bottom right | full frame, lowest |
 | `bug` | data | Stream bug: the Derecho mark, then a text slot that rolls between the wordmark and the local time where the most severe weather is (4 s each, 0.5 s roll). Mark only while the lower third is up. Prop `variant`: Default, White (busy footage), Ink (bright skies, snow, daylight), Mark only. | x 96, bottom y 1004 |
 | `alert-counter` | data | The 3 most severe active alert types nationwide, in chips of each event's official NWS colour with black (or, on dark colours, white) text ("1 Tornado Warning", "4 Flash Flood Warnings"); see **Alert colours** below. Hidden when nothing is active. | x 96, y 54 |
-| `alert-box` | data | New alert box: drops in from the top when a new Tornado / Severe Thunderstorm / Flash Flood Warning (or an emergency) is issued. Alert name, place, until time and one NWS tag. One at a time, most severe first. Drops below the counter if the counter reaches under it. | top centre, y 54 |
+| `alert-box` | data | New alert box: slides in from the left, directly under the alert counter chips, when a new Tornado / Severe Thunderstorm / Flash Flood Warning (or an emergency) is issued. Alert name, place, until time and one NWS tag. One at a time, most severe first. Never covers the counter. | top left, x 96, y 98 |
 | `lower-third` | editorial | One-line story bar: topic tile, headline, place and local time. Props `headline`, `details` (place), `alertType` (NWS name; the tile takes that event's NWS colour only while that alert type is active), `icon`, `timeZone`, `showTime`. | x 152–1824, y 952 |
 
 There is no ticker yet: it has no Figma design.
@@ -64,7 +64,7 @@ tiers drew all three the same orange. Helpers live in `lib/overlays/format.mjs`
 | Where | What |
 |---|---|
 | top left, x 96, y 54–86 | alert counter |
-| top centre, from y 54 (or below the counter) | new alert box |
+| top left, x 96, from y 98 (12 px under the counter chips) | new alert box |
 | bottom left, x 96, y 964–1004 | stream bug |
 | bottom left, x 16, y ≈ 1035–1064 | radar "Updated" label (radar only) |
 | x 136–1824, y 952–1016 | lower third |

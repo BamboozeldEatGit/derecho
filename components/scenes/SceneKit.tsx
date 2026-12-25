@@ -20,26 +20,90 @@ export const GRID_H = 316; // Figma: 856x316 at y 118 and y 450
 export const RIGHT_X = SAFE_X + HALF_W + GAP; // 968
 
 /** The scene page itself: forest canvas, 1920x1080 stage scaled to the window. */
-export function SceneStage({ children, transparent = false, testId }: { children: ReactNode; transparent?: boolean; testId?: string }) {
+export function SceneStage({ children, transparent = false, testId, grid = false }: { children: ReactNode; transparent?: boolean; testId?: string; grid?: boolean }) {
   useEffect(() => {
     document.documentElement.style.background = transparent ? "transparent" : COLOR.forest;
     document.body.style.background = transparent ? "transparent" : COLOR.forest;
   }, [transparent]);
   return (
     <div data-scene={testId} className="fixed inset-0 overflow-hidden" style={{ background: transparent ? "transparent" : COLOR.forest }}>
-      <Stage1080>{children}</Stage1080>
+      <Stage1080>
+        {grid && !transparent ? <DotGridBackground /> : null}
+        {children}
+      </Stage1080>
     </div>
   );
 }
 
+/** A panel: neutral/925 surface, 1 px neutral/800 border (drawn over the content, inside the edge), radius 12. */
 export function Panel({ x, y, w, h, children, style, testId }: { x: number; y: number; w: number; h: number; children?: ReactNode; style?: CSSProperties; testId?: string }) {
   return (
     <div
       data-panel={testId}
       className="absolute overflow-hidden"
-      style={{ left: x, top: y, width: w, height: h, borderRadius: PANEL_RADIUS, background: COLOR.surface, isolation: "isolate", ...style }}
+      style={{ left: x, top: y, width: w, height: h, borderRadius: PANEL_RADIUS, background: COLOR.surface, isolation: "isolate", transition: `left 600ms ${EASE_STD}, top 600ms ${EASE_STD}, width 600ms ${EASE_STD}, height 600ms ${EASE_STD}`, ...style }}
     >
       {children}
+      <div data-panel-border className="absolute inset-0 pointer-events-none" style={{ borderRadius: PANEL_RADIUS, border: `1px solid ${COLOR.border}`, zIndex: 40 }} />
+    </div>
+  );
+}
+
+const EASE_STD = "cubic-bezier(0.4, 0, 0.2, 1)";
+
+/**
+ * The scene background: a very subtle dot-matrix grid that turns slowly (one
+ * turn in 12 minutes). It sits under everything, so the panels (opaque) cover
+ * it: it shows only on the empty forest around them, never over a radar map or
+ * a camera. Square cells like the overlays' dot matrix; no glow, no flashing.
+ */
+export function DotGridBackground({ opacity = 0.07, pitch = 28, cell = 3 }: { opacity?: number; pitch?: number; cell?: number }) {
+  const size = 2400; // covers the 1920x1080 frame at any angle (diagonal 2203)
+  return (
+    <div data-dot-grid className="absolute pointer-events-none" style={{ left: 0, top: 0, width: 1920, height: 1080, overflow: "hidden", zIndex: 0 }}>
+      <svg
+        width={size}
+        height={size}
+        className="derecho-dot-grid"
+        style={{ position: "absolute", left: (1920 - size) / 2, top: (1080 - size) / 2, opacity }}
+        aria-hidden
+      >
+        <defs>
+          <pattern id="derecho-dot-grid" width={pitch} height={pitch} patternUnits="userSpaceOnUse">
+            <rect x={(pitch - cell) / 2} y={(pitch - cell) / 2} width={cell} height={cell} fill={COLOR.textPrimary} />
+          </pattern>
+          <radialGradient id="derecho-dot-grid-fade" cx="50%" cy="50%" r="50%">
+            <stop offset="0" stopColor="#fff" stopOpacity="1" />
+            <stop offset="0.75" stopColor="#fff" stopOpacity="0.6" />
+            <stop offset="1" stopColor="#fff" stopOpacity="0" />
+          </radialGradient>
+          <mask id="derecho-dot-grid-mask">
+            <rect width={size} height={size} fill="url(#derecho-dot-grid-fade)" />
+          </mask>
+        </defs>
+        <rect width={size} height={size} fill="url(#derecho-dot-grid)" mask="url(#derecho-dot-grid-mask)" />
+      </svg>
+      <style>{`@keyframes derecho-dot-grid-turn { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+.derecho-dot-grid { transform-origin: 50% 50%; animation: derecho-dot-grid-turn 720s linear infinite; }`}</style>
+    </div>
+  );
+}
+
+/**
+ * A panel's label, bottom left inside the panel (above the radar's own
+ * Updated label row): an optional colour tile (alert colours only, never mint
+ * on a map), the title, and one muted detail line.
+ */
+export function PanelLabel({ title, detail, colour, stale, small = false, bottom = 52 }: { title: string; detail?: string | null; colour?: string | null; stale?: boolean; small?: boolean; bottom?: number }) {
+  return (
+    <div data-panel-label className="absolute flex items-stretch" style={{ left: 16, bottom, maxWidth: "calc(100% - 32px)", opacity: stale ? 0.55 : 1, zIndex: 20 }}>
+      {colour ? <div style={{ width: small ? 6 : 8, background: colour, borderRadius: "6px 0 0 6px", flex: "none" }} /> : null}
+      <div style={{ ...chip, background: COLOR.surface, border: `1px solid ${COLOR.border}`, borderLeft: colour ? "none" : `1px solid ${COLOR.border}`, borderRadius: colour ? "0 6px 6px 0" : 6, padding: small ? "4px 10px" : "8px 14px", minWidth: 0 }}>
+        <div style={{ fontSize: small ? 15 : 22, lineHeight: small ? "20px" : "28px", fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{title}</div>
+        {detail ? (
+          <div style={{ fontSize: small ? 13 : 16, lineHeight: small ? "18px" : "22px", color: COLOR.textMuted, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{detail}</div>
+        ) : null}
+      </div>
     </div>
   );
 }

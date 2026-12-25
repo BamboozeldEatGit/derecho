@@ -108,23 +108,51 @@ side, at least 0.9° tall and wide. No warning with a polygon: the view preset.
 A zoomed radar posts no hub snapshots (they carry the preset's view id; Radar
 Wide's output keeps posting them).
 
-**Split View** (`/scene/split`) — two panels 856×640 at x 96 and x 968, y 118,
-radius 12:
+**Split View** (`/scene/split`) — layouts and panels come from
+`lib/scenes/split-layout.mjs` (shared by the page, the crew overlay and the
+tests), Figma `g8XfnnEMf3jwJkGEzMCWJm` page "Scenes" and Hussain's drafts of
+2026-12-22:
 
-- 2+ warnings with a polygon: the two most severe, a radar zoom on each;
-- 1 warning: the zoom, and in panel B an approved live public camera near it
-  (camera-scout's rules: `allowed` / `allowed_with_attribution` only, terms
-  re-checked, `CAMERAS_AUTO=off` respected, the credit always shown, LIVE only
-  on a fresh frame), else one full-width zoom;
-- no warning: an empty state saying so.
+| Layout | Geometry | When |
+|---|---|---|
+| `two-panel` | A and B 856×640 at x 96 / x 968, y 118; counter chips top left (the overlay); Cheif's orb at home bottom right, over panel B's corner | 2+ warnings, or a presenter's choice |
+| `radar-cam` | one radar panel x 96–1392, y 118–910; right column x 1416–1824 with the crew orb at its top and the camera 408×230 bottom-aligned with the radar (fully off the map) | auto when one warning is in focus and one approved live camera is up |
+| `single` | one full-width zoom | auto only: one warning, no camera |
+| `empty` | an empty state saying there is nothing to show | auto only |
+
+What is in each panel is the hub's view state (`lib/scenes/view-hub.mjs`,
+hub commands `split.view` / `split.state`), so every `/N` page and
+`/streamout` agree and a page opened later gets the current state on
+connect. Sources, first match wins: a presenter's `split_view`, the runner's
+shot plans and map-follow (two warnings named in one line put one in each
+panel; a camera reaction puts the camera in B), then the automatic choice
+(the two most severe warnings; or one warning plus an approved live public
+camera near it, under camera-scout's rules: `allowed` /
+`allowed_with_attribution` only, terms re-checked, `CAMERAS_AUTO=off`
+respected, credit always shown, LIVE only on a fresh frame).
+
+`split_view` (both presenters): `action set|swap|reset`, `panel a|b`,
+`target` one of `warning:<id>`, `place:<town>`, `county:<name, ST>`,
+`state:<name>`, `md:<n>`, `watch:<n>`, `outlook:day1|day2|day3`,
+`camera:<id>` (approved and LIVE in the camera queue only) or `auto`, and
+`layout two-panel|radar-cam|auto`. Refused, with "keep talking, don't
+retry": expired warnings, unknown places, cameras not approved or not live,
+MDs / watches not in effect, and live data during a replay. A presenter's
+choice holds for `SCENE_MIN_SECONDS` against the runner; a new warning always
+wins. A panel whose target goes stale (warning ended, camera left the queue,
+MD / watch expired) falls back to auto by itself.
 
 Each radar panel is the radar component itself (MapLibre, OpenFreeMap
-basemap, MRMS loop, warning outlines, the Updated label bottom left and the
-map credit bottom right inside the panel). Its label, top left: the alert
-colour, the event name exactly as NWS gives it, the areas as NWS lists them
-("Jackson, AL"), and "Until 7:00 PM CT" in the counties' own zone. When the
-areas' zone is not certain (a state split across zones, such as Florida or
-Tennessee, or areas in two zones), the time is left out rather than guessed.
+basemap, MRMS loop, warning outlines, the Updated label and the map credit
+inside the panel). Labels sit small, bottom left inside each panel: the
+alert colour, the event name exactly as NWS gives it, the areas as NWS lists
+them ("Jackson, AL"), and "Until 7:00 PM CT" in the counties' own zone (left
+out when the zone is not certain rather than guessed); a camera's credit; "MD
+1234" / the watch number with SPC's wording. Panels are `#0F1513` cards with
+a 1 px neutral/800 border, no shadow. Empty background areas of Split View,
+Multi-Cam, Outlook and Quiet Weather carry a very subtle, slowly turning
+dot-matrix grid (`DotGridBackground` in `components/scenes/SceneKit.tsx`),
+never over radar or a camera.
 
 **Multi-Cam** (`/scene/multicam`) — up to four approved live camera feeds
 (856×316 at x 96 / 968, y 118 / 450) near the most severe warning, each with
@@ -152,7 +180,40 @@ archived Day 1 issuance current at the replay clock
 never today's; with no replay clock, nothing. If SPC cannot be read: "SPC
 outlook unavailable" and the reason.
 
-The watch-map toggle is **not built** (see Open points).
+Outlook layers (`lib/scenes/spc-layers.mjs`, `components/scenes/OutlookScene.tsx`),
+set by `spc_view` (hub `spc.view`) or the runner's SPC shot plan:
+
+- `day1` (default), `day2`, `day3`: SPC's categorical outlooks (live, or
+  SPC's archive for the replay time);
+- `mds`: active mesoscale discussions, SPC's own `LAT...LON` polygon as a
+  neutral outline with an "MD 1234" label. Live from SPC's MD RSS feed and MD
+  pages (`https://www.spc.noaa.gov/products/spcmdrss.xml`,
+  `.../products/md/mdNNNN.html`, polled every few minutes with
+  `NWS_USER_AGENT`); in a replay only the MDs in effect at the replay clock,
+  from a recorded copy in `test/fixtures/spc` or SPC's MD archive for that
+  year, never today's;
+- `watches`: the NWS Tornado / Severe Thunderstorm Watch messages the alert
+  sync holds (the replay's in a replay), grouped by watch number (VTEC ETN),
+  drawn from their counties' Census shapes in the official NWS watch colours
+  with the number.
+
+`spc_view action focus focus md:<n>|watch:<n>` flies the map to it and opens
+a small card with SPC's exact wording: number, "Concerning", areas affected,
+probability of watch issuance, valid until in the counties' local zone.
+`action clear` closes it. The scene credits "SPC". Mint is never on the map.
+If the program is not on Outlook, `spc_view` asks for it through the scene
+policy.
+
+**Radar moves (`radar_view`).** Both presenters' `radar_view` (hub
+`radar.view`) targets `warning:<id>` (its polygon with padding),
+`place:<town the radar labels>`, `county:<name, ST>`, `state:<name>`,
+`md:<n>`, `watch:<n>`, a preset or `auto`, on Radar Wide, Warning Focus and
+Split View panels only (refused clearly elsewhere). The state lives in the
+hub's view state, not in per-scene registry props, so it reaches the `/N`
+pages. Every move is a fly-to of 900 ms, ease standard (0.4, 0, 0.2, 1), no
+bounce (`lib/scenes/fly.mjs`), on the radar and the Outlook map alike.
+Places come from `lib/scenes/geo-index.mjs` (Census counties and states, the
+radar's own place labels); nothing is geocoded or guessed.
 
 **Quiet Weather** (`/scene/quiet`) — the national radar loop with no warning
 outlines, and a **Next risk day** card (x 96, y 118): the first of SPC's Day 2
@@ -200,8 +261,10 @@ on program is not switched again, and every refusal (403, 409 with the
 Multi-Cam fallback, 502, 503) says to keep talking and not retry. Without a
 scene it reads the program scene (hub `obs.program`). The Derecho stinger is
 the default transition, so it plays on every switch; there is no separate
-transition command. The presenters' instructions and skills are not changed in this PR;
-the proposed text is in the PR description.
+transition command. Besides `obs_scene`, both presenters have `radar_view`,
+`spc_view`, `split_view` and `crew_point` (above, and docs/CREW.md); their
+"You run the broadcast" instructions and the `scenes-and-tabs` /
+`overlays-on-air` skills (approved by Hussain) say when to use each.
 
 ### Scene policy (show runner)
 
@@ -223,6 +286,12 @@ Weather; watches only -> Radar Wide. Never Multi-Cam or Standby.
   program when the runner starts.
 - Nothing while the operator has Agent Mode frozen. `SCENE_POLICY=off` turns it off.
 
+The runner's director (`lib/show-runner/director.mjs`, docs/SHOW-RUNNER.md
+"Shot plans, map-follow and the visual cadence") also asks for scenes and
+moves the maps per spoken line. It goes through the same hold (no switch
+within `SCENE_MIN_SECONDS` of the last unless a warning starts), never
+Standby, Multi-Cam checked by the hub; `SHOT_PLANS=off` turns it off.
+
 ## Data rules
 
 - Nothing on these pages is made up: no data, nothing drawn or an honest
@@ -242,6 +311,9 @@ Weather; watches only -> Radar Wide. Never Multi-Cam or Standby.
 | `lib/scenes/warnings.mjs` | warnings for Split View / Warning Focus: order, labels, zoom boxes, layouts |
 | `lib/scenes/multicam.mjs`, `multicam-server.mjs` | live feed rules, the 2-feed decision, the hub gate |
 | `lib/scenes/outlook.mjs` | SPC categorical parsing, URLs (live / archive), next risk day |
+| `lib/scenes/view-state.mjs`, `view-hub.mjs`, `useViewState.ts` | the hub's view state (radar view, Split View panels, Outlook layer / focus), target parsing, line matching, holds and stale fallback |
+| `lib/scenes/split-layout.mjs` | Split View layouts, geometry and panel resolution |
+| `lib/scenes/spc-layers.mjs`, `geo-index.mjs`, `fly.mjs` | MDs and watches, counties / states / places, the fly-to |
 | `lib/scenes/watchdog.mjs`, `obs-ws.mjs` | Auto Standby state machine, a small obs-websocket client |
 | `components/scenes/*`, `app/scene/*` | the content pages |
 | `app/api/scenes/{outlook,next-risk,cameras}`, `app/api/health` | server routes |
@@ -250,13 +322,9 @@ Weather; watches only -> Radar Wide. Never Multi-Cam or Standby.
 
 ## Open points
 
-- **Watch map** on the Outlook scene: not built. SPC publishes active watches
-  as KMZ parallelograms (`products/watch/ActiveWW.kmz`), and SPC notes that
-  the official watch is its county list; the alert sync carries watches
-  without geometry. Drawing them needs county shapes joined to the watch's
-  county codes.
 - **`/N` with OBS authentication**: the `/N` page connects to OBS without a
   password. Proposed (not done, to keep the page as it is): fall back to the
   hub's `obs:state` scene list (same order) when its own connection fails.
-- **County time zones** in split states (Florida, Tennessee, ...): labels
-  leave the time out there; a county-level zone table would allow it.
+- **County time zones** in split states (Florida, Tennessee, ...): MD and
+  watch cards read the county's zone from `geo-index.mjs`; warning labels
+  still leave the time out when the areas' zone is not certain.

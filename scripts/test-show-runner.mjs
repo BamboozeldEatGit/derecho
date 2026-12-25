@@ -310,6 +310,7 @@ console.log("\n2. Runner on the replay: Cheif-only warnings, Gale handoff, routi
   const gale = await createStubEve("gale", { mode: "auto", turnMs: 5 });
   const onAirCalls = [];
   const runner = createShowRunner({
+      director: "off", // shot plans and map-follow have their own section (lib/show-runner/director.mjs)
       lookahead: false, // these sections test the timer/silence-threshold mode (section 12 tests continuous talk)
       bridgePool: false,
     eve: { cheif: createEveLink({ name: "cheif-presenter", url: cheif.url }), gale: createEveLink({ name: "gale-presenter", url: gale.url }) },
@@ -455,6 +456,7 @@ console.log("\n3. Briefings: urgent vs queued ordering, warning-class to Cheif, 
   const onAirCalls = [];
   const cheifLink = createEveLink({ name: "cheif-presenter", url: cheif.url, now: () => t });
   const runner = createShowRunner({
+      director: "off", // shot plans and map-follow have their own section (lib/show-runner/director.mjs)
       lookahead: false, // these sections test the timer/silence-threshold mode (section 12 tests continuous talk)
       bridgePool: false,
     eve: { cheif: cheifLink, gale: createEveLink({ name: "gale-presenter", url: gale.url, now: () => t }) },
@@ -749,6 +751,8 @@ console.log("\n6. Cheif's queue: severity order, one line per warning, ends, spo
     const met = fakeLink("gale-meteorologist");
     const recap = { mode: "replay", counts: [{ label: "Tornado Warning", count: 1 }], active: [{ id: "w", event: "Tornado Warning", counties: ["Marion County, Tennessee"] }, { id: "tw", event: "Tornado Watch", counties: ["Brevard County, Florida"] }], recentlyEnded: [] };
     const runner = createShowRunner({
+      director: "off", // shot plans and map-follow have their own section (lib/show-runner/director.mjs)
+      sequences: false, // the front-line handoff path (SHOW_RUNNER_SEQUENCES=off); section 13 tests handoffs as locked sequences
       lookahead: false, // these sections test the timer/silence-threshold mode (section 12 tests continuous talk)
       bridgePool: false,
       eve: { cheif, gale },
@@ -966,6 +970,7 @@ console.log("\n7. Restarts: the runner keeps what it announced (rehearsal v2: 4 
   const link = (name) => ({ name, sent: [], send: async function (m) { this.sent.push(m); return { ok: true }; }, poll: async () => ({ ok: true }), isIdle: () => true, status: () => ({}) });
   const makeRunner = (store, recap = recapBody) => {
     const r = createShowRunner({
+      director: "off", // shot plans and map-follow have their own section (lib/show-runner/director.mjs)
       eve: { cheif: link("cheif"), gale: link("gale") },
       now: () => wall,
       mergeMs: 5,
@@ -1181,6 +1186,8 @@ console.log("\n8. No dead air: silence timer, filler rotation and grounding, war
     const gale = fakeLink("gale");
     const v = { ...voice };
     const runner = createShowRunner({
+      director: "off", // shot plans and map-follow have their own section (lib/show-runner/director.mjs)
+      sequences: false, // the front-line handoff path (SHOW_RUNNER_SEQUENCES=off); section 13 tests handoffs as locked sequences
       lookahead: false, // these sections test the timer/silence-threshold mode (section 12 tests continuous talk)
       bridgePool: false,
       eve: { cheif, gale },
@@ -1429,6 +1436,7 @@ console.log("\n9. Camera cut queue: add, dedupe, expire, kill switch, replay, cu
   const cheif = fakeLink("cheif");
   const gale = fakeLink("gale");
   const runner = createShowRunner({
+      director: "off", // shot plans and map-follow have their own section (lib/show-runner/director.mjs)
       lookahead: false, // these sections test the timer/silence-threshold mode (section 12 tests continuous talk)
       bridgePool: false,
     eve: { cheif, gale },
@@ -1659,6 +1667,8 @@ console.log("\n12. Continuous talk: bridges at handoffs, stalled turns, look-ahe
     let onAir = "gale";
     const voice = { mode: "live", current: null, queue: [] };
     const runner = createShowRunner({
+      director: "off", // shot plans and map-follow have their own section (lib/show-runner/director.mjs)
+      sequences: false, // the front-line handoff path (SHOW_RUNNER_SEQUENCES=off); section 13 tests handoffs as locked sequences
       eve: { cheif, gale },
       now: () => t,
       mergeMs: 10,
@@ -2026,6 +2036,7 @@ async function simulateShow({ minutes, llmMs, tor, svr, recap, nextRisk }) {
   const cheif = mkPresenter("cheif");
   const gale = mkPresenter("gale");
   runner = createShowRunner({
+    director: "off", // shot plans and map-follow have their own section (lib/show-runner/director.mjs)
     eve: { cheif: cheif.link, gale: gale.link },
     now: () => t,
     log: (m) => logs.push(m),
@@ -2073,6 +2084,225 @@ async function simulateShow({ minutes, llmMs, tor, svr, recap, nextRisk }) {
   let rep = 0;
   for (let i = 0; i < bridgeSaid.length; i++) for (let j = i + 1; j < bridgeSaid.length; j++) if (bridgeSaid[j][1] === bridgeSaid[i][1] && bridgeSaid[j][0] - bridgeSaid[i][0] < 300_000) rep++;
   return { gaps, logs, handoffs, lines: linesCount, bridgeTexts, galeWarningLines, warningsRead, bridgeRepeatWithin10Min: rep };
+}
+
+// ---------------------------------------------------------------------------
+console.log("\n13. Locked sequences in the runner: re-entry after a cut, the bank as one sequence, tool lists in every cue, handoff and handback");
+{
+  const { BRIDGE_LINES, HANDOFF_LINES } = await import("../lib/show-runner/policy.mjs");
+  const { createSegmentBank } = await import("../lib/show-runner/segment-bank.mjs");
+  const tor = clone(allEvents.find((e) => e.type === "alert.new" && e.event === "Tornado Warning" && e.areas.includes("Marion, TN")));
+  const recap = {
+    mode: "live",
+    syncClock: "Mon 2026-12-14 4:00 PM CST (UTC-06:00)",
+    counts: [{ label: "Tornado Warning", count: 1 }, { label: "Tornado Watch", count: 1 }],
+    active: [
+      { id: tor.id, event: "Tornado Warning", counties: ["Marion County, Tennessee"], until: "4:45 PM Central", expiresAt: "Mon 2026-12-14 4:45 PM CST (UTC-06:00)", willBeNear: [] },
+      { id: "tw", event: "Tornado Watch", watchNumber: 612, counties: ["Marion County, Tennessee", "Grundy County, Tennessee"], until: "9:00 PM Central", expiresAt: "Mon 2026-12-14 9:00 PM CST (UTC-06:00)", willBeNear: [] },
+    ],
+    recentlyEnded: [],
+    inEffect: [],
+  };
+  const fakeLink = (name) => {
+    const l = { name, sent: [], idle: true, send: async (m, o = {}) => (l.sent.push({ m, o, body: (() => { try { return parseMessage(m).body; } catch { return null; } })() }), { ok: true }), poll: async () => ({ ok: true }), isIdle: () => l.idle, status: () => ({}) };
+    return l;
+  };
+  // Modeled on section 12's mk(), with sequences on (the default) and a hub that takes voice.sequence.
+  const mk = (over = {}) => {
+    let t = 3_000_000;
+    const calls = [];
+    const logs = [];
+    const cheif = fakeLink("cheif");
+    const gale = fakeLink("gale");
+    let onAir = "gale";
+    const voice = { mode: "live", current: null, queue: [] };
+    const runner = createShowRunner({
+      director: "off",
+      scenePolicy: "off",
+      eve: { cheif, gale },
+      now: () => t,
+      mergeMs: 10,
+      log: (m) => logs.push(m),
+      setTimer: () => 0,
+      clearTimer: () => {},
+      switchOnAir: async (sp) => (calls.push(["onAir", sp]), (onAir = sp), { ok: true, onAir: sp }),
+      hub: async (command, args, o = {}) => {
+        calls.push([command, args, !!o.admin]);
+        if (command === "alerts.recap") return { ok: true, status: 200, body: { ok: true, ...recap } };
+        if (command === "voice.status") return { ok: true, status: 200, body: { ok: true, ...voice } };
+        if (command === "voice.template") return { ok: true, status: 200, body: { ok: true, id: "v-tpl", spokenText: "template" } };
+        if (command === "voice.speak" && args.speaker !== onAir) return { ok: false, status: 409, body: { ok: false, error: `${args.speaker} is not on air` } };
+        if (command === "voice.sequence") return { ok: true, status: 200, body: { ok: true, id: args.id, kind: args.kind, lines: args.lines.map((l, i) => ({ id: `${args.id}.${i + 1}`, speaker: l.speaker })) } };
+        if (command === "alerts.fact") return { ok: false, status: 404, body: { ok: false } };
+        return { ok: true, status: 200, body: { ok: true, id: args?.id ?? "v1" } };
+      },
+      ...over,
+    });
+    runner.setOnAir("gale");
+    return { runner, cheif, gale, calls, logs, voice, adv: (ms) => (t += ms), now: () => t, onAir: () => onAir };
+  };
+  const seqCalls = (calls, kind) => calls.filter((c) => c[0] === "voice.sequence" && (!kind || c[1].kind === kind));
+  const speaks = (calls) => calls.filter((c) => c[0] === "voice.speak").map((c) => c[1]);
+  const quiet = { lookahead: false, bridgePool: false, fillers: false, segments: false };
+  const cut = (over = {}) => ({ type: "voice.seq", id: "list-1", kind: "list", state: "cut-by-warning", owner: "gale", lines: 3, playedLines: 1, lineIds: ["list-1.1", "list-1.2", "list-1.3"], lineSpeakers: ["gale", "gale", "gale"], droppedLines: ["list-1.2", "list-1.3"], ...over });
+
+  // a) re-entry after a cut sequence: the presenter on air is cued; the runner speaks itself after 12 s
+  {
+    const { runner, gale, cheif, calls, adv, logs } = mk(quiet);
+    check("re-entry: default wait is 12 s", (await import("../lib/show-runner/runner.mjs")).RUNNER_DEFAULTS.reentryMs === 12_000);
+    const src13 = readFile(join(ROOT, "scripts", "show-runner.mjs"), "utf8");
+    check("sequences and the re-entry wait have env settings in scripts/show-runner.mjs (SHOW_RUNNER_SEQUENCES, SHOW_RUNNER_REENTRY_SECONDS)", /sequences:\s*\(env\.SHOW_RUNNER_SEQUENCES/.test(src13) && /reentryMs:\s*num\(env\.SHOW_RUNNER_REENTRY_SECONDS, 12\)/.test(src13));
+    runner.onAlertEvent(cut());
+    check("re-entry: the cut is logged with what was dropped", logs.some((l) => /seq list-1 kind=list cut-by-warning: 2 line\(s\) dropped/.test(l)), logs.slice(-3));
+    await runner.tick();
+    const cue = gale.sent.at(-1);
+    check("re-entry: Gale (on air, the cut sequence's speaker) is cued once with turnPolicy queue; Cheif gets nothing", gale.sent.length === 1 && cue.o.turnPolicy === "queue" && cheif.sent.length === 0);
+    check("re-entry cue: never resume, ONE speak call with lines[] and sequenceKind reentry, the count dropped, and a tool list", /Do not pick up where it stopped/.test(cue.m) && /sequenceKind "reentry"/.test(cue.m) && /2 line\(s\) were dropped/.test(cue.m) && /Tools that fit: obs_scene .*radar_view .*crew_point/.test(cue.m), cue.m);
+    check("re-entry: nothing of the cut sequence is resumed by the runner", seqCalls(calls).length === 0 && speaks(calls).length === 0);
+    adv(11_000);
+    await runner.tick();
+    check("re-entry: at 11 s the runner still waits for Gale", seqCalls(calls, "reentry").length === 0 && gale.sent.length === 1);
+    adv(1_500);
+    await runner.tick();
+    const rs = seqCalls(calls, "reentry");
+    check("re-entry: after 12 s with no line from Gale, the runner says one itself as a reentry sequence (admin, owner runner, Gale's voice)", rs.length === 1 && rs[0][2] === true && rs[0][1].owner === "runner" && rs[0][1].lines.length === 1 && rs[0][1].lines[0].speaker === "gale" && !/Tornado|until|Warning/.test(rs[0][1].lines[0].text), rs[0]?.[1]);
+    check("re-entry: logged, and said once only", logs.some((l) => /re-entry: no line from gale in 12 s; the runner said one \(queued\)/.test(l)));
+    adv(30_000);
+    await runner.tick();
+    check("re-entry: done after that (no second cue, no second runner line)", seqCalls(calls, "reentry").length === 1 && gale.sent.length === 1);
+  }
+  {
+    const { runner, gale, calls, adv, logs } = mk(quiet);
+    runner.onAlertEvent(cut());
+    await runner.tick();
+    adv(4_000);
+    runner.onAlertEvent({ type: "voice.queued", id: "g-re", speaker: "gale", estMs: 4_000 });
+    await runner.tick();
+    adv(20_000);
+    await runner.tick();
+    check("re-entry: when Gale writes it, the runner says nothing", seqCalls(calls, "reentry").length === 0 && gale.sent.length === 1 && logs.some((l) => /re-entry: gale wrote it/.test(l)));
+  }
+  {
+    const { runner, gale, cheif, calls, adv } = mk(quiet);
+    runner.onAlertEvent(cut({ kind: "reentry", id: "re-1" }));
+    runner.onAlertEvent(cut({ id: "full", droppedLines: [] }));
+    await runner.tick();
+    adv(13_000);
+    await runner.tick();
+    check("re-entry: a cut re-entry, or a cut with nothing dropped, gets no re-entry", gale.sent.length === 0 && cheif.sent.length === 0 && seqCalls(calls).length === 0);
+  }
+  {
+    const { runner, gale, calls, adv, voice } = mk(quiet);
+    runner.onAlertEvent(cut());
+    voice.current = { id: "warn", speaker: "cheif" };
+    await runner.tick();
+    adv(13_000);
+    await runner.tick();
+    check("re-entry: waits while Cheif's warning read is still playing", gale.sent.length === 0 && seqCalls(calls).length === 0);
+    voice.current = null;
+    await runner.tick();
+    check("re-entry: cued once the warning is read", gale.sent.length === 1 && /reentry/.test(gale.sent[0].m));
+  }
+
+  // b) a banked segment airs as one voice.sequence (pre-voiced, back to back)
+  {
+    let bt = 3_000_000;
+    const bank = createSegmentBank({ now: () => bt, minSeconds: 2, targetSeconds: 40 });
+    const audio = (ms) => ({ audioBase64: Buffer.from("x").toString("base64"), mime: "audio/wav", durationMs: ms });
+    bank.add({ id: "b1", speaker: "gale", kind: "outlook", mode: "live", lines: [{ text: "Bank line one.", audio: audio(8_000), durationMs: 8_000 }, { text: "Bank line two.", audio: audio(8_000), durationMs: 8_000 }, { text: "Bank line three.", audio: audio(8_000), durationMs: 8_000 }] });
+    const { runner, calls, logs } = mk({ ...quiet, segmentBank: bank, now: () => bt });
+    await runner.tick();
+    const bs = seqCalls(calls, "bank");
+    check("bank: the segment airs as ONE voice.sequence kind bank (id bank-<segment>, admin, owner runner)", bs.length === 1 && bs[0][1].id === "bank-b1" && bs[0][2] === true && bs[0][1].owner === "runner", bs.map((c) => c[1].id));
+    check("bank: all three lines in order, each with its pre-voiced audio (no TTS again)", bs[0]?.[1].lines.map((l) => l.text).join("|") === "Bank line one.|Bank line two.|Bank line three." && bs[0][1].lines.every((l) => l.speaker === "gale" && l.preSynthesized?.audioBase64));
+    check("bank: no single voice.speak lines for it", speaks(calls).length === 0 && bank.list().length === 0 && logs.some((l) => /seq bank-b1 kind=bank lines=3 queued/.test(l)));
+  }
+
+  // c) handoff with sequences on: Gale's toss and Cheif's answer as one locked sequence, gate all
+  let warnCue = null;
+  {
+    const { runner, cheif, gale, calls } = mk(quiet);
+    runner.onAlertEvent(tor);
+    await runner.flushBatch();
+    const hs = seqCalls(calls, "handoff");
+    const iSeq = calls.findIndex((c) => c[0] === "voice.sequence" && c[1].kind === "handoff");
+    const iAir = calls.findIndex((c) => c[0] === "onAir" && c[1] === "cheif");
+    check("handoff: one voice.sequence kind handoff, gate all, admin, before the air goes to Cheif", hs.length === 1 && hs[0][1].gate === "all" && hs[0][2] === true && iSeq >= 0 && iAir > iSeq, calls.map((c) => c[0] + ":" + (c[1]?.kind ?? c[1]?.speaker ?? c[1])));
+    check("handoff: lines are Gale's toss then Cheif's answer", hs[0]?.[1].lines.map((l) => `${l.speaker}:${l.text}`).join("|") === `gale:${HANDOFF_LINES.warning}|cheif:${BRIDGE_LINES.warning}`, hs[0]?.[1].lines);
+    check("handoff: no separate front lines (handoff voice.speak / bridge) when the sequence is queued", !speaks(calls).some((s) => s.handoff));
+    check("handoff: Cheif is woken once, and told the bridge is on air", cheif.sent.length === 1 && cheif.sent[0].body?.handoff?.bridge === BRIDGE_LINES.warning);
+    check("handoff: Gale gets the off-air note with her line", gale.sent.some((s) => s.body?.type === "handoff" && s.o.turnPolicy === "steer"));
+    warnCue = cheif.sent[0];
+  }
+  {
+    // the sequence refused (voice.sequence answers 503): the old front lines still carry the handoff
+    const calls2 = [];
+    const { runner } = mk({ ...quiet, hub: async (command, args, o = {}) => {
+      calls2.push([command, args, !!o.admin]);
+      if (command === "voice.sequence") return { ok: false, status: 503, body: { ok: false, error: "voice off" } };
+      if (command === "alerts.recap") return { ok: true, status: 200, body: { ok: true, ...recap } };
+      if (command === "voice.status") return { ok: true, status: 200, body: { ok: true, mode: "live", current: null, queue: [] } };
+      if (command === "alerts.fact") return { ok: false, status: 404, body: { ok: false } };
+      return { ok: true, status: 200, body: { ok: true, id: args?.id ?? "v1" } };
+    } });
+    runner.onAlertEvent(tor);
+    await runner.flushBatch();
+    const sp = speaks(calls2);
+    check("handoff: a refused sequence falls back to Gale's front line and Cheif's bridge", sp.some((s) => s.speaker === "gale" && s.handoff && s.text === HANDOFF_LINES.warning) && sp.some((s) => s.speaker === "cheif" && s.text === BRIDGE_LINES.warning));
+  }
+
+  // d) handback with sequences on: Cheif's toss and Gale's answer, gate normal, then Gale's cue
+  let handbackCue = null;
+  {
+    const { runner, gale, calls, adv, onAir } = mk({ ...quiet, handbackMs: 8_000 });
+    runner.setOnAir("cheif");
+    runner.onAlertEvent(tor);
+    await runner.flushBatch();
+    runner.onAlertEvent({ type: "voice.queued", id: "c1", speaker: "cheif", alertId: tor.id, alertKey: tor.key });
+    await runner.tick();
+    runner.onAlertEvent({ type: "voice.started", id: "c1", speaker: "cheif" });
+    runner.onAlertEvent({ type: "voice.done", id: "c1", speaker: "cheif" });
+    adv(9_000);
+    await runner.tick();
+    const hb = seqCalls(calls, "handback");
+    const iSeq = calls.findIndex((c) => c[0] === "voice.sequence" && c[1].kind === "handback");
+    const iAir = calls.findIndex((c) => c[0] === "onAir" && c[1] === "gale");
+    check("handback: one voice.sequence kind handback, gate normal, before the air goes to Gale", hb.length === 1 && hb[0][1].gate === "normal" && iSeq >= 0 && iAir > iSeq && onAir() === "gale");
+    check("handback: lines are Cheif's 'Gale, back to you.' then Gale's 'Thanks, Cheif.'", hb[0]?.[1].lines.map((l) => `${l.speaker}:${l.text}`).join("|") === `cheif:${HANDOFF_LINES.handback}|gale:${BRIDGE_LINES.handback}`, hb[0]?.[1].lines);
+    check("handback: no separate handback / bridge voice.speak lines", !speaks(calls).some((s) => /^runner-(handback|bridge)-/.test(s.id ?? "")));
+    handbackCue = gale.sent.at(-1);
+    check("handback: Gale's cue (queued) says the bridge is already on air, don't repeat it", handbackCue?.o.turnPolicy === "queue" && handbackCue?.body?.handback?.bridge === BRIDGE_LINES.handback && /don't repeat/.test(handbackCue?.body?.handback?.bridgeNote ?? ""), handbackCue?.body);
+  }
+
+  // e) a tool list in every cue: every message that asks a presenter to speak carries tools (structured cues) or "Tools that fit" (plain cues)
+  {
+    const sentAll = [];
+    // warning wake, handback cue (above), and a look-ahead run and filler run of a quiet stretch
+    if (warnCue) sentAll.push(["warning", warnCue]);
+    if (handbackCue) sentAll.push(["handback", handbackCue]);
+    {
+      const { runner, gale, adv } = mk({ bridgePool: false, segments: false, fillers: false, lookahead: true });
+      for (let i = 0; i < 12; i++) { adv(5_000); await runner.tick(); }
+      for (const s of gale.sent) sentAll.push(["lookahead", s]);
+    }
+    {
+      const { runner, gale, adv } = mk({ bridgePool: false, segments: false, lookahead: false, fillers: true });
+      for (let i = 0; i < 30; i++) { adv(5_000); await runner.tick(); }
+      for (const s of gale.sent) sentAll.push(["filler", s]);
+    }
+    {
+      const { runner, gale } = mk(quiet);
+      runner.onAlertEvent(cut());
+      await runner.tick();
+      for (const s of gale.sent) sentAll.push(["reentry", s]);
+    }
+    const cues = sentAll.filter(([, s]) => !(s.body && s.body.type === "handoff"));
+    const kinds = new Set(cues.map(([k]) => k));
+    check("tool lists: cues seen for warning, handback, look-ahead, filler and re-entry", ["warning", "handback", "lookahead", "filler", "reentry"].every((k) => kinds.has(k)), [...kinds]);
+    const missing = cues.filter(([, s]) => (s.body ? !(Array.isArray(s.body.tools) && s.body.tools.length > 0 && s.body.tools.every((x) => typeof x === "string" && x.length > 0)) : !/Tools that fit:/.test(s.m))).map(([k, s]) => `${k}: ${s.m.slice(0, 80)}`);
+    check(`tool lists: every one of ${cues.length} cues lists its tools`, cues.length >= 5 && missing.length === 0, missing);
+    check("tool lists: the warning cue points at the warning it is about", (warnCue?.body?.tools ?? []).some((x) => x.includes(`warning:${tor.id}`)) && (warnCue?.body?.tools ?? []).some((x) => /obs_scene Warning Focus/.test(x)), warnCue?.body?.tools);
+  }
 }
 
 // ---------------------------------------------------------------------------
