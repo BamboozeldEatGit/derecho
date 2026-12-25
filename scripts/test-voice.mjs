@@ -833,6 +833,18 @@ console.log("\n14. Locked sequences: voiced first, back to back, gates, a warnin
   assert(h.maxConcurrent() === 1, "no overlap inside a sequence");
 }
 {
+  // A handback never overtakes the outgoing speaker's lines queued before it (rehearsal r1: "Gale, back to you."
+  // aired before Cheif's cancel read, which then played after Gale was back on air).
+  const h = harness({ playMs: 15 });
+  h.svc.speak({ speaker: "gale", text: "Gale is finishing a line.", id: "g0" });
+  h.svc.speak({ speaker: "cheif", text: "The National Weather Service has cancelled the Tornado Warning for Coffee County, Alabama.", id: "read" });
+  const hb = h.svc.speakSequence({ id: "back", kind: "handback", owner: "runner", gate: "normal", lines: [{ speaker: "cheif", text: "Gale, back to you." }, { speaker: "gale", text: "Thanks, Cheif." }] });
+  h.svc.speak({ speaker: "gale", text: "Gale's next segment.", id: "g1" });
+  await h.until(() => h.svc.idle());
+  assertEq([...new Set(h.played.map((c) => c.id))], ["g0", "read", "back.1", "back.2", "g1"], "handback: Cheif's queued read first, then the toss back, then Gale's next line");
+  assert(hb.ok && h.maxConcurrent() === 1, "handback queued; no overlap");
+}
+{
   // Back to back: nothing queued after it gets in between its lines.
   const h = harness({ playMs: 20 });
   const b = h.svc.speakSequence({ id: "bank-1", kind: "bank", owner: "runner", lines: [{ speaker: "gale", text: "Bank line one." }, { speaker: "gale", text: "Bank line two." }, { speaker: "gale", text: "Bank line three." }] });

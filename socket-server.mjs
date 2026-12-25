@@ -222,25 +222,28 @@ function fail(status, error, extra = {}) {
   return { ok: false, status, error, ...extra };
 }
 
-// Rate limiting: 10 commands per second overall, 1 tab.go every 2s
+// Rate limiting: the agents' key 10 commands per second, the admin key (the show
+// runner) its own 40 per second, so the runner's per-line reads (view, on air,
+// overlay state) never starve the presenters or get its handbacks and points
+// refused. 1 tab.go every 2 s for everyone.
+const RATE_PER_SECOND = { agent: 10, admin: 40 };
 const rateLimitState = {
-  commandTimestamps: [],
+  commandTimestamps: { agent: [], admin: [] },
   lastTabGo: 0,
 };
 
-function rateLimitCheck(command) {
+function rateLimitCheck(command, role = "agent") {
   const now = Date.now();
-  rateLimitState.commandTimestamps = rateLimitState.commandTimestamps.filter(
-    (t) => now - t < 1000
-  );
-  if (rateLimitState.commandTimestamps.length >= 10) {
-    const oldest = Math.min(...rateLimitState.commandTimestamps);
+  const bucket = role === "admin" ? "admin" : "agent";
+  const list = (rateLimitState.commandTimestamps[bucket] = rateLimitState.commandTimestamps[bucket].filter((t) => now - t < 1000));
+  if (list.length >= RATE_PER_SECOND[bucket]) {
+    const oldest = Math.min(...list);
     return { ok: false, retryAfterMs: oldest + 1000 - now };
   }
   if (command === "tab.go" && now - rateLimitState.lastTabGo < 2000) {
     return { ok: false, retryAfterMs: 2000 - (now - rateLimitState.lastTabGo) };
   }
-  rateLimitState.commandTimestamps.push(now);
+  list.push(now);
   if (command === "tab.go") rateLimitState.lastTabGo = now;
   return { ok: true };
 }
@@ -2457,7 +2460,7 @@ httpServer.on("request", async (req, res) => {
     }
 
     // Rate limit
-    const rl = rateLimitCheck(command);
+    const rl = rateLimitCheck(command, auth.role);
     if (!rl.ok) {
       const result = { ok: false, error: "Rate limited", retryAfterMs: rl.retryAfterMs };
       res.writeHead(429, { "content-type": "application/json" });
