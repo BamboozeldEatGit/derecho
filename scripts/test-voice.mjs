@@ -48,7 +48,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const tmp = mkdtempSync(join(tmpdir(), "derecho-voice-"));
 
 /** A service with a fake player that records what plays and checks overlap. */
-function harness({ mode = "dry-run", limit = 10_000, synthesize, playMs = 15, usageFile } = {}) {
+function harness({ mode = "dry-run", limit = 10_000, synthesize, playMs = 15, usageFile, seqMaxMs } = {}) {
   const events = [];
   const played = [];
   let playing = 0;
@@ -74,6 +74,7 @@ function harness({ mode = "dry-run", limit = 10_000, synthesize, playMs = 15, us
     usage,
     log: () => {},
     dryRunMsPerWord: 1,
+    ...(seqMaxMs !== undefined ? { seqMaxMs } : {}),
   });
   const until = async (fn, ms = 3000) => {
     const t = Date.now();
@@ -607,8 +608,26 @@ console.log("\n12. Speak guard geography (v2 rehearsal): states, missing states,
 console.log("\n7. Presenter speak tool");
 for (const a of ["cheif", "gale"]) {
   const src = readFileSync(`agents/${a}-presenter/agent/tools/speak.ts`, "utf8");
-  assert(src.includes(`const SPEAKER = "${a}"`) && !/speaker:\s*z\./.test(src), `${a}'s speak tool fixes the speaker (not an input)`);
+  // The main speaker is fixed by the calling agent: no top-level speaker input. lines[] may name a speaker, but only cheif|gale.
+  const top = src.replace(/lines:\s*z[\s\S]*?\.optional\(\)\s*\.describe\(/, "LINES(");
+  assert(src.includes(`const SPEAKER = "${a}"`) && !/speaker:\s*z\./.test(top) && /speakLine\(\{ speaker: SPEAKER,/.test(src), `${a}'s speak tool fixes the speaker (not an input)`);
+  const anySpk = src.match(/speaker:\s*z\./g) ?? [];
+  const lineSpk = src.match(/speaker:\s*z\.enum\(\["cheif", "gale"\]\)(\.optional\(\))?[,\s]/g) ?? [];
+  assert(anySpk.length === 1 && lineSpk.length === 1, `${a}'s lines[] speaker is exactly cheif | gale in the schema`);
   assert(/endsTurn: true/.test(src), `${a}'s speak tool ends the turn: no unheard text reply`);
+}
+{
+  // lines[] speakers at run time: exactly cheif or gale, or left out (the caller); anything else is refused, not guessed.
+  const { speakSequence } = await import("../lib/presenters/speak.mjs");
+  const sent = [];
+  const command = async (c, a) => { sent.push([c, a]); return { ok: true, status: 200, body: { id: "s1" } }; };
+  const ok = await speakSequence({ speaker: "gale", command }, { text: "Over to Cheif.", lines: [{ text: "Thanks, Gale.", speaker: "cheif" }, { text: "And back." }], sequenceKind: "handoff" });
+  assert(ok.ok && sent.length === 1 && sent[0][1].lines.map((l) => l.speaker).join() === "gale,cheif,gale" && sent[0][1].owner === "gale", "lines[] keeps per-line speakers; the first line and unnamed lines are the calling agent");
+  for (const bad of ["Cheif", "chief", "narrator", "", null]) {
+    const r = await speakSequence({ speaker: "gale", command }, { text: "Over to Cheif.", lines: [{ text: "Thanks.", speaker: bad }] });
+    assert(r.ok === false && r.status === 400 && /exactly "cheif" or "gale"/.test(r.error), `lines[] speaker ${JSON.stringify(bad)} refused`);
+  }
+  assert(sent.length === 1, "a refused lines[] speaker never reaches the hub");
 }
 
 // ---------------------------------------------------------------------------
@@ -834,14 +853,16 @@ console.log("\n14. Locked sequences: voiced first, back to back, gates, a warnin
   const ids = h.played.map((c) => `${c.id}${c.seq}`);
   assertEq(ids, ["list.10", "warn0"], "cut after its current sentence; the warning plays; nothing of the sequence resumes");
   const cut = h.events.find((e) => e.ev === "voice.seq" && e.id === "list" && e.state === "cut-by-warning");
-  assert(cut && cut.playedLines === 1 && cut.droppedLines.length === 2 && cut.lineSpeakers.join() === "gale,gale", "voice.seq cut-by-warning: lines played, dropped ids and speakers (the runner's re-entry reads them)");
+  assert(cut && cut.playedLines === 1 && cut.droppedLines.length === 2 && cut.lineSpeakers.join() === "gale,gale,gale", "voice.seq cut-by-warning: lines played, dropped ids and speakers (the runner's re-entry reads them)");
 }
 {
   const h = harness();
   assert(h.svc.speakSequence({ lines: [{ speaker: "gale", text: "Tornado Warning!", priority: "urgent" }] }).status === 403, "an urgent line from Gale in a sequence is refused (only Cheif reads warnings)");
   assert(h.svc.speakSequence({ lines: Array.from({ length: 13 }, () => ({ speaker: "gale", text: "x." })) }).status === 400, "at most 12 lines");
   assert(h.svc.speakSequence({ lines: [] }).status === 400, "no lines -> refused");
-  const big = h.svc.speakSequence({ lines: [{ speaker: "gale", text: Array.from({ length: 400 }, () => "word").join(" ") + "." }] });
+  // The 90 s cap scaled down: this one service caps sequences at 50 ms (400 words at 1 ms/word is over it).
+  const capped = harness({ seqMaxMs: 50 });
+  const big = capped.svc.speakSequence({ lines: [{ speaker: "gale", text: Array.from({ length: 400 }, () => "word").join(" ") + "." }] });
   assert(big.ok === false && /cap/.test(big.error ?? ""), "over the 90 s cap -> refused, split it");
 }
 
