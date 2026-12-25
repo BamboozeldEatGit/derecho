@@ -380,6 +380,25 @@ console.log("\n6b. Fact sheets (built in code from the NWS text) and alert.end")
   const marionExp = ends.find((x) => x.key === "KMRX.TO.W.0012");
   check("alert.end: NWS's EXP for Marion ('will be allowed to expire') is kind expire, said in the county zone", marionExp?.kind === "expire" && marionExp.factSheet.expires.spoken === "7:45 PM Central" && /allowed to expire/.test(marionExp.factSheet.end.text), marionExp?.factSheet?.end);
   check("every alert.end carries a fact sheet and an event key; none in the baseline", ends.length >= 8 && ends.every((x) => x.factSheet && x.key && x.mode === "replay") && !ends.some((x) => Date.parse(x.at) <= set.snapshots[0].ms));
+  // The baseline (alerts in effect when the sync starts) is not announced, but the hub's registry must know it.
+  const known = events.filter((x) => x.e === "alert.known");
+  const t0 = set.snapshots[0].ms;
+  check("baseline: one alert.known per event in effect at the start (facts, mode replay), and no alert.new for them", known.length >= 3 && known.every((x) => x.factSheet?.key === x.key && x.mode === "replay" && Date.parse(x.at) === t0) && new Set(known.map((x) => x.key)).size === known.length && !events.some((x) => x.e === "alert.new" && Date.parse(x.at) === t0), known.map((x) => x.event + " " + x.areas.join("; ")));
+  check("baseline alert.known includes the Wilkes, NC Flash Flood Warning and the Tornado Watch for Brevard, FL", known.some((x) => x.event === "Flash Flood Warning" && x.areas.includes("Wilkes, NC")) && known.some((x) => x.event === "Tornado Watch" && x.areas.includes("Brevard, FL")), known.map((x) => x.areas));
+  {
+    let kn = t0;
+    const kreg = createAlertRegistry({ now: () => kn });
+    for (const x of known) kreg.ingest({ ...x, type: "alert.known" });
+    const wilkes = known.find((x) => x.areas.includes("Wilkes, NC"));
+    check("registry: an alert.known is held (the guard can check lines about it)", kreg.get(wilkes.id)?.key === wilkes.key && kreg.active().some((x) => x.key === wilkes.key));
+    const later = events.find((x) => x.e !== "alert.known" && x.key === wilkes.key);
+    if (later) {
+      kn = Date.parse(later.at);
+      kreg.ingest({ ...later, type: later.e });
+      kreg.ingest({ ...wilkes, type: "alert.known" });
+      check("registry: a late alert.known never replaces a newer update or end", kreg.get(wilkes.key)?.latestId === later.factSheet.id);
+    }
+  }
   check("statusOf: NEW / CON / CAN / EXP", ["new", "update", "cancel", "expire"].every((k) => events.some((x) => x.factSheet?.status === k)));
   check("localTimeZone: state table first, then the zone in the NWS text, never the headline", localTimeZone({ areas: ["Coffee, AL"], description: "Until 415 PM CST" }) === "America/Chicago" && localTimeZone({ areas: ["Pinellas, FL"], description: "* Until 715 PM EST." }) === "America/New_York" && localTimeZone({ areas: ["Marion, TN"], description: "" }) === null);
 

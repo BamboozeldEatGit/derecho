@@ -2308,6 +2308,12 @@ dataNs.on("connection", (socket) => {
     agentNs.emit("agent.event", payload);
     postCallback("alert.new", payload);
   });
+  // Alerts already in effect when the sync started: the registry (the speak guard's
+  // fact sheets) holds them; nothing is announced or forwarded to the runner.
+  socket.on("data:alert.known", (evt) => {
+    if (!evt || typeof evt !== "object" || !evt.id || !evt.event) return;
+    alertRegistry.ingest({ ...evt, type: "alert.known" });
+  });
   // Updates to alerts in effect, for the show runner (docs/SHOW-RUNNER.md).
   // /agent only: browsers and the callback keep getting alert.new as before.
   socket.on("data:alert.update", (evt) => {

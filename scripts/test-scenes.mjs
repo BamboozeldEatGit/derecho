@@ -626,6 +626,12 @@ console.log("\n7. Shared view state (lib/scenes/view-hub.mjs), Split View layout
   const fit = await mkHub().setRadar({ targets: [`warning:${w0.id}`, "state:Alabama"], setBy: "runner" });
   check("several targets (map-follow, recap): one box that fits them all", fit.ok && fit.radar.target.kind === "fit" && fit.radar.target.bounds[0] <= w0.bounds[0], fit);
 
+  // Before the alert sync's first data the hub does not know it is a replay: it fetches nothing.
+  const beforeSync = liveFetches.length;
+  const early = mkHub({ alertData: () => null, mode: () => "live" });
+  await early.refreshMds(true);
+  check("no alert data yet (mode unknown) -> no SPC fetch at all, no MDs", liveFetches.length === beforeSync && early.snapshot().spcData.mds.length === 0, liveFetches.slice(beforeSync));
+
   // SPC: MDs from the recorded archive, never live in a replay
   const vs = mkHub();
   await vs.refreshMds(true);
