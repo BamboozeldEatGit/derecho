@@ -858,7 +858,7 @@ const readyPromise = new Promise((resolve) => {
 await readyPromise;
 
 // Give the hub time to fetch the overlay schema from Next.js (it retries every 10 s). Wait until the
-// hub has it rather than a fixed 15 s: on a slow machine \`next start\` serves its first route late
+// hub has it rather than a fixed 15 s: on a slow machine `next start` serves its first route late
 // and the checks below then failed on timing alone. Still at most 90 s; the checks are unchanged.
 {
   const t0 = Date.now();
