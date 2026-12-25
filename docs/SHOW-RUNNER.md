@@ -384,6 +384,115 @@ the model instead of reacting to silence. Code: `lib/show-runner/fillers.mjs`
   between sentences. Lines of the off-air presenter already in the voice
   queue at a handoff still play.
 
+## Locked sequences
+
+Hussain (2026-12-22): lines that only make sense together, in order, must
+never have anything land between them. Code: `lib/voice/service.mjs`
+(`speakSequence`), hub command `voice.sequence`, the presenters' `speak`
+tool (`lines[]`, `sequenceKind`, `lib/presenters/speak.mjs`) and the
+runner's `speakSeq()`.
+
+- **What is one.** An ordered list of up to 12 lines, one or more speakers,
+  written together in one generation: handoffs (toss + greeting), handbacks,
+  lists, Q&A, a warning and its safety action, recaps, re-entries, banked
+  segments. Kinds: `handoff`, `handback`, `list`, `qa`, `warning`, `recap`,
+  `reentry`, `bank`, `custom`.
+- **Speakers.** A presenter's `speak` call names no speaker: the first line
+  (`text`) is always the calling agent. Each `lines[]` entry may name a
+  speaker, but only exactly `cheif` or `gale` (anything else is refused with
+  a 400 before the hub is called; left out = the caller). The hub refuses
+  any other speaker too, and an urgent line from anyone but Cheif (403). An
+  agent may queue a sequence only when its first speaker is on air; the
+  runner (admin key) may queue any.
+- **Voiced first.** A sequence starts only when every line is synthesized
+  (at most 2 synth jobs at once; banked lines are pre-voiced), so locking
+  never adds silence; while it waits, continuous talk keeps the air full. Not
+  voiced in 30 s, over the 90 s cap, or citing an alert that ended or
+  changed: dropped and logged.
+- **Back to back.** While it plays nothing is inserted between its lines: no
+  bridges, fillers, look-ahead lines, other presenter lines or camera
+  reactions. A runner sequence can also gate later lines: `gate "all"` (the
+  handoff before a warning read: Cheif's read waits for the toss and the
+  answer) or `gate "normal"` (the handback: Gale's next lines wait behind it).
+- **Only a warning cuts it.** A new urgent line stops it at the end of the
+  current sentence; the rest is dropped (`voice.seq` `cut-by-warning` with
+  `playedLines`, `droppedLines`, `lineSpeakers`) and never resumed.
+- **Re-entry.** After a cut (anything dropped, and not itself a re-entry),
+  once Cheif's warning work is done and his read has played, the presenter on
+  air is cued once (turnPolicy `queue`) to write a short re-entry as ONE
+  speak call with `lines[]` and `sequenceKind "reentry"`, with a tool list.
+  If no line from that presenter is queued within
+  `SHOW_RUNNER_REENTRY_SECONDS` (12), the runner says a short one itself in
+  that voice (`kind reentry`, nothing about the warning).
+- **Handoffs and handbacks** are runner sequences: Gale's toss and Cheif's
+  answer (`gate "all"`) before the air switches to Cheif; Cheif's "Gale, back
+  to you." and Gale's "Thanks, Cheif." (`gate "normal"`) before the air goes
+  back. The wake / cue messages say the bridge is already on air. If the hub
+  refuses the sequence, the old front lines carry the handoff.
+  `SHOW_RUNNER_SEQUENCES=off` goes back to the front lines.
+- **The segment bank** airs each banked segment as ONE `voice.sequence`
+  (`kind bank`, id `bank-<segment>`, pre-voiced audio, no TTS again) instead
+  of timed single lines; a warning cuts it like any other.
+- **Log and status.** Hub: `sequence <id> kind=<kind> lines=<n> queued`,
+  `voice.seq` events `queued`, `ready`, `start`, `end`, `cut-by-warning`,
+  `dropped(<reason>)`; `voice.started` carries `seqId`, `seqIndex`,
+  `seqKind`. Runner: `[runner] seq <id> kind=<kind> ...`, `re-entry: ...`;
+  `GET /status` shows `sequences.depth`, the queue and `reentryPending`.
+
+## Shot plans, map-follow and the visual cadence
+
+Code: `lib/show-runner/director.mjs` (in the runner), the hub's view state
+(`lib/scenes/view-hub.mjs`) and the presenter tools in
+`lib/show-runner/view-tools.mjs`. `SHOT_PLANS=off` turns it off.
+
+- **Shot plan per line** (run when the line starts playing, hub
+  `voice.started`), so the picture changes with the words even when a model
+  forgets its tools:
+
+  | Kind | Plan |
+  |---|---|
+  | warning read (Cheif, a warning's alertId) | Warning Focus, the radar flies to it, Cheif points at it |
+  | recap (2+ alertIds, a recap sequence, 2+ warnings named) | Split View with one warning per panel and a point at A; else Radar Wide fitted to the warnings |
+  | radar walk-through | Radar Wide, fly to what the line names (or the most severe warning), point at it |
+  | SPC (outlook, MD, watch, next risk) | Outlook with the matching layer; an MD / watch named by number is focused (card) and pointed at |
+  | camera reaction | Split View `radar-cam` with the camera in B, or Multi-Cam with 2+ live feeds |
+  | quiet | Quiet Weather |
+  | handoff / handback | nothing moves: the incoming character enters and greets |
+  | talk | map-follow only |
+
+- **Map-follow.** Every line on a map scene is matched against real data
+  only (active warnings by NWS name + county, the radar's towns, counties,
+  states, MD and watch numbers; `matchLineTargets` in
+  `lib/scenes/view-state.mjs`); never geocoded or guessed, ambiguous towns
+  ignored. A match flies the map there (900 ms, ease standard, no bounce);
+  several targets: fit them all; the speaker points at a warning, town, MD or
+  watch (not a whole state). At most one move every 6 s, each view held at
+  least 4 s, a presenter's own `radar_view` / `split_view` / `spc_view`
+  respected for `SCENE_MIN_SECONDS` (the hub refuses the runner while it
+  holds), a new warning always wins. After ~20 s with nothing named it eases
+  back to the scene's default. Replay lines use replay data only.
+- **Cadence.** While someone talks and nothing visual changed for 25 s, one
+  gentle change (a zoom, a panel swap, a point, a layer), never flashing.
+  Scenes go through the scene policy's hold, never Standby; Multi-Cam is
+  checked by the hub.
+- **Log and status.** `[runner] shot <kind> -> <what> (<result>)`,
+  `[runner] follow "<text>" -> <target> (zoom/point/skip <why>)`;
+  `GET /status` `visuals` has `visualsLastMinute`, `visualsPerMinute10`, the
+  last visual and the last five shots.
+
+## Tool lists in every cue
+
+Every message that asks a presenter to speak lists the tools that fit that
+moment with a ready example (`toolHints` in `lib/show-runner/policy.mjs`,
+`body.tools` in the structured cues; a "Tools that fit:" line in the plain
+re-entry cue). Ids come from the message itself; values the runner does not
+hold are named by the tool that gives them. Examples: a warning cue lists
+`obs_scene Warning Focus`, `radar_view target warning:<id>` and
+`crew_point target alert:<id>`; a recap lists `split_view` panels A and B
+with the two warnings; a camera reaction lists
+`split_view action set panel b target camera:<id> layout radar-cam`. The
+off-air handoff note asks for no speech and carries none.
+
 ## No dead air (fillers)
 
 With continuous talk on (the default), `maybeFiller()` and the Gale segment
@@ -634,6 +743,12 @@ background meteorologists own it, not the presenters. Both meteorologists have
 | `SHOW_RUNNER_POLL_MS` | `500` | session poll and tick (the bridge pool must see the speech run low within a second) |
 | `SHOW_RUNNER_HANDBACK` / `SHOW_RUNNER_HANDBACK_SECONDS` | `on` / `3` | the air back to Gale when Cheif's queue is empty (was 20) |
 | `SHOW_RUNNER_BRIDGES` | `on` | the incoming presenter's bridge line at every handoff |
+| `SHOW_RUNNER_SEQUENCES` | `on` | handoffs and handbacks as locked sequences; `off` = the old front lines |
+| `SHOW_RUNNER_REENTRY_SECONDS` | `12` | after a sequence cut by a warning: how long the presenter on air has to write the re-entry before the runner says one |
+| `SHOT_PLANS` | `on` | `off` turns shot plans, map-follow and the cadence off |
+| `RUNNER_POINT_TAB` | `red` | the preview tab the runner's crew points are staged in |
+| `SCENE_POLICY` / `SCENE_MIN_SECONDS` | `on` / `20` | the scene policy and the hold (scenes, and a presenter's view choice against the runner) |
+| `SEGMENT_BANK` / `SEGMENT_BANK_FILE` | `on` / `.segment-bank.json` | the segment bank (docs/SEGMENT-BANK.md) |
 | `SHOW_RUNNER_STALL_SECONDS` | `25` | a cue on air unanswered this long: template read (warning), or a grounded runner line (pool off) |
 | `SHOW_RUNNER_TURN_TIMEOUT_SECONDS` | `45` | a Cheif warning turn that never settles: reminded once, then the template (was 120) |
 | `SHOW_RUNNER_SILENCE_LOG_SECONDS` | `5` | every silence longer than this is logged with its cause |
@@ -782,14 +897,29 @@ of `npm run dev:replay` and set `VOICE_MODE` as you like.
   read, TTL pruning, and the file store (atomic write, reload in a new
   runner, a broken file set aside).
 
+Section 12 covers continuous talk; section 13 locked sequences in the runner:
+re-entry after a cut (the presenter on air cued once, the runner's own
+reentry sequence after 12 s and not before, nothing when the presenter
+writes it, none for a cut re-entry or while Cheif's read still plays), a
+banked segment as one `voice.sequence` with its pre-voiced audio, handoff
+(`gate all`, toss then answer, before the switch, front-line fallback when
+refused) and handback (`gate normal`) as sequences, and a tool list in every
+cue (warning, handback, look-ahead, filler, re-entry). `npm run test:scenes`
+section 8 covers the director (shot plans per kind, map-follow matching,
+rate limit and hold, overrides, return to default, replay isolation, the
+cadence in a simulated show).
+
 `npm run test:voice` covers the guard on the first rehearsal's errors (each is
 blocked), the geography rules on all 80 v2 lines
 (`test/fixtures/voice/rehearsal-v2-lines.json`, checked against the registry
 built from the replay at each line's replay time: only L64, L70 and L77 are
 blocked; L22/L26/L35 get `md-area`, L80 `watch-subset`) and on the same lines
 said correctly (each passes), the templates (each passes), the speak desk (block, one retry,
-template, logging, air-time replacement) and the voice queue (severity order,
-superseded lines, handoff lines first). `npm run test:alerts` covers the fact
+template, logging, air-time replacement), the voice queue (severity order,
+superseded lines, handoff lines first) and locked sequences (section 14:
+voiced first, nothing inserted, gates, cut at a sentence end and never
+resumed, limits; section 7: the speak tools fix the main speaker and allow
+only `cheif` / `gale` in `lines[]`). `npm run test:alerts` covers the fact
 sheets, `alert.end` and the hub's `alerts.fact` / `alerts.recap` /
 `alerts.clock` / `alerts.synced` / `guard.context` and a blocked `voice.speak`;
 `npm run test:weather` covers `nws_alert` on the sync clock and SPC products

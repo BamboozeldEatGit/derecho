@@ -129,6 +129,9 @@ if ((env.SHOW_RUNNER || "").toLowerCase() === "off") {
     // Shot plans, map-follow and the visual cadence (lib/show-runner/director.mjs); SHOT_PLANS=off turns them off.
     director: (env.SHOT_PLANS || "on").toLowerCase() === "off" ? "off" : "on",
     pointTab: env.RUNNER_POINT_TAB || "red",
+    // Locked sequences (lib/voice/service.mjs speakSequence): handoffs and handbacks as one sequence; off = the old front lines.
+    sequences: (env.SHOW_RUNNER_SEQUENCES || "on").toLowerCase() !== "off",
+    reentryMs: num(env.SHOW_RUNNER_REENTRY_SECONDS, 12) * 1000,
     queueCap: num(env.SHOW_RUNNER_QUEUE_CAP, 20),
     queueTtlMs: num(env.SHOW_RUNNER_QUEUE_TTL_SECONDS, 600) * 1000,
     dedupeTtlMs: num(env.SHOW_RUNNER_DEDUPE_HOURS, 12) * 3600_000,

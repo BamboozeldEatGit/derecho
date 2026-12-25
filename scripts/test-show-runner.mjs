@@ -2150,6 +2150,8 @@ console.log("\n13. Locked sequences in the runner: re-entry after a cut, the ban
   {
     const { runner, gale, cheif, calls, adv, logs } = mk(quiet);
     check("re-entry: default wait is 12 s", (await import("../lib/show-runner/runner.mjs")).RUNNER_DEFAULTS.reentryMs === 12_000);
+    const src13 = readFile(join(ROOT, "scripts", "show-runner.mjs"), "utf8");
+    check("sequences and the re-entry wait have env settings in scripts/show-runner.mjs (SHOW_RUNNER_SEQUENCES, SHOW_RUNNER_REENTRY_SECONDS)", /sequences:\s*\(env\.SHOW_RUNNER_SEQUENCES/.test(src13) && /reentryMs:\s*num\(env\.SHOW_RUNNER_REENTRY_SECONDS, 12\)/.test(src13));
     runner.onAlertEvent(cut());
     check("re-entry: the cut is logged with what was dropped", logs.some((l) => /seq list-1 kind=list cut-by-warning: 2 line\(s\) dropped/.test(l)), logs.slice(-3));
     await runner.tick();

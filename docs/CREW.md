@@ -36,7 +36,8 @@ re-export (`GET /v1/images/<file>?ids=6:21,6:22,6:26&format=svg`, and the varian
 | Output | No lower third | Lower third up |
 | --- | --- | --- |
 | Radar Wide /7, Warning Focus /6, Outlook /3, Quiet Weather /2, /streamout | Cheif x 1624 y 784 | Cheif y 736 (above the bar at y 952) |
-| Split View /5, Multi-Cam /4 | Cheif x 1624 y 784 (below the panels, which end at y 758 / 766) | crew steps aside (fades out) |
+| Split View /5 `two-panel`, Multi-Cam /4 | Cheif x 1624 y 784 (below the panels, which end at y 758 / 766) | crew steps aside (fades out) |
+| Split View /5 `radar-cam` | Cheif at the top of the right column (x 1520, y 118), Gale below him (y 342); the camera sits bottom-aligned under them, off the map | stays in the column (clear of the map and the lower third) |
 | Standby | no overlay output: never drawn | |
 
 200 px, 96 px from the right and bottom edges. Gale sits 24 px to Cheif's left (x 1400),
@@ -50,9 +51,17 @@ between the panels and the lower third, so the crew steps aside there.
   speaking or has a line queued, and leaves 3 s after the last of those (0.3 s).
 - Who is speaking comes from the hub's `voice:get-status` (the same status /controls
   "Speaking" shows), refreshed on every `voice.*` event.
-- The disc is the voice at home: while a character's line plays it scales 1.00 to 1.06 with the
-  `voice.level` readings (away from home the rim carries it) the /voice browser source sends. If no level arrives while a line
-  is on air, a smooth speech-like approximation drives it. Still on silence.
+- **The voice glow is the audio visualizer** (Figma `6:22`, rim layers `6:25` / `6:27`; States
+  page `46:15450` "Ring: talking"). Silent: no glow (`6:21`). While a character's line plays, a
+  soft filled glow behind the orb fades in (150 ms) and its radius (r 95 to r 101 in the 256
+  frame) and opacity follow that character's `voice.level` from the /voice browser source,
+  smoothed (attack 60 ms, release 200 ms, `lib/overlays/useCrewVoice.ts`); it fades out (300 ms)
+  when they stop. If no level arrives while a line is on air, a smooth speech-like wave drives
+  it. The glow is filled, so it meets the orb with no seam. It is the only glow on the overlay
+  (no drop shadows anywhere).
+- **The disc and the orb never scale with audio** (fixed 1.00, `data-disc-scale`), at home or
+  away; the pointing rim never pulses with the voice either: away from home the voice glow
+  still carries it. Gale the same in her blue.
 - Blink 100 ms every 3 to 6 s (open eyes only), breathing 2 px over 4 s, ease standard
   (0.4, 0, 0.2, 1). No bounce, no flashing.
 
@@ -75,15 +84,16 @@ every per-scene output (/2 to /7) draws it.
 
 ## Pointing (Hussain, 2026-12-22)
 
-The presenter on air can send Cheif or Gale from home to point at a warning or a place on the
-radar map with the tail pointer. Logic in `lib/overlays/crew-point.mjs`; the presenters' tool is
+The presenter on air can send Cheif or Gale from home to point at a warning, a place, an SPC MD
+or watch, or a Split View panel with the tail pointer. The runner's shot plans and map-follow
+(docs/SHOW-RUNNER.md) point too, as the line that names the target starts. Logic in `lib/overlays/crew-point.mjs`; the presenters' tool is
 `crew_point` (`lib/show-runner/crew-point.mjs`).
 
 ### Props (flat, so the hub's prop validation and /controls take them)
 
 | Prop | Type | Meaning |
 | --- | --- | --- |
-| `pointTarget` | string | `alert:<id>` (NWS id or the sync's event key), `place:<name>`, or `<lat>,<lon>` |
+| `pointTarget` | string | `alert:<id>` (NWS id or the sync's event key), `place:<name>`, `md:<number>`, `watch:<number>`, `panel:a` / `panel:b` (Split View), or `<lat>,<lon>` |
 | `pointWho` | select | `cheif` (default) or `gale` |
 | `pointHoldMs` | number 0-12000 | 0: until that presenter's current line ends (max 12 s) |
 | `pointId` | string | a new id starts a point; the id live when the overlay loads is never replayed |
@@ -98,10 +108,15 @@ from /controls with a new `pointId`.
   publishes what it really shows (`lib/radar/view-store.ts`: MapLibre's bounds after `fitBounds`,
   Web Mercator, plus the places it read from the basemap for its label declutter). The crew reads
   that, so it uses the same bounds as the radar.
-- Split View (/5): panel A (x 96, y 118, 856x640), fitted to the first warning's zoom exactly as
-  MapLibre fits it (`mercatorFit`). With one warning the panel is half or full width depending
-  on the live camera, which the overlay cannot see: refused.
-- Other scenes (Multi-Cam, Outlook, Quiet Weather) and Standby: refused.
+- Split View (/5): either map panel exactly as the Split View page drew it, from the hub's view
+  state (`view:update`, `lib/scenes/split-layout.mjs`): `two-panel` A at x 96 / B at x 968,
+  y 118, 856x640; `radar-cam` one radar panel x 96-1392, y 118-910. Each panel is fitted the way
+  MapLibre fits it (`mercatorFit`). `panel:a` / `panel:b` point at the panel itself (not on
+  screen in this layout, or not a map: refused). A camera panel is not a map.
+- Outlook (/3): the Outlook map, for `md:<number>` (the MD polygon's centroid) and
+  `watch:<number>` (the middle of the watch's counties), only while that MD / watch is in effect
+  (the replay's in a replay).
+- Other scenes (Multi-Cam, Quiet Weather) and Standby: refused.
 - `alert:` points at the area-weighted centroid of the warning polygon's largest ring.
   `place:` matches the radar map's own place list (case, punctuation and a ", ST" suffix
   ignored); no list on that output (Split View) or not on it: refused. A target within 24 px of
@@ -128,7 +143,7 @@ at the target; its tip is 122 px from the centre, so it stops about 74 px short 
 | ring in | 0-400 ms, ease out, at home | the soft rim comes up (`6:22`) and the forest disc fades out (Hussain, 2:40 PM: the disc goes while they travel) |
 | travel | from 400 ms, 600-1200 ms by distance | glide to the spot, ease standard, no overshoot |
 | pointer out | first 300 ms of the glide | the tail pointer (`6:26`) slides out from behind the orb, already aimed at the target, and turns to keep aiming as they glide |
-| hold | until the line ends (at least 2 s) or `pointHoldMs`; max 12 s | the rim pulses with the voice |
+| hold | until the line ends (at least 2 s) or `pointHoldMs`; max 12 s | the voice glow carries the voice; the rim stays still |
 | pointer in | 300 ms | the pointer slides back behind the orb |
 | back | from 200 ms into it, 600-1200 ms | glide home |
 | ring out | 400 ms at home | the rim goes down, the disc comes back: idle |
