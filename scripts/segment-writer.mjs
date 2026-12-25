@@ -20,7 +20,8 @@ const runnerUrl = (env.SHOW_RUNNER_URL || "http://127.0.0.1:3003").replace(/\/$/
 const runnerHeaders = { "content-type": "application/json", authorization: `Bearer ${key}` };
 const kinds = ["recap", "radar", "watches", "outlook", "discussions", "safety", "next-risk", "next-hour", "handoff", "about"];
 const lastKindAt = new Map();
-const alternation = ["cheif", "gale"];
+// Banked segments are Gale's: Cheif only reads warnings, live (lib/show-runner/segment-bank.mjs refuses his).
+const alternation = ["gale"];
 let speakerIndex = 0;
 let mode = null;
 let writing = false;

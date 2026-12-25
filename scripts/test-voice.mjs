@@ -343,6 +343,15 @@ console.log("\n8. Speak guard: the first rehearsal's errors are blocked, true li
   assert(good.ok, "a true warning read from the fact sheet passes");
   const notZone = guard("2026-12-14T21:35:00Z", [coffee], "Tornado Warning for southern Coffee County until 4:15 PM Central, in southeastern Alabama.", coffee.id);
   assert(notZone.ok, "'southeastern Alabama' (a direction) is not taken for a time zone");
+  // Rehearsal r3: a misspelled event name in a warning read, and Cheif reading a summary
+  const typo = guard("Mon 2026-12-14 3:35 PM CST (UTC-06:00)", [coffee], "Tornadic Warning for southern Coffee County, Alabama until 4:15 PM Central.", coffee.id);
+  assert(rules(typo).includes("event-name") && /say "Tornado Warning" exactly/.test(typo.blocks.find((b) => b.rule === "event-name")?.detail ?? ""), "a misspelled NWS event name ('Tornadic Warning') is blocked with the exact name");
+  const sum = guard("Mon 2026-12-14 7:02 PM CST (UTC-06:00)", [marion701, jack23, watch728], "Active on air: Tornado Warnings for Marion County, Tennessee and Jackson County, Alabama, and a Tornado Watch for Brevard County, Florida.", null, "cheif");
+  assert(rules(sum).includes("cheif-summary"), "Cheif reading a summary (watches, several alerts, no alertId) is blocked: only Cheif reads warnings");
+  const back = guard("Mon 2026-12-14 7:02 PM CST (UTC-06:00)", [marion701, jack23], "Gale, back to you.", null, "cheif");
+  assert(back.ok, "Cheif's handback line passes");
+  const galeSum = guard("Mon 2026-12-14 7:02 PM CST (UTC-06:00)", [marion701, jack23, watch728], "Two Tornado Warnings and one Tornado Watch are in effect.", null, "gale");
+  assert(!rules(galeSum).includes("event-name") && !rules(galeSum).includes("cheif-summary"), "Gale's count line with exact names passes these rules");
   for (const [a, iso] of [[coffee, "2026-12-14T21:35:00Z"], [marion706, "2026-12-15T01:08:00Z"], [watch728, "2026-12-14T23:45:00Z"], [jack23, "2026-12-15T01:01:00Z"], [jack22upd, "2026-12-15T01:01:00Z"]]) {
     const sh = sheetsAt(iso, [a])[0];
     const r = guardLine({ text: templateRead(sh, Date.parse(iso)), alertId: a.id, sheets: [sh], nowMs: Date.parse(iso) });
