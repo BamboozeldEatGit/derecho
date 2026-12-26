@@ -18,7 +18,7 @@ import { createWeatherClient, maxAgeOf } from "../lib/weather/http.mjs";
 import { parseArea, inArea, activeAlertsUrlFor, CONUS } from "../lib/alerts/area.mjs";
 import { createAlertTracker, isCancel } from "../lib/alerts/diff.mjs";
 import { createLiveFeed, createReplayFeed, createReplayClock, loadReplaySet, snapshotBody } from "../lib/alerts/feed.mjs";
-import { buildOverlayData, pluralLabel, headlineZone, formatInZone, eventKeyOf, BOX_EVENTS } from "../lib/alerts/overlay-data.mjs";
+import { buildOverlayData, pluralLabel, headlineZone, formatInZone, eventKeyOf, BOX_EVENTS, untilLabel } from "../lib/alerts/overlay-data.mjs";
 import { createAlertSync } from "../lib/alerts/sync.mjs";
 import { mapAlert } from "../lib/weather/alerts.mjs";
 import { outerRings } from "../lib/alerts/polygons.mjs";
@@ -220,6 +220,8 @@ console.log("\n4. Overlay data shape");
   check("bug time from the sync clock", d.bug.time === new Date(big.ms).toISOString() && /^\d{1,2}:\d{2} [AP]M$/.test(d.bug.label) && d.bug.zone === "CST", d.bug);
   check("plural labels keep NWS capitals", pluralLabel("Tornado Warning", 2) === "Tornado Warnings" && pluralLabel("Tornado Watch", 3) === "Tornado Watches" && pluralLabel("Winter Weather Advisory", 2) === "Winter Weather Advisories" && pluralLabel("Tornado Warning", 1) === "Tornado Warning");
   check("headline zone parsed", headlineZone("Tornado Warning issued December 14 at 6:24PM CST until December 14 at 7:00PM CST by NWS Huntsville AL") === "CST");
+  check("until label uses the county's zone, not the office's headline zone (Coffee, AL by NWS Tallahassee)", untilLabel({ areaDesc: "Coffee, AL", until: "2026-12-14T17:15:00-05:00", headline: "Tornado Warning issued December 14 at 4:32PM EST until December 14 at 5:15PM EST by NWS Tallahassee FL" }, "America/Chicago") === "Until 4:15 PM CST");
+  check("until label in a split-zone state keeps the NWS headline zone", untilLabel({ areaDesc: "Pinellas, FL", until: "2026-12-14T19:00:00-05:00", headline: "Tornado Warning issued December 14 at 6:38PM EST until December 14 at 7:00PM EST by NWS Tampa Bay Ruskin FL" }, "America/Chicago") === "Until 7:00 PM EST");
   check("format in NWS zone", formatInZone("2026-12-15T01:00:00Z", "CST") === "7:00 PM CST" && formatInZone("2026-12-15T01:00:00Z", "EST") === "8:00 PM EST");
 
   // Empty feed: zero, not missing.
