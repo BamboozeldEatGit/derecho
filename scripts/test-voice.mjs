@@ -343,6 +343,24 @@ console.log("\n8. Speak guard: the first rehearsal's errors are blocked, true li
   assert(good.ok, "a true warning read from the fact sheet passes");
   const notZone = guard("2026-12-14T21:35:00Z", [coffee], "Tornado Warning for southern Coffee County until 4:15 PM Central, in southeastern Alabama.", coffee.id);
   assert(notZone.ok, "'southeastern Alabama' (a direction) is not taken for a time zone");
+  // Rehearsal r3: a misspelled event name in a warning read, and Cheif reading a summary
+  const typo = guard("Mon 2026-12-14 3:35 PM CST (UTC-06:00)", [coffee], "Tornadic Warning for southern Coffee County, Alabama until 4:15 PM Central.", coffee.id);
+  assert(rules(typo).includes("event-name") && /say "Tornado Warning" exactly/.test(typo.blocks.find((b) => b.rule === "event-name")?.detail ?? ""), "a misspelled NWS event name ('Tornadic Warning') is blocked with the exact name");
+  const sum = guard("Mon 2026-12-14 7:02 PM CST (UTC-06:00)", [marion701, jack23, watch728], "Active on air: Tornado Warnings for Marion County, Tennessee and Jackson County, Alabama, and a Tornado Watch for Brevard County, Florida.", null, "cheif");
+  assert(rules(sum).includes("cheif-summary"), "Cheif reading a summary (watches, several alerts, no alertId) is blocked: only Cheif reads warnings");
+  const leak = guard("Mon 2026-12-14 7:02 PM CST (UTC-06:00)", [marion701, jack23], "Meteorologist briefing received. I'm handing this to Chief now for the active warnings.", null, "gale");
+  assert(rules(leak).includes("backstage"), "rehearsal r6: Gale saying 'Meteorologist briefing received' (backstage talk) is blocked");
+  const toss = guard("Mon 2026-12-14 7:02 PM CST (UTC-06:00)", [marion701, jack23], "Cheif has a new warning.", null, "gale");
+  assert(!rules(toss).includes("backstage"), "a plain handoff line is not backstage talk");
+  const tail = guard("Mon 2026-12-14 7:02 PM CST (UTC-06:00)", [marion701, jack23, watch728], "And we also have a Tornado Warning for Jackson County, Alabama, and a Tornado Watch for Brevard County, Florida.", marion701.id, "cheif");
+  assert(rules(tail).includes("cheif-summary"), "rehearsal r7: Cheif's read (with its alertId) that goes on to other warnings and a watch is blocked as a summary");
+  const own = guard("Mon 2026-12-14 7:02 PM CST (UTC-06:00)", [marion701, jack23, watch728], "Tornado Warning for southern Marion County, Tennessee, until 7:45 PM Central. Take cover now.", marion701.id, "cheif");
+  assert(!rules(own).includes("cheif-summary"), "Cheif's own warning read is not a summary");
+  assert(/Enterprise Municipal Airport/.test(normalizeForSpeech("Enterprise Municipal A/P and Lucile.").spoken), "NWS 'A/P' is spoken 'Airport'");
+  const back = guard("Mon 2026-12-14 7:02 PM CST (UTC-06:00)", [marion701, jack23], "Gale, back to you.", null, "cheif");
+  assert(back.ok, "Cheif's handback line passes");
+  const galeSum = guard("Mon 2026-12-14 7:02 PM CST (UTC-06:00)", [marion701, jack23, watch728], "Two Tornado Warnings and one Tornado Watch are in effect.", null, "gale");
+  assert(!rules(galeSum).includes("event-name") && !rules(galeSum).includes("cheif-summary"), "Gale's count line with exact names passes these rules");
   for (const [a, iso] of [[coffee, "2026-12-14T21:35:00Z"], [marion706, "2026-12-15T01:08:00Z"], [watch728, "2026-12-14T23:45:00Z"], [jack23, "2026-12-15T01:01:00Z"], [jack22upd, "2026-12-15T01:01:00Z"]]) {
     const sh = sheetsAt(iso, [a])[0];
     const r = guardLine({ text: templateRead(sh, Date.parse(iso)), alertId: a.id, sheets: [sh], nowMs: Date.parse(iso) });
@@ -831,6 +849,30 @@ console.log("\n14. Locked sequences: voiced first, back to back, gates, a warnin
   const startedSeq = h.events.filter((e) => e.ev === "voice.started" && e.seqId === "hand");
   assert(startedSeq.length === 2 && startedSeq.every((e) => e.seqKind === "handoff") && startedSeq[0].seqIndex === 0 && startedSeq[1].seqIndex === 1, "voice.started carries seqId / seqIndex / seqKind (the director reads a handoff and moves nothing)");
   assert(h.maxConcurrent() === 1, "no overlap inside a sequence");
+}
+{
+  // A handback never overtakes the outgoing speaker's lines queued before it (rehearsal r1: "Gale, back to you."
+  // aired before Cheif's cancel read, which then played after Gale was back on air).
+  const h = harness({ playMs: 15 });
+  h.svc.speak({ speaker: "gale", text: "Gale is finishing a line.", id: "g0" });
+  h.svc.speak({ speaker: "cheif", text: "The National Weather Service has cancelled the Tornado Warning for Coffee County, Alabama.", id: "read" });
+  const hb = h.svc.speakSequence({ id: "back", kind: "handback", owner: "runner", gate: "normal", lines: [{ speaker: "cheif", text: "Gale, back to you." }, { speaker: "gale", text: "Thanks, Cheif." }] });
+  h.svc.speak({ speaker: "gale", text: "Gale's next segment.", id: "g1" });
+  await h.until(() => h.svc.idle());
+  assertEq([...new Set(h.played.map((c) => c.id))], ["g0", "read", "back.1", "back.2", "g1"], "handback: Cheif's queued read first, then the toss back, then Gale's next line");
+  assert(hb.ok && h.maxConcurrent() === 1, "handback queued; no overlap");
+}
+{
+  // Rehearsal r6: a handback (gate normal) still being voiced at the head of the sequence queue,
+  // then the next warning's handoff (gate all), then that warning's urgent read. The read waits
+  // for its own handoff even though the head sequence's gate lets urgent lines through.
+  const slow = async ({ text }) => { await new Promise((r) => setTimeout(r, /back to you|Thanks, Cheif/.test(text) ? 120 : 5)); return { audio: Buffer.alloc(200), mime: "audio/wav", durationMs: 10 }; };
+  const h = harness({ mode: "live", synthesize: slow, playMs: 10 });
+  h.svc.speakSequence({ id: "back", kind: "handback", owner: "runner", gate: "normal", lines: [{ speaker: "cheif", text: "Gale, back to you." }, { speaker: "gale", text: "Thanks, Cheif." }] });
+  h.svc.speakSequence({ id: "hand", kind: "handoff", owner: "runner", gate: "all", lines: [{ speaker: "gale", text: "Cheif has a new warning." }, { speaker: "cheif", text: "Thanks, Gale. Here's the latest warning." }] });
+  h.svc.speak({ speaker: "cheif", text: "Severe Thunderstorm Warning for Giles County, Tennessee.", priority: "urgent", id: "stw" });
+  await h.until(() => h.svc.idle());
+  assertEq([...new Set(h.played.map((c) => c.id))], ["back.1", "back.2", "hand.1", "hand.2", "stw"], "a warning read never airs before its own handoff, even behind a slow handback");
 }
 {
   // Back to back: nothing queued after it gets in between its lines.

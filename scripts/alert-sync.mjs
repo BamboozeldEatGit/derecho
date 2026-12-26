@@ -90,6 +90,10 @@ if ((process.env.ALERT_SYNC || "").toLowerCase() === "off" && !flag("replay")) {
       if (print) console.log(JSON.stringify(data, null, 2));
     },
     emit(event, payload) {
+      if (event === "alert.known") {
+        hub.emitKnown?.(payload);
+        return;
+      }
       if (event === "alert.update") {
         hub.emitUpdate(payload);
         return;

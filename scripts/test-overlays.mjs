@@ -60,6 +60,8 @@ export { LowerThirdView, LT_TEXTURE } from "@/user/overlays/lower-third/LowerThi
 export { BOX_TEXTURE } from "@/user/overlays/alert-box/AlertBoxOverlay";
 export { dotMatrixCells } from "@/user/overlays/shared/DotMatrix";
 export { CrewView, CrewCharacter } from "@/user/overlays/crew/CrewOverlay";
+export { NextRiskCard } from "@/components/scenes/QuietScene";
+export { CameraTile, SAFE_X, PANEL_TOP } from "@/components/scenes/SceneKit";
 `,
 );
 const outfile = join(tmp, "bundle.mjs");
@@ -366,6 +368,21 @@ console.log("\n8. Presenter overlay tools");
 
 // ---------------------------------------------------------------------------
 // 10. Alert box auto-hide (ALERT_BOX_SECONDS), through the real alert sync
+console.log("\n10a. The alert box's spot (top left, x 96 from y 98) stays clear on every scene");
+{
+  // The box: x 96, y 98, at least 560 wide; one line of place (52.8 px) under the name row and the until chip.
+  const boxHtml = render(h(M.AlertBoxView, { box: { id: "x", name: "Tornado Warning", event: "Tornado Warning", tier: "short-fused-warning", color: "#FF0000", iconColor: "#000", ink: "#FF5C5C", tagBg: "#333", tagText: "#fff", places: ["Coffee, AL"], until: "Until 4:15 PM CT", tag: "Radar Indicated", icon: null }, place: "Coffee, AL", stale: false }));
+  check("the box still sits top left under the counter (x 96, y 98)", /left:96px;top:98px/.test(boxHtml));
+  const box = { x0: 96, y0: 98, x1: 96 + 560, y1: 98 + 24 + 36 + 10 + 52.8 + 10 + 4 + 32 + 24 };
+  const quiet = render(h(M.NextRiskCard, { risk: { status: "risk", day: 2, level: 2, weekday: "Tuesday" } }));
+  check("Quiet Weather's next-risk card is top right (right 96, y 118, 520 wide): never under the box", /data-next-risk="risk"/.test(quiet) && /right:96px;top:118px;width:520px/.test(quiet) && !/left:96px/.test(quiet) && 1920 - 96 - 520 > box.x1, quiet.slice(0, 300));
+  check("Quiet's card is a Derecho card: #0F1513 with the 1 px neutral border", /background:#0F1513/.test(quiet) && /border:1px solid/.test(quiet));
+  const cam = render(h(M.CameraTile, { feed: { sourceId: "s", cameraId: "c", credit: "Oklahoma Mesonet", place: "Norman", source: null, label: null, live: true, frameUrl: "/x" } }));
+  // Multi-Cam's first cell is at x 96, y 118: a chip at its top left would sit under the box.
+  check("camera tiles put LIVE and the place top right (Multi-Cam's first cell is under the box's spot)", /data-camera-chips[^>]*right:16px;top:16px/.test(cam) && !/data-camera-chips[^>]*left:16px/.test(cam), cam.slice(0, 400));
+  check("the box's spot and the counter row never overlap (chips y 54-86, box from y 98)", 54 + 32 < box.y0);
+}
+
 console.log("\n10. Alert box auto-hide (ALERT_BOX_SECONDS)");
 {
   const { createAlertSync, DEFAULTS: SYNC_DEFAULTS } = await import("../lib/alerts/sync.mjs");
@@ -416,7 +433,8 @@ console.log("\n10. Alert box auto-hide (ALERT_BOX_SECONDS)");
     check("still in the box at 3 s (poll on the same feed)", (await s.sync.tick()).data.box.queue.length === 1);
     s.at(coffeeSnap.ms + 5000);
     check("out of the box at 5 s", (await s.sync.tick()).data.box.queue.length === 0);
-    check("only alert.new / alert.update / alert.end events (no box event; nothing reads one)", s.events.every((x) => ["alert.new", "alert.update", "alert.end"].includes(x.e)), [...new Set(s.events.map((x) => x.e))]);
+    // alert.known (ee2b5a8) carries the alerts already in effect at sync start to the hub's registry; it is not a box event.
+    check("only alert.known / alert.new / alert.update / alert.end events (no box event; nothing reads one)", s.events.every((x) => ["alert.known", "alert.new", "alert.update", "alert.end"].includes(x.e)) && !s.events.some((x) => /box/i.test(x.e)), [...new Set(s.events.map((x) => x.e))]);
   }
   {
     // Between polls (30-60 s apart) the running sync republishes when the box time is up.

@@ -320,6 +320,11 @@ console.log("\n4. SPC outlooks (official GeoJSON fixtures)");
   check("an outlook with no areas is empty (no shapes invented)", emptyFile.empty && emptyFile.highest === null && emptyFile.issued === "2026-12-22T13:00:00.000Z");
   check("live URL is SPC's documented non-layered categorical GeoJSON", liveOutlookUrl(1) === "https://www.spc.noaa.gov/products/outlook/day1otlk_cat.nolyr.geojson");
   check("replay at 14 Dec 21:30Z -> SPC archive 20261214_2000", outlookSource({ mode: "replay", replayClockMs: Date.parse("2026-12-14T21:30:00Z") })?.url === "https://www.spc.noaa.gov/products/outlook/archive/2026/day1otlk_20261214_2000_cat.nolyr.geojson");
+  {
+    const src = readFileSync(new URL("../components/scenes/OutlookScene.tsx", import.meta.url), "utf8");
+    check("a failed outlook load is retried within 20 s, not left on screen for the 5-minute poll (rehearsal r6 HTTP 404)", /OUTLOOK_RETRY_MS = 20_000/.test(src) && /if \(!lastOk \|\| Date\.now\(\) - lastAt >= POLL_MS\) load\(\)/.test(src) && /lastOk = false;/.test(src));
+  }
+  check("replay in the morning uses the 06Z issuance's archive name _1200 (no _0600: SPC 404)", day1IssuanceAt(Date.parse("Mon 2026-12-14 6:30 AM CST (UTC-06:00)"))?.stamp === "20261214_1200" && outlookSource({ mode: "replay", replayClockMs: Date.parse("Mon 2026-12-14 6:30 AM CST (UTC-06:00)") }).url.endsWith("/2026/day1otlk_20261214_1200_cat.nolyr.geojson"));
   check("replay just after midnight UTC uses the previous day's 2000Z issuance", day1IssuanceAt(Date.parse("2026-12-15T00:30:00Z"))?.stamp === "20261214_2000");
   check("replay with no replay clock -> nothing (never live)", outlookSource({ mode: "replay", replayClockMs: NaN }) === null);
   check("live mode -> the live file", outlookSource({ mode: "live" })?.url === liveOutlookUrl(1));
@@ -574,7 +579,7 @@ console.log("\n7. Shared view state (lib/scenes/view-hub.mjs), Split View layout
 {
   const { createViewHub } = await import("../lib/scenes/view-hub.mjs");
   const { parseViewTarget, matchLineTargets } = await import("../lib/scenes/view-state.mjs");
-  const { resolveSplit, renderedSummary, SPLIT_GEOMETRY, SPLIT_CREW_HOME } = await import("../lib/scenes/split-layout.mjs");
+  const { resolveSplit, renderedSummary, SPLIT_GEOMETRY, SPLIT_CREW_HOME, panelMountKey } = await import("../lib/scenes/split-layout.mjs");
   const { outlookSource, dayNIssuancesAt } = await import("../lib/scenes/outlook.mjs");
   const polyWarnings = (snap) => dataAt(snap).d.warnings.items.filter((w) => ["emergency", "short-fused-warning", "life-threatening-warning", "warning"].includes(w.tier)).length;
   // 3:32 PM CST on Dec 14: the Coffee County, AL Tornado Warning and MD 2544 / 2545 in effect.
@@ -625,6 +630,12 @@ console.log("\n7. Shared view state (lib/scenes/view-hub.mjs), Split View layout
   check("a presenter's choice holds against the runner (409 held), and a new warning (force) still wins", !held.ok && held.status === 409 && /held/.test(held.error) && (await vh.setRadar({ target: "national", setBy: "runner", force: true })).ok, held);
   const fit = await mkHub().setRadar({ targets: [`warning:${w0.id}`, "state:Alabama"], setBy: "runner" });
   check("several targets (map-follow, recap): one box that fits them all", fit.ok && fit.radar.target.kind === "fit" && fit.radar.target.bounds[0] <= w0.bounds[0], fit);
+
+  // Before the alert sync's first data the hub does not know it is a replay: it fetches nothing.
+  const beforeSync = liveFetches.length;
+  const early = mkHub({ alertData: () => null, mode: () => "live" });
+  await early.refreshMds(true);
+  check("no alert data yet (mode unknown) -> no SPC fetch at all, no MDs", liveFetches.length === beforeSync && early.snapshot().spcData.mds.length === 0, liveFetches.slice(beforeSync));
 
   // SPC: MDs from the recorded archive, never live in a replay
   const vs = mkHub();
@@ -716,6 +727,23 @@ console.log("\n7. Shared view state (lib/scenes/view-hub.mjs), Split View layout
   const rs = renderedSummary(auto1);
   check("the page's report names each panel's slot, rect, type and alert id", rs.panels[0].slot === "a" && rs.panels[0].alertId === sw[0].id && rs.panels[1].type === "camera");
   check("SPLIT_CREW_HOME only moves the crew for radar-cam (two-panel keeps the corner over panel B)", !SPLIT_CREW_HOME["two-panel"] && !!SPLIT_CREW_HOME["radar-cam"]);
+
+  // Split View panels showed the whole US, then nothing (r4): each new warning
+  // remounted the panel's map, which was made at CONUS and loaded again.
+  if (sw.length >= 3) {
+    const before = resolveSplit({ split: null, warnings: sw });
+    const after = resolveSplit({ split: null, warnings: [sw[2], ...sw.slice(1, 2)] });
+    check("a new warning in panel A keeps A's map (same mount key, new bounds: it flies, never reloads)", before.panels[0].data.id !== after.panels[0].data.id && panelMountKey(before.panels[0]) === panelMountKey(after.panels[0]) && JSON.stringify(before.panels[0].data.bounds) !== JSON.stringify(after.panels[0].data.bounds));
+  }
+  check("panel mount keys: one per slot and kind (radar / camera / outlook)", panelMountKey({ slot: "a", type: "warning" }) === panelMountKey({ slot: "a", type: "md" }) && panelMountKey({ slot: "a", type: "warning" }) !== panelMountKey({ slot: "b", type: "warning" }) && panelMountKey({ slot: "b", type: "camera" }) !== panelMountKey({ slot: "b", type: "warning" }) && panelMountKey({ slot: "a", type: "outlook" }) === "a:outlook");
+  {
+    const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../user/overlays/radar/RadarOverlay.tsx"), "utf8");
+    const ctor = /new maplibre\.Map\(\{([\s\S]*?)\}\);/.exec(src)?.[1] ?? "";
+    check("the radar's map is made at the view it should show (a panel's warning), not at the whole US", /bounds: mountBoundsRef\.current/.test(ctor) && !/bounds: CONUS_BOUNDS/.test(ctor), ctor.slice(0, 200));
+    check("a panel that changes size keeps its map and fits its view again", /map\.resize\(\);\s*map\.fitBounds\(bounds, \{ padding: 0, animate: false \}\);[\s\S]{0,120}\[mapReady, FW, FH\]/.test(src));
+    const split = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../components/scenes/SplitScene.tsx"), "utf8");
+    check("Split View mounts panels by panelMountKey", /<Panel key=\{panelMountKey\(p\)\}/.test(split));
+  }
 
   // Map-follow matching (real data only)
   const ctx = await vh.ctx();
@@ -1032,6 +1060,64 @@ console.log("\n8. The director (lib/show-runner/director.mjs): shot plans, prese
     check(`the cadence filled the quiet stretches (${cad} gentle changes), never two within 25 s (never flashing)`, cad > 0 && tooClose.length === 0, { cad, tooClose });
     const st = r.dir.stats();
     check("/status visuals: per-minute counts and the last shot", typeof st.visualsLastMinute === "number" && st.visualsPerMinute10 > 0 && Array.isArray(st.recentShots) && st.recentShots.length > 0, st);
+  }
+
+  // h) one scene gate for the policy and the director (no ping-pong)
+  {
+    const { createSceneGate } = await import("../lib/show-runner/scene-gate.mjs");
+    let gt = 0;
+    const g = createSceneGate({ minMs: 20_000, now: () => gt });
+    check("scene gate: free at first", g.check() === null);
+    g.switched("Warning Focus", true);
+    gt = 3_000;
+    check("scene gate: 3 s after any runner switch -> held; a warning (force) still goes", /scene held 17 s/.test(g.check() ?? "") && g.check({ force: true }) === null && g.last() === "Warning Focus");
+    gt = 20_000;
+    check("scene gate: free again after SCENE_MIN_SECONDS", g.check() === null);
+    const r = await rig({ program: "Outlook", onAir: "gale" });
+    const gate = createSceneGate({ minMs: 20_000, now: r.now });
+    const dir = createDirector({ hub: async (c, a, o) => { if (c === "obs.scene") { r.setProgram(a.name); r.sceneLog.push({ at: r.now(), scene: a.name }); return { ok: true, status: 200, body: { ok: true } }; } return c === "obs.program" ? { ok: true, status: 200, body: { ok: true, scene: r.program() } } : { ok: true, status: 200, body: { ok: true, spcData: { mds: [], watches: [] } } }; }, recap: async () => ({ mode: "replay", active: [] }), now: r.now, gate, log: () => {} });
+    // The policy puts Warning Focus up (one warning in effect), through the shared gate.
+    r.setProgram("Warning Focus");
+    gate.switched("Warning Focus", true);
+    r.adv(1_000);
+    await dir.onLineStart({ speaker: "gale", text: "x", shot: "quiet" });
+    check("ping-pong: a director shot 1 s after the policy's switch is held (no Warning Focus -> Quiet -> ...)", r.program() === "Warning Focus" && r.sceneLog.length === 0, r.sceneLog);
+    r.adv(20_000);
+    await dir.onLineStart({ speaker: "gale", text: "x", shot: "quiet" });
+    check("after SCENE_MIN_SECONDS the director's shot may switch", r.program() === "Quiet Weather");
+    const src = (await import("node:fs")).readFileSync(new URL("../lib/show-runner/runner.mjs", import.meta.url), "utf8");
+    check("runner: the scene policy and the director share one gate (sceneGate.check before every policy switch, gate: sceneGate to the director)", /sceneGate\.check\(/.test(src) && /sceneGate\.switched\(/.test(src) && /gate: sceneGate/.test(src));
+  }
+
+  // i) the map returns ~20 s after the last move (never mid-read), and ended warnings are never zoomed
+  {
+    const r = await rig({ program: "Warning Focus", onAir: "cheif" });
+    await r.line("cheif", `A ${w0.event} for ${w0.areas[0]}.`, { alertId: w0.id });
+    const zoomed = r.vh.snapshot().radar?.target?.alertId === w0.id;
+    for (let i = 0; i < 15; i++) { r.adv(2_000); await r.dir.tick(); } // a 30 s read, no done yet
+    check("warning read: the zoom holds for the whole read (no return, no cadence pulling the map away)", zoomed && r.vh.snapshot().radar?.target?.alertId === w0.id, { radar: r.vh.snapshot().radar?.target?.key, logs: r.logs.slice(-3) });
+    r.dir.onVoiceEvent({ type: "voice.done", speaker: "cheif" });
+    for (let i = 0; i < 5; i++) { r.adv(2_000); await r.dir.tick(); } // 10 s after the read
+    check("10 s after the read: still on the warning (not back immediately)", r.vh.snapshot().radar?.target?.alertId === w0.id, r.logs.slice(-2));
+    for (let i = 0; i < 6; i++) { r.adv(2_000); await r.dir.tick(); }
+    const back = r.logs.find((l) => /back to the scene's default view after (\d+) s/.test(l));
+    const secs = Number(/after (\d+) s/.exec(back ?? "")?.[1]);
+    check("~20 s after the read: back to the default view, and the log says how long it was quiet (not 0 s)", r.vh.snapshot().radar === null && secs >= 20 && secs <= 24, { back, radar: r.vh.snapshot().radar?.target?.key });
+  }
+  {
+    const clockIso = new Date(at).toISOString();
+    const goneId = "urn:oid:ended.test.1";
+    const r = await rig({ program: "Radar Wide", onAir: "gale", recapOverride: { mode: "replay", syncClock: clockIso, active: [
+      { id: "urn:oid:expired.test.2", key: "x2", event: "Tornado Warning", state: "active", expiresAt: new Date(at - 60_000).toISOString(), counties: ["Gone County, AL"] },
+      { id: goneId, key: "x1", event: "Flash Flood Warning", state: "active", expiresAt: null, counties: ["Old County, NC"] },
+      { id: w0.id, key: w0.key, event: w0.event, state: "active", expiresAt: new Date(at + 3_600_000).toISOString(), counties: w0.areas },
+    ] } });
+    await r.line("gale", "Thanks for being with us tonight.");
+    const zooms = () => r.calls.filter((c) => c[0] === "radar.view" && /^warning:/.test(c[1].target ?? "")).map((c) => c[1].target);
+    for (let i = 0; i < 40; i++) { r.adv(2_000); await r.dir.tick(); if (i % 6 === 5) await r.line("gale", "Thanks for being with us tonight."); }
+    const z = zooms();
+    check("cadence: a warning past its expiry at the sync clock is never zoomed", !z.includes("warning:urn:oid:expired.test.2"), z);
+    check("cadence: a warning the hub says has ended is tried at most once, then dropped", z.filter((x) => x === `warning:${goneId}`).length <= 1 && z.some((x) => x === `warning:${w0.id}`), z);
   }
 
   // g) frozen: the director does nothing

@@ -44,6 +44,8 @@ type Bounds = [number, number, number, number];
 const CONUS: Bounds = [-125.0, 24.0, -66.5, 49.5];
 const BASEMAP_CONFIG = basemapConfig(process.env.NEXT_PUBLIC_RADAR_BASEMAP, process.env.NEXT_PUBLIC_RADAR_BASEMAP_URL);
 const POLL_MS = 5 * 60_000;
+/** A failed load (a 404, or a fetch before the sync clock settled) is retried this soon, not after POLL_MS (rehearsal r6: "SPC outlook unavailable HTTP 404" stuck on screen). */
+export const OUTLOOK_RETRY_MS = 20_000;
 /** SPC's MD outline: a neutral light line (never mint on the map). */
 export const MD_LINE = "#E6EAE8";
 
@@ -423,7 +425,10 @@ export function useOutlook(day: number) {
   useEffect(() => {
     if (!mode) return;
     let cancelled = false;
+    let lastOk = false;
+    let lastAt = 0;
     const load = async () => {
+      lastAt = Date.now();
       const { data: d, receivedAt: at } = dataRef.current;
       const clock = mode === "replay" ? syncClockMs(d?.bug, at, Date.now()) : null;
       if (mode === "replay" && clock == null) return;
@@ -431,14 +436,18 @@ export function useOutlook(day: number) {
       try {
         const r = await fetch(`/api/scenes/outlook?${qs}`, { cache: "no-store" });
         const body = (await r.json()) as OutlookData;
+        lastOk = !!body?.ok;
         if (!cancelled) setOutlook(body);
       } catch (e) {
+        lastOk = false;
         if (!cancelled) setOutlook({ ok: false, mode, day, issued: null, valid: null, expires: null, empty: true, categories: [], error: (e as Error).message });
       }
     };
     setOutlook(null);
     load();
-    const id = setInterval(load, POLL_MS);
+    const id = setInterval(() => {
+      if (!lastOk || Date.now() - lastAt >= POLL_MS) load();
+    }, OUTLOOK_RETRY_MS);
     return () => {
       cancelled = true;
       clearInterval(id);

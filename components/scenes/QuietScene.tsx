@@ -30,7 +30,8 @@ export function NextRiskCard({ risk }: { risk: NextRisk | null }) {
   const text = nextRiskText(risk) as { title: string; detail: string } | null;
   if (!text) return null;
   return (
-    <div data-next-risk={risk?.status} className="absolute" style={{ left: SAFE_X, top: PANEL_TOP, width: 520, padding: "22px 24px", borderRadius: 12, background: "rgba(1, 27, 22, 0.92)", border: `1px solid ${COLOR.border}` }}>
+    // Top right: the top left (x 96, from y 98) is the new-alert box's spot on every scene.
+    <div data-next-risk={risk?.status} className="absolute" style={{ right: SAFE_X, top: PANEL_TOP, width: 520, padding: "22px 24px", borderRadius: 12, background: COLOR.surface, border: `1px solid ${COLOR.border}` }}>
       <div style={{ fontSize: 17, lineHeight: "22px", letterSpacing: 1.2, textTransform: "uppercase", color: COLOR.mint, fontWeight: 600 }}>Next risk day</div>
       <div style={{ marginTop: 8, fontSize: 34, lineHeight: "42px", fontWeight: 600, color: COLOR.textPrimary }}>{text.title}</div>
       <div style={{ marginTop: 4, fontSize: 19, lineHeight: "26px", color: COLOR.textMuted }}>{text.detail}</div>

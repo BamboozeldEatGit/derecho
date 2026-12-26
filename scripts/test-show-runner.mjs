@@ -1619,6 +1619,7 @@ console.log("\n12. Continuous talk: bridges at handoffs, stalled turns, look-ahe
   check("pool: counts, watch number and NWS end time, watch area with 'includes', other alerts, next risk day, camera credit, what the stream is", ["counts", "watch", "watch-area", "other-alert", "next-risk", "credit", "about", "source"].every((k) => poolG.some((l) => l.kind === k)), poolG.map((l) => l.kind));
   check("pool: the watch line is the NWS name, number and end time exactly", poolG.some((l) => l.text === "The Tornado Watch number 612 is in effect until 9:00 PM Central."));
   check("pool: no warning's text in any bridge (no warning end time, no warning-only county)", poolG.concat(poolC).every((l) => !/4:45/.test(l.text) && !(/Tornado Warning/.test(l.text) && /until|includes/.test(l.text))));
+  check("pool: Cheif gets no counts, watch or other-alert lines (Cheif only reads warnings; the guard blocks them)", !poolC.some((l) => fl.GALE_ONLY_KINDS.has(l.kind) || /\bWatch\b|alert counter/.test(l.text)) && poolC.length > 0);
   check("pool: Gale never gets a warning's safety action; Cheif may", !poolG.some((l) => /Get to your safe place now/.test(l.text)) && poolC.some((l) => /Get to your safe place now/.test(l.text)));
   const rp = fl.bridgePool({ speaker: "gale", recap: { ...recap, mode: "replay" }, nextRisk, mode: "replay" });
   check("pool in a replay: no live next-risk day, and it says replay", !rp.some((l) => l.kind === "next-risk") && rp.some((l) => /replay/i.test(l.text)));

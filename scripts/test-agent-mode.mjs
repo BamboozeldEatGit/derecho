@@ -326,6 +326,15 @@ async function main() {
   await sleep(1100);
   r = await cmd(AGENT_KEY, "overlays.list", undefined, "burst-key-1");
   check("429 not cached under idempotency key (retry -> 200)", r.status === 200, r);
+  // The show runner (admin key) has its own budget: its bursts never 429 below 40/s and never use the agents' 10.
+  await sleep(1100);
+  const adminBurst = [];
+  for (let i = 0; i < 25; i++) adminBurst.push((await cmd(ADMIN_KEY, "overlays.list")).status);
+  r = await cmd(AGENT_KEY, "overlays.list");
+  check("admin key: 25 commands within 1 s all pass (own budget), and the agents' key still has its 10", adminBurst.every((s) => s === 200) && r.status === 200, adminBurst);
+  for (let i = 0; i < 9; i++) await cmd(AGENT_KEY, "overlays.list");
+  r = await cmd(AGENT_KEY, "overlays.list");
+  check("the agents' key is still limited to 10 per second", r.status === 429, r);
 
   // -------------------------------------------------------------------------
   console.log("\nSeeded tabs + tab.stage / tab.go");

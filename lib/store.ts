@@ -1,4 +1,5 @@
 import { overlays, overlayMap } from "@/user/overlays/registry";
+import { isEmptyHubState } from "./hub-state.mjs";
 import {
   type AppState,
   type OverlayState,
@@ -242,6 +243,12 @@ function createStore() {
       socketEmitter = (st: AppState) => s.emit("state:update", st);
       // Listen for remote state updates (from other tabs/pages, e.g. OBS browser sources)
       s.on("state:update", (remoteState: AppState) => {
+        // A hub that just started holds an empty default (nothing registered, nothing live).
+        // Adopting it would wipe this browser's overlays; give the hub ours instead.
+        if (isEmptyHubState(remoteState) && !isEmptyHubState(state)) {
+          s.emit("state:update", state);
+          return;
+        }
         if (remoteState) {
           state = remoteState;
           save();

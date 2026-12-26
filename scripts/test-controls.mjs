@@ -182,6 +182,16 @@ console.log("3. Operator view model (lib/controls/operator.mjs)");
   check("speaker names", O.speakerName("cheif") === "Cheif" && O.speakerName("gale") === "Gale" && O.speakerName(null) === "Nobody");
 }
 
+console.log("\nHub restart: the browser keeps its overlays (lib/hub-state.mjs, lib/store.ts)");
+{
+  const { isEmptyHubState } = await import("../lib/hub-state.mjs");
+  const tabs = (n) => Object.fromEntries(["green", "yellow", "blue", "purple", "red"].map((id) => [id, { id, overlays: Array.from({ length: n }, (_, i) => ({ id: `o${i}`, enabled: false })), overlayProps: {} }]));
+  check("the hub's fresh default (nothing live, empty tabs) is empty", isEmptyHubState({ live: [], previewTabs: tabs(0) }) && isEmptyHubState(null));
+  check("a browser's state (overlays registered, even all off) is not empty", !isEmptyHubState({ live: [{ id: "radar", enabled: false }], previewTabs: tabs(0) }) && !isEmptyHubState({ live: [], previewTabs: tabs(3) }));
+  const src = (await import("node:fs")).readFileSync(join(ROOT, "lib/store.ts"), "utf8");
+  check("the store pushes its own state to an empty hub instead of adopting it", /isEmptyHubState\(remoteState\) && !isEmptyHubState\(state\)[\s\S]{0,80}s\.emit\("state:update", state\)/.test(src));
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed) {
   for (const f of failures) console.log(`  - ${f}`);

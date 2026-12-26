@@ -30,7 +30,7 @@ import RadarOverlay from "@/user/overlays/radar/RadarOverlay";
 import { useNow, useOverlayData } from "@/lib/overlays/useOverlayData";
 import { alertColor, alertPalette } from "@/lib/overlays/format.mjs";
 import { sceneWarnings } from "@/lib/scenes/warnings.mjs";
-import { resolveSplit, renderedSummary } from "@/lib/scenes/split-layout.mjs";
+import { resolveSplit, renderedSummary, panelMountKey } from "@/lib/scenes/split-layout.mjs";
 import { mercatorFit, projectToFrame } from "@/lib/overlays/crew-point.mjs";
 import { useViewState, reportToHub, type SpcMd, type SpcWatch, type SplitPanelChoice } from "@/lib/scenes/useViewState";
 import { SceneStage, Panel, PanelLabel, CreditChip, EmptyState, type CameraFeed } from "./SceneKit";
@@ -154,7 +154,7 @@ export function SplitView({ resolved, stale = false, state }: { resolved: Return
   return (
     <SceneStage testId={`split-${resolved.layout}`} grid>
       {resolved.panels.map((p) => (
-        <Panel key={`${p.slot}:${p.type}:${(p.data as { key?: string; id?: string; cameraId?: string })?.key ?? (p.data as { id?: string })?.id ?? (p.data as { cameraId?: string })?.cameraId ?? ""}`} x={p.rect.x} y={p.rect.y} w={p.rect.w} h={p.rect.h} testId={`${p.slot}-${p.type}`}>
+        <Panel key={panelMountKey(p)} x={p.rect.x} y={p.rect.y} w={p.rect.w} h={p.rect.h} testId={`${p.slot}-${p.type}`}>
           <PanelBody p={p as ResolvedPanel} stale={stale} />
         </Panel>
       ))}

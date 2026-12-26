@@ -163,7 +163,8 @@ export function CameraTile({ feed }: { feed: CameraFeed }) {
     <>
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={feed.frameUrl} alt={feed.place ?? "camera"} className="absolute inset-0" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-      <div className="absolute flex items-center gap-2" style={{ left: 16, top: 16, zIndex: 20 }}>
+      {/* Top right of the tile: the top left of the frame is the new-alert box's spot (Multi-Cam's first cell sits under it). */}
+      <div data-camera-chips className="absolute flex items-center gap-2" style={{ right: 16, top: 16, zIndex: 20 }}>
         {feed.live ? (
           <span style={{ ...chip, padding: "4px 10px", fontSize: 15, fontWeight: 600, letterSpacing: 0.5 }}>
             <span style={{ display: "inline-block", width: 8, height: 8, borderRadius: 4, background: COLOR.mint, marginRight: 8, verticalAlign: 1 }} />
