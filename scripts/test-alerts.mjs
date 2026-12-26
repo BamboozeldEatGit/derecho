@@ -18,7 +18,7 @@ import { createWeatherClient, maxAgeOf } from "../lib/weather/http.mjs";
 import { parseArea, inArea, activeAlertsUrlFor, CONUS } from "../lib/alerts/area.mjs";
 import { createAlertTracker, isCancel } from "../lib/alerts/diff.mjs";
 import { createLiveFeed, createReplayFeed, createReplayClock, loadReplaySet, snapshotBody } from "../lib/alerts/feed.mjs";
-import { buildOverlayData, pluralLabel, headlineZone, formatInZone, eventKeyOf, BOX_EVENTS } from "../lib/alerts/overlay-data.mjs";
+import { buildOverlayData, pluralLabel, headlineZone, formatInZone, eventKeyOf, BOX_EVENTS, untilLabel } from "../lib/alerts/overlay-data.mjs";
 import { createAlertSync } from "../lib/alerts/sync.mjs";
 import { mapAlert } from "../lib/weather/alerts.mjs";
 import { outerRings } from "../lib/alerts/polygons.mjs";
@@ -220,6 +220,8 @@ console.log("\n4. Overlay data shape");
   check("bug time from the sync clock", d.bug.time === new Date(big.ms).toISOString() && /^\d{1,2}:\d{2} [AP]M$/.test(d.bug.label) && d.bug.zone === "CST", d.bug);
   check("plural labels keep NWS capitals", pluralLabel("Tornado Warning", 2) === "Tornado Warnings" && pluralLabel("Tornado Watch", 3) === "Tornado Watches" && pluralLabel("Winter Weather Advisory", 2) === "Winter Weather Advisories" && pluralLabel("Tornado Warning", 1) === "Tornado Warning");
   check("headline zone parsed", headlineZone("Tornado Warning issued December 14 at 6:24PM CST until December 14 at 7:00PM CST by NWS Huntsville AL") === "CST");
+  check("until label uses the county's zone, not the office's headline zone (Coffee, AL by NWS Tallahassee)", untilLabel({ areaDesc: "Coffee, AL", until: "2026-12-14T17:15:00-05:00", headline: "Tornado Warning issued December 14 at 4:32PM EST until December 14 at 5:15PM EST by NWS Tallahassee FL" }, "America/Chicago") === "Until 4:15 PM CST");
+  check("until label in a split-zone state keeps the NWS headline zone", untilLabel({ areaDesc: "Pinellas, FL", until: "2026-12-14T19:00:00-05:00", headline: "Tornado Warning issued December 14 at 6:38PM EST until December 14 at 7:00PM EST by NWS Tampa Bay Ruskin FL" }, "America/Chicago") === "Until 7:00 PM EST");
   check("format in NWS zone", formatInZone("2026-12-15T01:00:00Z", "CST") === "7:00 PM CST" && formatInZone("2026-12-15T01:00:00Z", "EST") === "8:00 PM EST");
 
   // Empty feed: zero, not missing.
@@ -380,6 +382,25 @@ console.log("\n6b. Fact sheets (built in code from the NWS text) and alert.end")
   const marionExp = ends.find((x) => x.key === "KMRX.TO.W.0012");
   check("alert.end: NWS's EXP for Marion ('will be allowed to expire') is kind expire, said in the county zone", marionExp?.kind === "expire" && marionExp.factSheet.expires.spoken === "7:45 PM Central" && /allowed to expire/.test(marionExp.factSheet.end.text), marionExp?.factSheet?.end);
   check("every alert.end carries a fact sheet and an event key; none in the baseline", ends.length >= 8 && ends.every((x) => x.factSheet && x.key && x.mode === "replay") && !ends.some((x) => Date.parse(x.at) <= set.snapshots[0].ms));
+  // The baseline (alerts in effect when the sync starts) is not announced, but the hub's registry must know it.
+  const known = events.filter((x) => x.e === "alert.known");
+  const t0 = set.snapshots[0].ms;
+  check("baseline: one alert.known per event in effect at the start (facts, mode replay), and no alert.new for them", known.length >= 3 && known.every((x) => x.factSheet?.key === x.key && x.mode === "replay" && Date.parse(x.at) === t0) && new Set(known.map((x) => x.key)).size === known.length && !events.some((x) => x.e === "alert.new" && Date.parse(x.at) === t0), known.map((x) => x.event + " " + x.areas.join("; ")));
+  check("baseline alert.known includes the Wilkes, NC Flash Flood Warning and the Tornado Watch for Brevard, FL", known.some((x) => x.event === "Flash Flood Warning" && x.areas.includes("Wilkes, NC")) && known.some((x) => x.event === "Tornado Watch" && x.areas.includes("Brevard, FL")), known.map((x) => x.areas));
+  {
+    let kn = t0;
+    const kreg = createAlertRegistry({ now: () => kn });
+    for (const x of known) kreg.ingest({ ...x, type: "alert.known" });
+    const wilkes = known.find((x) => x.areas.includes("Wilkes, NC"));
+    check("registry: an alert.known is held (the guard can check lines about it)", kreg.get(wilkes.id)?.key === wilkes.key && kreg.active().some((x) => x.key === wilkes.key));
+    const later = events.find((x) => x.e !== "alert.known" && x.key === wilkes.key);
+    if (later) {
+      kn = Date.parse(later.at);
+      kreg.ingest({ ...later, type: later.e });
+      kreg.ingest({ ...wilkes, type: "alert.known" });
+      check("registry: a late alert.known never replaces a newer update or end", kreg.get(wilkes.key)?.latestId === later.factSheet.id);
+    }
+  }
   check("statusOf: NEW / CON / CAN / EXP", ["new", "update", "cancel", "expire"].every((k) => events.some((x) => x.factSheet?.status === k)));
   check("localTimeZone: state table first, then the zone in the NWS text, never the headline", localTimeZone({ areas: ["Coffee, AL"], description: "Until 415 PM CST" }) === "America/Chicago" && localTimeZone({ areas: ["Pinellas, FL"], description: "* Until 715 PM EST." }) === "America/New_York" && localTimeZone({ areas: ["Marion, TN"], description: "" }) === null);
 

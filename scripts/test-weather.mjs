@@ -430,6 +430,7 @@ console.log("\n11. nws_alert on the alert sync's clock (replay) and SPC products
   const aa = await nwsActiveAlertsOnSyncClock({ event: ["Tornado Watch"] }, { command: cmd("active") });
   assert(aa.ok && aa.mode === "replay" && aa.count === 1 && aa.alerts[0].event === "Tornado Watch", "nws_active_alerts in a replay: the replay's alerts from the sync, never today's");
 
+  assertEq(day1IssuanceAt(Date.parse("Mon 2026-12-14 6:30 AM CST (UTC-06:00)")).stamp, "20261214_1200", "at 6:30 AM CST: the 06Z issuance, archived as _1200 (SPC has no _0600 file)");
   assertEq(day1IssuanceAt(Date.parse("2026-12-14T21:40:00Z")).stamp, "20261214_2000", "SPC Day 1 outlook current at replay 3:40 PM CST: the 2000Z issuance");
   assertEq(day1IssuanceAt(Date.parse("2026-12-15T00:30:00Z")).stamp, "20261214_2000", "at 6:30 PM CST: still the 2000Z issuance");
   assertEq(day1IssuanceAt(Date.parse("2026-12-15T01:30:00Z")).stamp, "20261215_0100", "at 7:30 PM CST: the 0100Z issuance");
