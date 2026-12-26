@@ -352,6 +352,11 @@ console.log("\n8. Speak guard: the first rehearsal's errors are blocked, true li
   assert(rules(leak).includes("backstage"), "rehearsal r6: Gale saying 'Meteorologist briefing received' (backstage talk) is blocked");
   const toss = guard("Mon 2026-12-14 7:02 PM CST (UTC-06:00)", [marion701, jack23], "Cheif has a new warning.", null, "gale");
   assert(!rules(toss).includes("backstage"), "a plain handoff line is not backstage talk");
+  const tail = guard("Mon 2026-12-14 7:02 PM CST (UTC-06:00)", [marion701, jack23, watch728], "And we also have a Tornado Warning for Jackson County, Alabama, and a Tornado Watch for Brevard County, Florida.", marion701.id, "cheif");
+  assert(rules(tail).includes("cheif-summary"), "rehearsal r7: Cheif's read (with its alertId) that goes on to other warnings and a watch is blocked as a summary");
+  const own = guard("Mon 2026-12-14 7:02 PM CST (UTC-06:00)", [marion701, jack23, watch728], "Tornado Warning for southern Marion County, Tennessee, until 7:45 PM Central. Take cover now.", marion701.id, "cheif");
+  assert(!rules(own).includes("cheif-summary"), "Cheif's own warning read is not a summary");
+  assert(/Enterprise Municipal Airport/.test(normalizeForSpeech("Enterprise Municipal A/P and Lucile.").spoken), "NWS 'A/P' is spoken 'Airport'");
   const back = guard("Mon 2026-12-14 7:02 PM CST (UTC-06:00)", [marion701, jack23], "Gale, back to you.", null, "cheif");
   assert(back.ok, "Cheif's handback line passes");
   const galeSum = guard("Mon 2026-12-14 7:02 PM CST (UTC-06:00)", [marion701, jack23, watch728], "Two Tornado Warnings and one Tornado Watch are in effect.", null, "gale");
