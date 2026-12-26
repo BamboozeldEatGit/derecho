@@ -320,6 +320,10 @@ console.log("\n4. SPC outlooks (official GeoJSON fixtures)");
   check("an outlook with no areas is empty (no shapes invented)", emptyFile.empty && emptyFile.highest === null && emptyFile.issued === "2026-12-22T13:00:00.000Z");
   check("live URL is SPC's documented non-layered categorical GeoJSON", liveOutlookUrl(1) === "https://www.spc.noaa.gov/products/outlook/day1otlk_cat.nolyr.geojson");
   check("replay at 14 Dec 21:30Z -> SPC archive 20261214_2000", outlookSource({ mode: "replay", replayClockMs: Date.parse("2026-12-14T21:30:00Z") })?.url === "https://www.spc.noaa.gov/products/outlook/archive/2026/day1otlk_20261214_2000_cat.nolyr.geojson");
+  {
+    const src = readFileSync(new URL("../components/scenes/OutlookScene.tsx", import.meta.url), "utf8");
+    check("a failed outlook load is retried within 20 s, not left on screen for the 5-minute poll (rehearsal r6 HTTP 404)", /OUTLOOK_RETRY_MS = 20_000/.test(src) && /if \(!lastOk \|\| Date\.now\(\) - lastAt >= POLL_MS\) load\(\)/.test(src) && /lastOk = false;/.test(src));
+  }
   check("replay in the morning uses the 06Z issuance's archive name _1200 (no _0600: SPC 404)", day1IssuanceAt(Date.parse("Mon 2026-12-14 6:30 AM CST (UTC-06:00)"))?.stamp === "20261214_1200" && outlookSource({ mode: "replay", replayClockMs: Date.parse("Mon 2026-12-14 6:30 AM CST (UTC-06:00)") }).url.endsWith("/2026/day1otlk_20261214_1200_cat.nolyr.geojson"));
   check("replay just after midnight UTC uses the previous day's 2000Z issuance", day1IssuanceAt(Date.parse("2026-12-15T00:30:00Z"))?.stamp === "20261214_2000");
   check("replay with no replay clock -> nothing (never live)", outlookSource({ mode: "replay", replayClockMs: NaN }) === null);

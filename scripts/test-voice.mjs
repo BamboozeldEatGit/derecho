@@ -348,6 +348,10 @@ console.log("\n8. Speak guard: the first rehearsal's errors are blocked, true li
   assert(rules(typo).includes("event-name") && /say "Tornado Warning" exactly/.test(typo.blocks.find((b) => b.rule === "event-name")?.detail ?? ""), "a misspelled NWS event name ('Tornadic Warning') is blocked with the exact name");
   const sum = guard("Mon 2026-12-14 7:02 PM CST (UTC-06:00)", [marion701, jack23, watch728], "Active on air: Tornado Warnings for Marion County, Tennessee and Jackson County, Alabama, and a Tornado Watch for Brevard County, Florida.", null, "cheif");
   assert(rules(sum).includes("cheif-summary"), "Cheif reading a summary (watches, several alerts, no alertId) is blocked: only Cheif reads warnings");
+  const leak = guard("Mon 2026-12-14 7:02 PM CST (UTC-06:00)", [marion701, jack23], "Meteorologist briefing received. I'm handing this to Chief now for the active warnings.", null, "gale");
+  assert(rules(leak).includes("backstage"), "rehearsal r6: Gale saying 'Meteorologist briefing received' (backstage talk) is blocked");
+  const toss = guard("Mon 2026-12-14 7:02 PM CST (UTC-06:00)", [marion701, jack23], "Cheif has a new warning.", null, "gale");
+  assert(!rules(toss).includes("backstage"), "a plain handoff line is not backstage talk");
   const back = guard("Mon 2026-12-14 7:02 PM CST (UTC-06:00)", [marion701, jack23], "Gale, back to you.", null, "cheif");
   assert(back.ok, "Cheif's handback line passes");
   const galeSum = guard("Mon 2026-12-14 7:02 PM CST (UTC-06:00)", [marion701, jack23, watch728], "Two Tornado Warnings and one Tornado Watch are in effect.", null, "gale");
@@ -852,6 +856,18 @@ console.log("\n14. Locked sequences: voiced first, back to back, gates, a warnin
   await h.until(() => h.svc.idle());
   assertEq([...new Set(h.played.map((c) => c.id))], ["g0", "read", "back.1", "back.2", "g1"], "handback: Cheif's queued read first, then the toss back, then Gale's next line");
   assert(hb.ok && h.maxConcurrent() === 1, "handback queued; no overlap");
+}
+{
+  // Rehearsal r6: a handback (gate normal) still being voiced at the head of the sequence queue,
+  // then the next warning's handoff (gate all), then that warning's urgent read. The read waits
+  // for its own handoff even though the head sequence's gate lets urgent lines through.
+  const slow = async ({ text }) => { await new Promise((r) => setTimeout(r, /back to you|Thanks, Cheif/.test(text) ? 120 : 5)); return { audio: Buffer.alloc(200), mime: "audio/wav", durationMs: 10 }; };
+  const h = harness({ mode: "live", synthesize: slow, playMs: 10 });
+  h.svc.speakSequence({ id: "back", kind: "handback", owner: "runner", gate: "normal", lines: [{ speaker: "cheif", text: "Gale, back to you." }, { speaker: "gale", text: "Thanks, Cheif." }] });
+  h.svc.speakSequence({ id: "hand", kind: "handoff", owner: "runner", gate: "all", lines: [{ speaker: "gale", text: "Cheif has a new warning." }, { speaker: "cheif", text: "Thanks, Gale. Here's the latest warning." }] });
+  h.svc.speak({ speaker: "cheif", text: "Severe Thunderstorm Warning for Giles County, Tennessee.", priority: "urgent", id: "stw" });
+  await h.until(() => h.svc.idle());
+  assertEq([...new Set(h.played.map((c) => c.id))], ["back.1", "back.2", "hand.1", "hand.2", "stw"], "a warning read never airs before its own handoff, even behind a slow handback");
 }
 {
   // Back to back: nothing queued after it gets in between its lines.
