@@ -1,0 +1,21 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Derecho thumbnail</title>
+<style>
+@font-face{font-family:Geist;src:url(fonts/Geist-Medium.woff2) format("woff2");font-weight:500}
+@font-face{font-family:Geist;src:url(fonts/Geist-Regular.woff2) format("woff2");font-weight:400}
+@font-face{font-family:Geist;src:url(fonts/Geist-Light.woff2) format("woff2");font-weight:300}
+*{box-sizing:border-box;margin:0;padding:0}
+body{width:1280px;height:720px;overflow:hidden;font-family:Geist;position:relative}
+.dots{position:absolute;inset:0;background-size:16px 16px;-webkit-mask-image:linear-gradient(115deg,transparent 30%,#000 90%);mask-image:linear-gradient(115deg,transparent 30%,#000 90%)}
+.brand{position:absolute;left:60px;top:48px;display:flex;align-items:center;gap:12px;font-weight:300;font-size:34px;line-height:46px}
+.brand svg{width:46px;height:46px}
+.tag{position:absolute;left:60px;top:140px;font-weight:500;font-size:24px;line-height:30px;letter-spacing:.08em;padding:9px 16px;border-radius:6px;white-space:nowrap}
+.head{position:absolute;left:52px;top:222px;width:600px}
+.head div{font-weight:500;line-height:.92;letter-spacing:-.04em;white-space:nowrap}
+.sub{position:absolute;left:60px;top:540px;font-weight:400;font-size:44px;line-height:1.2;letter-spacing:-.01em;white-space:nowrap}
+.card{position:absolute;right:40px;top:40px;width:560px;height:640px;border-radius:20px;overflow:hidden;background:#011B16 center/cover no-repeat;border:1px solid #011B16}
+.legend{position:absolute;right:18px;top:18px;display:flex;flex-direction:column;gap:8px;background:#0F1513;border:1px solid #262D2B;border-radius:10px;padding:12px 14px;color:#fff;font-weight:400;font-size:17px;line-height:22px;white-space:nowrap}
+.legend span{display:flex;align-items:center;gap:9px}.legend i{width:14px;height:14px;border-radius:3px;display:inline-block}
+.crew{position:absolute;bottom:18px;width:190px;height:190px}
+</style></head>
+<body><script type="module" src="thumb.js"></script></body></html>

@@ -153,11 +153,34 @@ Overlays are defined in `user/overlays/registry.ts`. Each overlay has an id, nam
 
 Add your own overlays by registering them in the registry and creating a React component under `user/overlays/`.
 
+## Pre-recorded forecast video
+
+A complete, YouTube-style daily forecast (about 3-5 minutes) for a calendar date:
+
+```bash
+npm run forecast:video -- --date 2026-12-28
+npm run forecast:video -- --date 2026-12-28 --edition east-coast-flooding
+```
+
+It writes to `out/forecast-<date>[-<edition>]/` and is fully pre-recorded: it never touches the live stream, OBS scenes, `camera-sources.json` or YouTube.
+
+**Outputs**: `forecast.mp4` (1920x1080, 30 fps, H.264/AAC, about -15 LUFS), `thumbnail.png` (1280x720, the standard design: background in the official NWS colour of the story's top alert by NWS priority, forest text, date tag, 1-2 word headline from the real headline, the story's alert map from the video with a legend of only the alert types it shows, and the presenting crew orb; forest with white text and a mint tag when there are no alerts), `youtube.txt` (short title such as "Nor'easter + Monday forecast (Dec 28)", description, chapters, sources), `script.md` (every line with the facts it cites) and `sources.json` (every number, category, time and place spoken or drawn, with the official URL and field it came from). `--until script` stops after the script and sources; `--until stills` also voices it and renders review stills (every 10 s, every segment change, every city and gauge) into `stills/`; `--until thumbnail` rewrites only `thumbnail.png` and `youtube.txt`. `--reuse` keeps the cached source responses and voice clips.
+
+**The show** (national edition): sting with the logo drop on the hit, cold open on the day's WPC headline over the alert map, national highs map (NWS point forecasts only, colour-blind temperature scale), SPC outlook with the exact category names and official colours, the big picture from the WPC Short Range Forecast Discussion (camera follows the story; WPC Excessive Rainfall Outlook and NWS alerts in official colours), city cards with fly-to for `FORECAST_CITIES` (default Dallas, Oklahoma City, Kansas City, Nashville, Atlanta, Chicago, Austin), a 5-day board, lower thirds naming the segment and speaker, and a subscribe end card. The **East Coast flooding** edition covers active NWS Flood Warnings / Flash Flood Warnings / Flood Watches / Coastal Flood Watches from Georgia to Maine with their exact NWS names, areas and end times in local time, river gauges quoted from the warnings, the WPC Excessive Rainfall Outlook, city cards from Raleigh to Portland, ME, and the NWS "Turn Around Don't Drown" message.
+
+**Rules it enforces** (`lib/forecast/show/check.mjs`, `npm run test:forecast`): every digit in a line must belong to a fact that line cites; places must come from the sources; clock times are said with the place's zone and match the cited fact; every number drawn on screen is a registered fact; the live voice guard (`lib/voice/guard.mjs`) passes; Gale presents forecasts, watches and counts while Cheif reads individual warnings and severe-risk parts only; no gendered pronouns. Any failure stops the run before audio. A failed source drops its section (listed in `script.md` and `sources.json`), never filled in. Voice lines are placed on a 30 fps timeline with no overlap and every gap under 400 ms.
+
+**How it renders**: Kokoro voices each line (Gale `am_puck`, Cheif `am_michael`; the local service, or a local install via `KOKORO_PYTHON` / `KOKORO_MODEL` / `KOKORO_VOICES`). Maps are pre-projected in Node (Albers, US Census borders from `us-atlas`) and drawn as SVG, so nothing needs WebGL or tiles. The show page (`lib/forecast/show/web`) is a pure function of the frame number; headless Chrome captures every frame in parallel workers and ffmpeg encodes them, then mixes the official sting (`assets/derecho-sting.wav`, hit at 2.5 s) under the voice.
+
+Requirements: Node 22+, Chrome or chrome-headless-shell (or `CHROME_PATH`), `ffmpeg`/`ffprobe`, `NWS_USER_AGENT`, and Kokoro.
+
 ## Scripts
 
 | Script | Purpose |
 |--------|---------|
 | `npm run dev` | Start Next.js (3001) + Socket hub (3002) concurrently |
+| `npm run forecast:video -- --date YYYY-MM-DD [--edition east-coast-flooding]` | Render the pre-recorded forecast video and deliverables |
+| `npm run test:forecast` | Forecast show traceability, voice guard, timeline, fail-soft, zone and crew-rule tests |
 | `npm run socket` | Start only the Socket.io hub |
 | `npm run build` | Production build |
 | `npm run start` | Start production server |
