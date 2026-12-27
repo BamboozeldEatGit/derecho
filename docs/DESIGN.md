@@ -20,6 +20,7 @@ Code sources of truth:
 | Crew art, positions, motion | `lib/overlays/crew-art.json`, `lib/overlays/crew.mjs`, `docs/CREW.md` |
 | Overlay registry (ids, props, data vs editorial) | `user/overlays/registry.ts` |
 | Scene panels, panel labels, rotating dot grid | `components/scenes/SceneKit.tsx` |
+| On-air graphics: tokens, slots, zones, layout, grounding (§12) | `lib/graphics/view.mjs`, `lib/graphics/spec.mjs`, `lib/graphics/trace.mjs` |
 | Forecast-video scenes and thumbnail (branch `feature/forecast-video`) | `lib/forecast/show/web/show.js`, `show.css`, `lib/forecast/show/thumbnail.mjs` |
 
 ---
@@ -448,91 +449,111 @@ Don't:
 
 ---
 
-## 12. Making a custom overlay on air
+## 12. Making a custom graphic on air
 
-### What exists today
+### Who puts what on screen
 
 | Who | Tools that put something on screen | Can they make a new graphic? |
 | --- | --- | --- |
-| Meteorologists (`cheif-meteorologist`, `gale-meteorologist`) | `lower_third` (set / clear); `brief_presenter` (its `OVERLAY HINT:` line suggests a visual to the presenter) | **No.** Their instructions limit them to the lower third. |
-| Presenters (`cheif-presenter`, `gale-presenter`) | `overlay_list`, `overlay_stage`, `overlay_take` (editorial overlays only: `camera`, `crew`), `obs_scene`, `radar_view`, `spc_view`, `split_view`, `crew_point` | **No.** They stage registered overlays with typed props; data overlays are refused. |
-| Forecast video | Code: segment types in `lib/forecast/show/web/show.js` (branch `feature/forecast-video`), written by a deterministic planner | Only by adding a segment type in code. |
+| Meteorologists (`cheif-meteorologist`, `gale-meteorologist`) | `lower_third` (set / clear); **`graphic`** (set / update / clear / list); `brief_presenter` (its `OVERLAY HINT:` line suggests a scene or map view to the presenter) | **Yes**, with `graphic`, from the components below only. |
+| Presenters (`cheif-presenter`, `gale-presenter`) | `overlay_list` (also lists the graphics on air), `overlay_stage`, `overlay_take` (editorial overlays only: `camera`, `crew`), `obs_scene`, `radar_view`, `spc_view`, `split_view`, `crew_point` (also `graphic:<slot>`) | **No.** They point at a graphic with `crew_point graphic:<slot>`; they never stage, change or hide it. |
+| Forecast video | Code: segment types in `lib/forecast/show/web/show.js` (branch `feature/forecast-video`), written by a deterministic planner | Only by adding a segment type in code (see "Forecast video" below). |
 
-So on air today, a meteorologist's custom graphic is the lower third:
+### The graphic tool (built)
 
-1. Read the facts with your tools (`nws_active_alerts`, `nws_alert`, `nws_observations`, …).
-2. Write a headline ≤ 48 characters, present tense, exact NWS names, numbers only from the
-   cited alerts; the place in `details` (≤ 40).
-3. Call `lower_third` with `action: "set"`, `headline`, `details`, `alertType` (one of the
-   16 listed types, only when that alert is in effect, else `"none"`), `alertIds`, `showTime`.
-4. It goes on air through Agent Mode on the meteorologists' own tab (purple). It refuses
-   anything that breaks these rules; fix the input rather than retrying the same one.
-5. `action: "clear"` the moment it stops being true.
+Code: `lib/graphics/` (`spec.mjs` schema and layout, `view.mjs` tokens, zones and slots, `measure.mjs` Geist metrics,
+`trace.mjs` grounding, `desk.mjs` the hub's record, `tool.mjs` the tool, `scene-hold.mjs` the runner's hold),
+overlay `user/overlays/graphics/GraphicsOverlay.tsx` (registry id `graphics`), tools
+`agents/*-meteorologist/agent/tools/graphic.ts`, tests `npm run test:graphics`.
 
-For anything bigger (a totals card, a list), put it in the briefing's `OVERLAY HINT:` line so the
-presenter can choose a scene or map view that shows it (`radar_view`, `spc_view`,
-`split_view`), and describe it in this file's terms.
+A graphic is a typed spec: `slot`, `kicker`, `title`, `blocks`, `source`, `asOf`, `timeZone`, `durationSeconds`. The
+model writes words and numbers only; no HTML, CSS, colours, sizes, positions or images. The hub lays it out with the
+values in this file and every output (each `/N` page and `/streamout`) draws that same layout from the hub's record
+(`graphics:update`).
 
-### What is missing (not built)
+**Components** (blocks): `stat` (Display Light 96, or 88, on the dot-matrix number backdrop: Forest, Neutral, or the
+alert's ink while that alert is in effect), `list` (ordered or not, up to 6 one-line rows, optional Derecho icon and an
+8 px NWS-colour tab with the exact name), `table` (up to 6 rows by 5 columns; numbers in Mono 20, right-aligned),
+`bars` (ranked totals, highest first, neutral bars, the value in Mono), `kv` (label muted left, Mono value right),
+`legend` (NWS colours by exact name, or SPC categories in SPC's own fills), `chips` (meta chips, Medium 18), `alert`
+(pill in the official NWS colour with `textOn()` text and the exact NWS name), `timeline` (2 to 5 local times, the zone
+added), `map` (mini map: `radar` = Derecho's MRMS frame plus warning outlines, `warnings` = outlines only, `outlook` =
+SPC categorical; Forest land, Census borders, no mint, a legend of only what is visible, and its credit). Every card ends
+with the footer "Source: … · as of 4:15 PM CT" (Body 20, muted).
 
-No tool lets a meteorologist put a new card (totals, list, single stat) on air. The minimal
-addition would be:
+**Type on air:** kicker Label Medium 20 caps +4% (mint for the one accent per view: the oldest graphic on screen; any
+other is muted); title H1 48 one line, else H2 32 up to two lines; rows H3 20; values Mono 20; chips Medium 18. Text
+that does not fit is refused, never shrunk below these.
 
-- **One registered editorial overlay, `info-card`**, in `user/overlays/registry.ts`: a fixed
-  card in the right column (right edge x 1824, top 118, 460 wide, bottom ≤ 720, the Outlook
-  card slot) built only from §5 parts, with typed props: `template` (`totals` | `list` |
-  `stat`), `kicker`, `title`, `rows` (≤ 5 × {label, value, unit}), `items` (≤ 4 strings),
-  `source`, `asOf`, `timeZone`, `alertType`. It hides when the camera overlay is up and renders
-  nothing when `source` or `asOf` is missing.
-- **One meteorologist tool, `info_card`** (`set` / `clear`), built like `lower_third`: same
-  owner and pace rules, its own tab, `citations` required; it refuses any number not found in
-  the cited tool results, any alert name not exact, text over the limits, and auto-clears after
-  a set time (for example 60 s) so a card never goes stale on air.
+**Slots** (all inside title safe, clear of the fixed zones in §4):
 
-Until that exists, do not try to place graphics another way (no raw Agent Mode calls, no images
-from the research computer).
+| Slot | Where | Scenes |
+| --- | --- | --- |
+| `right` (default) | x 1364–1824 (460 wide), top 118 (302 on Quiet Weather, under the next-risk card), bottom ≤ 712 | Radar Wide, Warning Focus, Quiet Weather. Hidden while the camera is up. |
+| `left` | x 96–556, top 354 (under the alert box), bottom ≤ 928 | Radar Wide, Quiet Weather, Outlook |
+| `full` | x 96–1824, top 118, bottom ≤ 712 (above the crew) | Quiet Weather and Outlook, or any map scene with no warning in effect. Stands alone; a new warning clears it. |
+| `band` | x 96–1376, y 848–928, one row | Every scene but Standby (the only slot on Split View and Multi-Cam) |
 
-### Worked examples (specs for `info-card`, or for a forecast-video segment)
+**Rules the tool and the hub enforce:** every number, place and time is in a result from the tools the graphic cites,
+read this session (eve's session messages), and copied exactly; in a replay only replay results count (and a mode
+switch clears graphics). Times carry the place's own zone, one zone per graphic. Alert names are exact NWS names (SPC
+words are SPC's), and any alert named or coloured is cited and in effect. `source` and `asOf` are required. Owner:
+Cheif's meteorologist while a warning or emergency is in effect, Gale's otherwise (an author may always clear its
+own). One change per 20 s per slot (a new warning graphic is not held back); one graphic per slot, at most two on
+screen. Auto-clear after `durationSeconds` (default 90, max 600) and the moment a cited alert ends. The runner never
+switches to a scene that would hide a live graphic (scene policy and shot plans wait), except for a warning.
 
-**A. Rainfall totals card (`totals`)**
+Motion: fade + 18 px rise in 420 ms (enter ease), out 320 ms (exit ease), one after the other. No idle motion.
+
+Worked examples with the exact call: `agents/*-meteorologist/agent/skills/briefing-writing/references/on-air-graphics.md`
+(rainfall totals ranked, what to watch, single stat with backdrop, warning summary table).
+
+### Forecast video
+
+The forecast-video pipeline (`lib/forecast/show/`, branch `feature/forecast-video`) is separate and unchanged. It could
+reuse the composer later: its planner would emit the same specs (`lib/graphics/spec.mjs`), laid out with the video
+frame's card position (x 96, top 88, 600 wide, radius 16) instead of the live slots, and rendered with `GraphicView`
+inside its scene; the grounding check would read the planner's fetched data instead of session messages.
+
+### Worked examples (design reference)
+
+**A. Rainfall totals card (`bars`)**
 
 ```yaml
-slot: right column, x 1364–1824, top 118, width 460      # video: x 96, top 88, width 600
+slot: right, x 1364–1824, top 118, width 460                 # video: x 96, top 88, width 600
 card: { fill: "#0F1513", border: "1px #1D2522", radius: 12, padding: 24 }
-kicker: { text: "RAINFALL TOTALS", style: Label, color: "#4ADB94" }   # the one accent
-title: { text: "Since Sunday 7 AM CT", style: H2, color: "#F6F9F8" }
-rows:                                  # up to 5, highest first, values from the source only
-  - { label: "<place, ST>", value: "<n.nn>", unit: "in" }
-row_style: { height: 44, label: "H3 #F6F9F8", value: "Geist Mono 20 #F6F9F8, right", divider: "1px #1D2522" }
+kicker: { text: "RAINFALL TOTALS", style: Label 20, color: "#4ADB94" }   # the one accent
+title: { text: "Since 7 AM CT Sunday", style: H1 or H2, color: "#F6F9F8" }
+rows: up to 6, highest first, values from the source only (H3 label, neutral bar, Mono 20 value)
 colour: none (numbers are not coloured by the precipitation scale unless a legend is shown)
-source: { text: "Source: NWS <office> rainfall reports · as of 4:15 PM CT", style: Body, color: "#9EA7A4" }
+source: { text: "Source: NWS <office> rainfall reports · as of 4:15 PM CT", style: Body 20, color: "#9EA7A4" }
 rules: observed totals only, labelled "reported"; no rounding beyond the source; clear when superseded
 ```
 
 **B. "What to watch" list card (`list`)**
 
 ```yaml
-slot: right column, top 118, width 460
-card: { fill: "#0F1513", border: "1px #1D2522", radius: 12, padding: 24 }
-kicker: { text: "WHAT TO WATCH", style: Label, color: "#4ADB94" }
-title: { text: "Tonight in north Texas", style: H2 }
-items:                                    # 2–4, each one line, ≤ 40 characters, verb or noun first
-  - { icon: "severe/damaging-wind", text: "Damaging gusts after 8 PM CT" }
-  - { icon: "precipitation/hail", text: "Large hail with the strongest storms" }
-item_style: { height: 48, icon: "24 px, stroke 1.5, #F6F9F8", text: "H3 #F6F9F8", gap: 12 }
-alert_tie_in: if an item names an alert, use the exact NWS name and an 8 px tab in its NWS colour
-source: { text: "Source: SPC Day 1 Outlook, issued 11:30 AM CT", style: Body, color: "#9EA7A4" }
+slot: left, x 96, top 354, width 460
+items: 2–6, each one line, verb or noun first, 24 px Derecho icon, H3
+alert_tie_in: if an item names an alert, use the exact NWS name and an 8 px tab in its NWS colour (alertEvent)
+source: { text: "Source: SPC Day 1 Outlook · as of 11:30 AM CT", style: Body 20, color: "#9EA7A4" }
 rules: only what the cited product says ("possible" stays "possible"); no times not in the source
 ```
 
 **C. Single stat with number backdrop (`stat`)**
 
 ```yaml
-slot: right column, top 118, width 460, height 300
-backdrop: Dot matrix / Number backdrop, tint Alert (Severe Thunderstorm Warning #FFA500 ink, dots 45%)
-kicker: { text: "PEAK GUST", style: Label, color: "#9EA7A4" }
-value: { text: "<n>", style: "Display Light 96", color: "#F6F9F8", unit: { text: "mph", style: H2, color: "#9EA7A4" } }
-label: { text: "<place, ST> at 5:42 PM CT", style: H3 }
-source: { text: "Source: NWS <office> storm report · reported", style: Body, color: "#9EA7A4" }
-rules: one stat per frame; tint Alert only while that alert is in effect, else Forest
+slot: right, top 118, width 460
+backdrop: Dot matrix / Number backdrop (10 px pitch, 8 px cells, dots at 45%), tint Forest, Neutral or Alert
+value: { style: "Display Light 96 (88 if needed)", color: "#F6F9F8", unit: { style: H2 32, color: "#9EA7A4" } }
+label: { text: "<place> at 5:42 PM CT", style: H3 }
+rules: one stat per frame; tint Alert only while that alert is in effect (alertEvent + alertIds), else Forest
+```
+
+**D. Warning summary table (`alert` + `table`)** — Cheif's meteorologist only
+
+```yaml
+slot: right
+blocks: alert pill (exact NWS name, NWS colour, textOn text) + table (Counties | Until, times in the counties' zone)
+rules: every warning cited in alertIds; the graphic clears itself when one ends
 ```
