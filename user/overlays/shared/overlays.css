@@ -36,7 +36,16 @@
 }
 .derecho-lt-shimmer { animation: derecho-lt-shimmer 8s ease-in-out infinite; }
 
+/* On-air graphics (docs/DESIGN.md §8, "cards in"): fade + 18 px rise, 420 ms
+   enter ease; out 320 ms exit ease. One after the other (the overlay staggers
+   them with animation-delay). No idle motion. */
+@keyframes derecho-gfx-in { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes derecho-gfx-out { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(18px); } }
+.derecho-gfx--entering { animation: derecho-gfx-in 420ms cubic-bezier(0, 0, 0.2, 1) both; }
+.derecho-gfx--exiting { animation: derecho-gfx-out 320ms cubic-bezier(0.4, 0, 1, 1) both; }
+
 @media (prefers-reduced-motion: reduce) {
+  .derecho-gfx--entering, .derecho-gfx--exiting { animation-duration: 0.2s; }
   .derecho-bug-strip--cycle { animation-duration: 9s; animation-timing-function: steps(1, end); }
   .derecho-lt-shimmer { animation: none; opacity: 0; }
   .derecho-lt-mask--entering, .derecho-lt-mask--exiting, .derecho-lt-text--entering, .derecho-lt-text--exiting { animation-duration: 0.2s; animation-delay: 0s; }

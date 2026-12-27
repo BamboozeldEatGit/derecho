@@ -2330,7 +2330,10 @@ console.log("\n5. Agent folders: tools added, meteorologist instructions and ski
   const presenterPaths = (f) => /^agents\/(cheif|gale)-presenter\/agent\/(instructions\.md|skills\/)/.test(f);
   // 2026-12-22 (approved by Hussain): the meteorologists run the lower third, so their
   // instructions.md gained a short lower-third section and briefing-writing one line.
-  const lowerThirdPaths = (f) => /^agents\/(cheif|gale)-meteorologist\/agent\/(instructions\.md|skills\/briefing-writing\/SKILL\.md)$/.test(f);
+  // 2026-12-27 (approved by Hussain): briefing-writing also gained the "On-air graphics" pointer to docs/DESIGN.md.
+  // 2026-12-27 (approved by Hussain): the graphic tool: the instructions' overlay line allows it, and
+  // briefing-writing gained "On-air graphics with graphic" plus references/on-air-graphics.md.
+  const lowerThirdPaths = (f) => /^agents\/(cheif|gale)-meteorologist\/agent\/(instructions\.md|skills\/briefing-writing\/SKILL\.md|skills\/briefing-writing\/references\/on-air-graphics\.md)$/.test(f);
   changed = changed.split("\n").filter((f) => f && !presenterPaths(f) && !lowerThirdPaths(f)).join("\n");
   check("no meteorologist instructions.md or skill changed since 16d5936 (beyond the approved lower-third lines)", changed === "", changed);
   check("presenters have the read-only alert_facts and active_recap tools", pres.every((a) => ["alert_facts.ts", "active_recap.ts", "speak.ts"].every((f) => tools(a).includes(f))));

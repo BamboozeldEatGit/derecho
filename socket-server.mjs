@@ -17,6 +17,7 @@ import { MULTICAM_SCENE } from "./lib/scenes/multicam.mjs";
 import { multicamGate } from "./lib/scenes/multicam-server.mjs";
 import { createCameraQueue, verifyForQueue, publicEntry } from "./lib/cameras/camera-queue.mjs";
 import { onAirCheck as cameraOnAirCheck, probeFrame as cameraProbeFrame, autoState as cameraAutoState } from "./lib/cameras/auto.mjs";
+import { createGraphicsDesk } from "./lib/graphics/desk.mjs";
 
 const PORT = process.env.SOCKET_PORT ? parseInt(process.env.SOCKET_PORT) : 3002;
 const VMIX_URL = process.env.VMIX_URL || "http://127.0.0.1:8088/api";
@@ -91,7 +92,38 @@ function syncMode() {
 // Fact sheets for every alert the sync announced, updated or ended (docs/SHOW-RUNNER.md).
 const alertRegistry = createAlertRegistry({ now: syncNow });
 
-// Camera cut queue (lib/cameras/camera-queue.mjs, docs/SHOW-RUNNER.md "Camera cut queue"):
+// The meteorologists' on-air graphics (lib/graphics/desk.mjs, docs/DESIGN.md §12): one record,
+// sent to every output page (graphics:update) so /N and /streamout draw the same graphics.
+/** One alert's state for the graphics desk: the registry's fact sheet, else the sync's own list. */
+function graphicAlertState(id) {
+  const sheet = alertRegistry.get(id);
+  if (sheet) return { id, event: sheet.event, emergencyLabel: sheet.emergencyLabel ?? null, state: sheet.state, areas: (sheet.counties ?? []).map((c) => c.label ?? c) };
+  const hit = syncedAlerts(alertData).inEffect.find((a) => a.id === id);
+  return hit ? { id, event: hit.event, emergencyLabel: null, state: "active", areas: hit.areas ?? [] } : null;
+}
+const graphicsDesk = createGraphicsDesk({
+  alertState: graphicAlertState,
+  emit: (snap, change) => {
+    io.emit("graphics:update", snap);
+    agentNs.emit("agent.event", { type: "graphics.update", change, graphics: snap.graphics.map((g) => ({ slot: g.slot, id: g.id, by: g.by, title: g.title, visible: g.visible, secondsLeft: g.secondsLeft })) });
+  },
+});
+/** What the desk needs to know about the show: mode, program scene, warnings in effect, the camera. */
+function graphicsContext() {
+  const warningsInEffect = alertRegistry.all({ includeEnded: false }).some((x) => (x.state === "active" || x.state === "expiring") && (/(Warning|Emergency)$/.test(x.event ?? "") || !!x.emergencyLabel));
+  const live = (relayState || defaultState || {}).live ?? [];
+  return { mode: syncMode(), scene: obsState?.programSceneName ?? null, warningsInEffect, cameraLive: live.some((o) => o.id === "camera" && o.enabled !== false) };
+}
+setInterval(() => {
+  try {
+    graphicsDesk.setContext(graphicsContext());
+    graphicsDesk.tick();
+  } catch {
+    /* the desk never takes the hub down */
+  }
+}, 1000);
+
+
 // licence-checked LIVE public cameras near a warning in effect, for the presenters to cut to.
 const cameraQueue = createCameraQueue();
 const CAMERA_QUEUE_PRUNE_MS = Number(process.env.CAMERA_QUEUE_PRUNE_SECONDS || 60) * 1000;
@@ -753,6 +785,33 @@ async function handleAgentCommand(command, args, role) {
 
     case "voice.status": {
       return { ok: true, ...voiceStatusPayload() };
+    }
+
+    case "graphics.list": {
+      graphicsDesk.setContext(graphicsContext());
+      return graphicsDesk.snapshot();
+    }
+
+    case "graphics.set": {
+      // The meteorologists' graphic tool (lib/graphics/tool.mjs) has already traced every number to its sources.
+      const { by, spec, alertIds = [], sources = [], update = false } = args;
+      graphicsDesk.setContext(graphicsContext());
+      const r = graphicsDesk.set({ by, spec, alertIds: Array.isArray(alertIds) ? alertIds : [], sources: Array.isArray(sources) ? sources : [], update: !!update });
+      if (!r.ok) {
+        const { ok: _o, status: st, error, ...extra } = r;
+        return fail(st ?? 400, error, extra);
+      }
+      return r;
+    }
+
+    case "graphics.clear": {
+      const { by, slot = "all" } = args;
+      const r = graphicsDesk.clear({ by, slot: String(slot) });
+      if (!r.ok) {
+        const { ok: _o, status: st, error, ...extra } = r;
+        return fail(st ?? 400, error, extra);
+      }
+      return r;
     }
 
     case "cameras.queue": {
@@ -2010,6 +2069,10 @@ io.on("connection", (socket) => {
   socket.emit("state:update", relayState);
   if (alertData) socket.emit("data:update", alertData);
   socket.emit("view:update", viewHub.snapshot());
+  socket.emit("graphics:update", graphicsDesk.snapshot());
+  socket.on("graphics:get", (respond) => {
+    if (typeof respond === "function") respond(graphicsDesk.snapshot());
+  });
   // The radar pages report the place labels on their map: the places map-follow and radar_view may name.
   socket.on("radar:places", (list) => {
     viewHub.reportPlaces(list);
@@ -2307,6 +2370,8 @@ dataNs.on("connection", (socket) => {
     if (!evt || typeof evt !== "object" || !evt.id || !evt.event) return;
     const payload = { ...evt, type: "alert.new" };
     alertRegistry.ingest(payload);
+    // A new warning: the full-screen graphic yields to it (lib/graphics/desk.mjs).
+    if (/(Warning|Emergency)$/.test(String(evt.emergencyLabel ?? evt.event))) graphicsDesk.newWarning(evt);
     io.emit("alert.new", payload);
     agentNs.emit("agent.event", payload);
     postCallback("alert.new", payload);
@@ -2328,6 +2393,8 @@ dataNs.on("connection", (socket) => {
   socket.on("data:alert.end", (evt) => {
     if (!evt || typeof evt !== "object" || !evt.id || !evt.event) return;
     alertRegistry.ingest({ ...evt, type: "alert.end" });
+    // A graphic citing an alert that ended is stale: it goes now.
+    graphicsDesk.alertEnded(evt.id);
     agentNs.emit("agent.event", { ...evt, type: "alert.end" });
   });
 });

@@ -2,6 +2,7 @@
 // 1920x1080 broadcast frame; the hub validates props against this schema
 // (GET /api/overlays/schema). Data overlays (radar, bug, alert-counter,
 // alert-box) are fed by code; the lower third and camera are editorial (presenters).
+// The lower third and the on-air graphics are editorial but run by the meteorologists.
 import { LOWER_THIRD_ALERT_TYPES, TOPIC_ICONS } from "@/lib/overlays/format.mjs";
 import { CREW_EXPRESSIONS } from "@/lib/overlays/crew.mjs";
 export type OverlayPosition =
@@ -217,6 +218,20 @@ export const overlays: OverlayConfig[] = [
       { key: "showTime", label: "Show time", type: "boolean", default: true },
     ],
     import: () => import("@/user/overlays/lower-third/LowerThirdOverlay").then((m) => ({ default: m.default })),
+  },
+  {
+    id: "graphics",
+    name: "On-air graphics (meteorologists)",
+    description:
+      "Editorial, run by the meteorologists (their graphic tool; docs/DESIGN.md §12). Cards, a full-screen panel or a lower band composed from the design system: stats, lists, tables, ranked bars, legends, chips, alert pills, timelines and mini maps, each with its source and local time. The hub keeps the one record (graphics:update), so every output draws the same graphics; nothing here is set by props. Presenters never stage or change it; they point at a graphic with crew_point graphic:<slot>. On by default.",
+    position: "center-right",
+    priority: 32,
+    animation: { enter: 420, leave: 320 },
+    selfAnimated: true,
+    kind: "editorial",
+    defaultLive: true,
+    props: [],
+    import: () => import("@/user/overlays/graphics/GraphicsOverlay").then((m) => ({ default: m.default })),
   },
   {
     id: "camera",
