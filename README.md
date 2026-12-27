@@ -155,49 +155,32 @@ Add your own overlays by registering them in the registry and creating a React c
 
 ## Pre-recorded forecast video
 
-Generate a complete 3–5 minute forecast video for a calendar date:
+A complete, YouTube-style daily forecast (about 3-5 minutes) for a calendar date:
 
 ```bash
-npm run forecast:video -- --date 2026-12-27
+npm run forecast:video -- --date 2026-12-28
+npm run forecast:video -- --date 2026-12-28 --edition east-coast-flooding
 ```
 
-The default run writes to `out/forecast-<date>/` and is fully pre-recorded; it never touches the live stream, OBS scenes, `camera-sources.json`, or YouTube.
+It writes to `out/forecast-<date>[-<edition>]/` and is fully pre-recorded: it never touches the live stream, OBS scenes, `camera-sources.json` or YouTube.
 
-**Outputs**
+**Outputs**: `forecast.mp4` (1920x1080, 30 fps, H.264/AAC, about -15 LUFS), `thumbnail.png` (1280x720, the standard design: background in the official NWS colour of the story's top alert by NWS priority, forest text, date tag, 1-2 word headline from the real headline, the story's alert map from the video with a legend of only the alert types it shows, and the presenting crew orb; forest with white text and a mint tag when there are no alerts), `youtube.txt` (short title such as "Nor'easter + Monday forecast (Dec 28)", description, chapters, sources), `script.md` (every line with the facts it cites) and `sources.json` (every number, category, time and place spoken or drawn, with the official URL and field it came from). `--until script` stops after the script and sources; `--until stills` also voices it and renders review stills (every 10 s, every segment change, every city and gauge) into `stills/`; `--until thumbnail` rewrites only `thumbnail.png` and `youtube.txt`. `--reuse` keeps the cached source responses and voice clips.
 
-- `forecast.mp4` — 1920×1080, fixed 30 fps H.264/AAC, 3–5 minutes
-- `thumbnail.png` — 1280×720 title card
-- `youtube.txt` — title, description, chapters, sources and attribution
-- `script.md` — Gale presenter lines by section
-- `sources.json` — every number, temperature, percentage, place, condition, risk category and timing used on screen or in speech (plus the observed radar frame metadata)
+**The show** (national edition): sting with the logo drop on the hit, cold open on the day's WPC headline over the alert map, national highs map (NWS point forecasts only, colour-blind temperature scale), SPC outlook with the exact category names and official colours, the big picture from the WPC Short Range Forecast Discussion (camera follows the story; WPC Excessive Rainfall Outlook and NWS alerts in official colours), city cards with fly-to for `FORECAST_CITIES` (default Dallas, Oklahoma City, Kansas City, Nashville, Atlanta, Chicago, Austin), a 5-day board, lower thirds naming the segment and speaker, and a subscribe end card. The **East Coast flooding** edition covers active NWS Flood Warnings / Flash Flood Warnings / Flood Watches / Coastal Flood Watches from Georgia to Maine with their exact NWS names, areas and end times in local time, river gauges quoted from the warnings, the WPC Excessive Rainfall Outlook, city cards from Raleigh to Portland, ME, and the NWS "Turn Around Don't Drown" message.
 
-Intermediate files (`brief.json`, `render-data.json`, `radar.json`, `timeline.json`, `audio/`, `shots/`, `capture/`) stay inside the ignored output directory.
+**Rules it enforces** (`lib/forecast/show/check.mjs`, `npm run test:forecast`): every digit in a line must belong to a fact that line cites; places must come from the sources; clock times are said with the place's zone and match the cited fact; every number drawn on screen is a registered fact; the live voice guard (`lib/voice/guard.mjs`) passes; Gale presents forecasts, watches and counts while Cheif reads individual warnings and severe-risk parts only; no gendered pronouns. Any failure stops the run before audio. A failed source drops its section (listed in `script.md` and `sources.json`), never filled in. Voice lines are placed on a 30 fps timeline with no overlap and every gap under 400 ms.
 
-**How it works**
+**How it renders**: Kokoro voices each line (Gale `am_puck`, Cheif `am_michael`; the local service, or a local install via `KOKORO_PYTHON` / `KOKORO_MODEL` / `KOKORO_VOICES`). Maps are pre-projected in Node (Albers, US Census borders from `us-atlas`) and drawn as SVG, so nothing needs WebGL or tiles. The show page (`lib/forecast/show/web`) is a pure function of the frame number; headless Chrome captures every frame in parallel workers and ffmpeg encodes them, then mixes the official sting (`assets/derecho-sting.wav`, hit at 2.5 s) under the voice.
 
-1. **Data** — NWS point forecasts for the seven default cities (Dallas, Oklahoma City, Kansas City, Nashville, Atlanta, Chicago, Austin) × 3 days, each day named in that city's own time zone, plus the SPC Day 1/Day 2 outlook and fetchable NWS/WPC/AFD text for the big picture. `FORECAST_CITIES` in `.env` can choose a comma- or semicolon-separated subset of the catalog in `lib/forecast/cities.mjs`; unknown names are reported and dropped, never guessed.
-2. **Agents** — Gale (meteorologist) builds the structured brief with exact SPC categories, highest risk area and timing; Gale (presenter) writes the script. Cheif is used only for Enhanced or higher severe risk. Personas and voices are unchanged.
-3. **Trace + guard** — every line is checked against `sources.json` and `lib/voice/guard.mjs`. An invented temperature, percentage, number, place or timing fails the run before audio is synthesized; source outages drop the affected section and are reported rather than filled in.
-4. **Voice** — Kokoro synthesizes each line into `audio/cache/` (Gale `am_puck`, Cheif `am_michael`), and the lines are placed on a frame-aligned, non-overlapping timeline. If the local Kokoro service is not running, the CLI tries the ignored local `voice/kokoro/.venv` + models; otherwise start it with `npm run kokoro:up`.
-5. **Visuals** — the existing Derecho scenes are reused through an isolated route (`app/forecast/[date]/[shot]`): title card, SPC outlook wide → risk zoom, National Radar (real observed NOAA MRMS), Split View, Quiet Weather, seven city forecast cards, and an end card. Gale's crew orb stays on screen with the voice ring and no other glow. Attribution (`NWS / SPC / NOAA MRMS / US Census Bureau`) is always visible. Shots are held to 30 seconds or less and map moves to one per 6 seconds with 4-second holds.
-6. **Radar** — the latest observed MRMS base-reflectivity frame is fetched from NOAA/NWS at render time and labeled with its valid time. Forecast radar is never substituted; if MRMS is unavailable the big-picture section uses a labeled fallback and reports the dropped visual.
-7. **Capture + encode** — headless Chrome with GPU/WebGL captures each shot at 1920×1080, ffmpeg muxes the fixed 30 fps video with the voice track (optionally mixing the first audio file found in `assets/` at -24 dB), and the title card is re-captured at 1280×720 for the thumbnail.
-
-Requirements: Node 22+, Chrome/Chromium (or `CHROME_PATH`), `ffmpeg`/`ffprobe` on `PATH`, and Kokoro running or locally installed. `--until script` stops after the files; `--until stills` renders four review PNGs into `stills/`; `--reuse` keeps the existing script/sources.
-
-Run the forecast safety tests with:
-
-```bash
-npm run test:forecast
-```
+Requirements: Node 22+, Chrome or chrome-headless-shell (or `CHROME_PATH`), `ffmpeg`/`ffprobe`, `NWS_USER_AGENT`, and Kokoro.
 
 ## Scripts
 
 | Script | Purpose |
 |--------|---------|
 | `npm run dev` | Start Next.js (3001) + Socket hub (3002) concurrently |
-| `npm run forecast:video -- --date YYYY-MM-DD` | Render the pre-recorded forecast video and deliverables |
-| `npm run test:forecast` | Forecast traceability, voice guard, timeline, fail-soft and date tests |
+| `npm run forecast:video -- --date YYYY-MM-DD [--edition east-coast-flooding]` | Render the pre-recorded forecast video and deliverables |
+| `npm run test:forecast` | Forecast show traceability, voice guard, timeline, fail-soft, zone and crew-rule tests |
 | `npm run socket` | Start only the Socket.io hub |
 | `npm run build` | Production build |
 | `npm run start` | Start production server |

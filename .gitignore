@@ -1,6 +1,5 @@
 node_modules/
 .next/
-.next-forecast/
 .output/
 .eve/
 out/

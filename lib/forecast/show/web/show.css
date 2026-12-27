@@ -1,0 +1,78 @@
+/* Derecho forecast show: brand tokens (Figma "Derecho / Palette" + Typography).
+   Forest #011B16 / Mint #4ADB94 primaries, neutral scale to #080E0C, cards
+   neutral/925 with a 1 px neutral/800 border and no shadows. Mint is the only
+   UI accent and never appears on the map. Geist: Light for big display only,
+   Geist Mono only for readings. */
+@font-face { font-family: "Geist"; font-weight: 300; src: url("fonts/Geist-Light.woff2") format("woff2"); }
+@font-face { font-family: "Geist"; font-weight: 400; src: url("fonts/Geist-Regular.woff2") format("woff2"); }
+@font-face { font-family: "Geist"; font-weight: 500; src: url("fonts/Geist-Medium.woff2") format("woff2"); }
+@font-face { font-family: "Geist Mono"; font-weight: 400; src: url("fonts/GeistMono-Regular.woff2") format("woff2"); }
+
+:root {
+  --forest: #011b16;
+  --mint: #4adb94;
+  --n950: #080e0c;
+  --n925: #0f1513;
+  --n900: #151c1a;
+  --n850: #1d2522;
+  --n800: #262d2b;
+  --n700: #3c4542;
+  --n600: #5a6360;
+  --n500: #79837f;
+  --n400: #9ea7a4;
+  --n300: #c5ccca;
+  --n200: #dde3e1;
+  --white: #ffffff;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 1920px; height: 1080px; overflow: hidden; background: var(--n950); }
+body { font-family: "Geist", sans-serif; color: var(--white); -webkit-font-smoothing: antialiased; }
+#stage { position: absolute; inset: 0; width: 1920px; height: 1080px; overflow: hidden; background: var(--n950); }
+#bg, #map, #pins, #scenes, #chrome, #intro { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
+#pins, #scenes, #chrome { pointer-events: none; }
+#intro { z-index: 5; }
+#chrome { z-index: 10; }
+.abs { position: absolute; }
+
+/* Text styles (brand): Display Light 96, H1 Regular 48, H2 32, H3 Medium 20, Body 16, Label Medium 12 caps */
+.display { font-weight: 300; font-size: 96px; line-height: 104px; letter-spacing: -0.02em; }
+.h1 { font-weight: 400; font-size: 48px; line-height: 56px; letter-spacing: -0.01em; }
+.h2 { font-weight: 400; font-size: 32px; line-height: 40px; }
+.h3 { font-weight: 500; font-size: 20px; line-height: 28px; }
+.body { font-weight: 400; font-size: 16px; line-height: 24px; }
+.label { font-weight: 500; font-size: 12px; line-height: 16px; letter-spacing: 0.08em; text-transform: uppercase; }
+.mono { font-family: "Geist Mono", monospace; font-weight: 400; }
+.muted { color: var(--n300); }
+.subtle { color: var(--n400); }
+.accent { color: var(--mint); }
+
+.card { position: absolute; background: var(--n925); border: 1px solid var(--n800); border-radius: 16px; }
+.swatch { display: inline-block; width: 14px; height: 14px; border-radius: 3px; vertical-align: -2px; margin-right: 10px; }
+.row { display: flex; align-items: center; }
+
+/* Temperature chips on the map: weather colour = temperature scale (colour-blind safe). */
+.chip { position: absolute; transform: translate(-50%, -50%); text-align: center; white-space: nowrap; }
+.chip .v { display: inline-block; min-width: 52px; height: 34px; padding: 0 10px; border-radius: 17px; font-weight: 500; font-size: 20px; line-height: 34px; color: var(--n950); }
+.chip .n { display: block; margin-top: 4px; font-weight: 500; font-size: 12px; line-height: 14px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--white); }
+.chip.side-right .n { position: absolute; left: 100%; top: 9px; margin: 0 0 0 8px; }
+.chip.side-left .n { position: absolute; right: 100%; top: 9px; margin: 0 8px 0 0; }
+.chip.side-above .n { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); margin: 0 0 4px; }
+
+.citydot { position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; background: var(--white); border: 3px solid var(--n950); }
+.cityring { position: absolute; border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.55); }
+.citytag { position: absolute; white-space: nowrap; font-weight: 500; font-size: 20px; line-height: 28px; color: var(--white); }
+
+/* Lower third (Figma 69:5292): 64 px bar from x 152 to 1824, centred on the bug mark. */
+#lt { position: absolute; left: 152px; top: 952px; height: 64px; width: 1672px; overflow: hidden; }
+#lt .bar { position: absolute; inset: 0; background: var(--n925); border: 1px solid var(--n800); border-radius: 12px; }
+#lt .tile { position: absolute; left: 12px; top: 12px; width: 40px; height: 40px; border-radius: 8px; background: var(--n850); display: flex; align-items: center; justify-content: center; }
+#lt .head { position: absolute; left: 68px; top: 0; line-height: 64px; font-weight: 500; font-size: 30px; white-space: nowrap; }
+#lt .meta { position: absolute; right: 24px; top: 0; line-height: 64px; font-size: 24px; color: var(--n300); white-space: nowrap; }
+#lt .meta .dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; margin-right: 10px; vertical-align: 1px; }
+
+#bug { position: absolute; left: 96px; top: 964px; height: 40px; display: flex; align-items: center; }
+#bug .word { margin-left: 8px; font-weight: 300; font-size: 32px; line-height: 40px; white-space: nowrap; }
+#attrib { position: absolute; right: 96px; top: 1036px; text-align: right; white-space: nowrap; color: var(--n400); }
+#dateTag { position: absolute; right: 96px; top: 56px; text-align: right; white-space: nowrap; }
+
+.crew { position: absolute; width: 200px; height: 200px; }
