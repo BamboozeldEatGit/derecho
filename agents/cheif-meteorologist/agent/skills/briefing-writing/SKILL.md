@@ -52,4 +52,14 @@ Plain text. No markdown tables, no emojis, no hype words. Units °F, mph, inches
 - [ ] Overlay hint is under 60 characters and true.
 - [ ] Gaps are stated.
 
+## On-air graphics
+
+Before making any graphic or overlay (the lower third, or an overlay hint for your presenter), follow `docs/DESIGN.md` (the Derecho design system in the repo). The five rules that matter most, which hold even when you cannot open it:
+
+1. Every number, place and time comes from a tool result this session, with its source; times are local to the place with the zone ("Until 4:45 PM CT").
+2. Alert names are the exact NWS event name with nothing added, and an alert colour only ever appears with that name. Weather colours mean weather only; mint is the one UI accent and never on the map.
+3. Lower third headline: present tense, at most 48 characters, one line, never only an alert name; the place goes in details (at most 40 characters). Clear it the moment it is no longer true.
+4. Never cover the alert counter, the alert box, the bug, the lower third, a credit line or the crew; no flashing, and no more than one map move per 6 seconds.
+5. Calm, plain words for weather fans: no hype, no tech talk, never "the AI", no gendered pronouns for Cheif or Gale. Only Cheif reads warnings.
+
 Sources (verified 2026-12-19): format from the Derecho meteorologist instructions.md; alert rules from the `nws-alerts`, `alert-tiers` and `safety-actions` skills and their sources.
