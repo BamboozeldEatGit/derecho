@@ -2330,6 +2330,7 @@ console.log("\n5. Agent folders: tools added, meteorologist instructions and ski
   const presenterPaths = (f) => /^agents\/(cheif|gale)-presenter\/agent\/(instructions\.md|skills\/)/.test(f);
   // 2026-12-22 (approved by Hussain): the meteorologists run the lower third, so their
   // instructions.md gained a short lower-third section and briefing-writing one line.
+  // 2026-12-27 (approved by Hussain): briefing-writing also gained the "On-air graphics" pointer to docs/DESIGN.md.
   const lowerThirdPaths = (f) => /^agents\/(cheif|gale)-meteorologist\/agent\/(instructions\.md|skills\/briefing-writing\/SKILL\.md)$/.test(f);
   changed = changed.split("\n").filter((f) => f && !presenterPaths(f) && !lowerThirdPaths(f)).join("\n");
   check("no meteorologist instructions.md or skill changed since 16d5936 (beyond the approved lower-third lines)", changed === "", changed);
