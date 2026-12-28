@@ -295,7 +295,9 @@ export default function RadarOverlay({
   // whole US, then nothing while the zoomed tiles load (Split View, r4).
   const mountBoundsRef = useRef<Bounds>(bounds);
   mountBoundsRef.current = bounds;
-  const timeZone = embedTimeZone ?? focused?.timeZone ?? preset?.timeZone ?? "America/Chicago";
+  // The hub's target carries its local zone when it has one (a warning's counties, a one-zone state).
+  const hubZone = (hubTarget as { timeZone?: string | null } | null)?.timeZone ?? null;
+  const timeZone = embedTimeZone ?? hubZone ?? focused?.timeZone ?? preset?.timeZone ?? "America/Chicago";
   // Snapshots carry the preset's view id; a zoom is not that view, so it never posts one.
   const postSnapshots = snapshots && !embedBounds && !focused && !hubBounds;
   const [basemap, setBasemap] = useState<Basemap | null>(null);
