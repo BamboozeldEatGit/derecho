@@ -28,9 +28,9 @@ class NoValidTime(Exception):
     """The GRIB carries no valid time, so the frame is skipped."""
 
 
-def key_for(dt: datetime) -> str:
+def key_for(dt: datetime, product: str = MRMS_PRODUCT) -> str:
     day = dt.strftime("%Y%m%d")
-    return f"{MRMS_PRODUCT_PREFIX}/{day}/MRMS_{MRMS_PRODUCT}_{dt.strftime('%Y%m%d-%H%M%S')}.grib2.gz"
+    return f"CONUS/{product}/{day}/MRMS_{product}_{dt.strftime('%Y%m%d-%H%M%S')}.grib2.gz"
 
 
 def key_time(key: str):
@@ -41,7 +41,7 @@ def key_time(key: str):
     return datetime.strptime(m.group(1), "%Y%m%d-%H%M%S").replace(tzinfo=timezone.utc)
 
 
-def list_mrms_keys(start: datetime, end: datetime) -> list:
+def list_mrms_keys(start: datetime, end: datetime, product: str = MRMS_PRODUCT) -> list:
     """List MRMS keys whose file time is in [start, end], oldest first.
 
     Lists each UTC day folder the window touches, starting after the window's
@@ -51,9 +51,9 @@ def list_mrms_keys(start: datetime, end: datetime) -> list:
     day = start.replace(hour=0, minute=0, second=0, microsecond=0)
     while day <= end:
         d = day.strftime("%Y%m%d")
-        params = {"list-type": "2", "prefix": f"{MRMS_PRODUCT_PREFIX}/{d}/"}
+        params = {"list-type": "2", "prefix": f"CONUS/{product}/{d}/"}
         if d == start.strftime("%Y%m%d"):
-            params["start-after"] = key_for(start - timedelta(seconds=1))
+            params["start-after"] = key_for(start - timedelta(seconds=1), product)
         token = None
         for _ in range(20):
             if token:

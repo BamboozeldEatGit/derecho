@@ -29,6 +29,7 @@ import {
   initialBasemapHealth,
   fallbackChanges,
   attributionText,
+  RADAR_ATTRIBUTION,
   mercatorRowPlan,
   boundsToCoords,
   warningsGeoJSON,
@@ -50,6 +51,18 @@ import {
   LABEL_FADE_MS,
 } from "@/lib/radar/labels.mjs";
 import { publishRadarView } from "@/lib/radar/view-store";
+import {
+  COMPOSITE,
+  productFramesUrl,
+  productShown,
+  productFrames,
+  productStaleness,
+  productLabel,
+  productLegend,
+  productCredit,
+  productMasksLabels,
+  PRODUCTS,
+} from "@/lib/radar/products.mjs";
 import { useViewState, reportToHub } from "@/lib/scenes/useViewState";
 import { FLY_MS, flyEasing } from "@/lib/scenes/fly.mjs";
 import type { Map as MapLibreMap, ImageSource, GeoJSONSource } from "maplibre-gl";
@@ -70,6 +83,27 @@ const RADAR_MODE = radarMode(process.env.NEXT_PUBLIC_RADAR_MODE);
 const SNAPSHOT_ROUTE = "/api/radar/snapshot";
 const SNAPSHOT_INTERVAL_MS = 30_000;
 const LATEST_POLL_MS = 15_000;
+// Weather products (lib/radar/products.mjs): asked again every few seconds while the ingester makes them.
+const PRODUCT_LOADING_POLL_MS = 4_000;
+const PRODUCT_POLL_MS = 30_000;
+
+interface ProductAnswer {
+  key: string;
+  status: "ok" | "loading" | "error";
+  error?: string;
+  meta?: Record<string, unknown> & { site?: string; satellite?: string; runUtc?: string; model?: string };
+  frames?: (RadarFrameInfo & { forecastHour?: number; runUtc?: string; site?: string; elevationDeg?: number })[];
+}
+interface HubProduct {
+  id: string;
+  kind: string;
+  label: string;
+  site?: string;
+  siteName?: string;
+  model?: string;
+  hour?: number | null;
+  lon?: number | null;
+}
 
 // Basemap under the radar: OpenFreeMap public instance (default), a self-hosted
 // PMTiles extract, or off (plain Census borders). docs/RADAR.md, "Basemap".
@@ -241,6 +275,10 @@ export default function RadarOverlay({
   // watch. Panel radars (embedBounds) are Split View's own.
   const hubView = useViewState();
   const hubTarget = !embedBounds ? hubView?.radar?.target ?? null : null;
+  // The weather product on the full-frame radar (radar_view product / a cue's radar.product); panels keep the composite.
+  const hubProduct: HubProduct | null = !embedBounds ? hubView?.product ?? null : null;
+  const hubProductKey = hubProduct ? `${hubProduct.id}|${hubProduct.site ?? ""}|${hubProduct.lon ?? ""}` : "";
+  const [productAnswer, setProductAnswer] = useState<ProductAnswer | null>(null);
   // Warning Focus: zoom on the most severe active warning polygon (or the one
   // named in focusAlert), from the same alert sync data. No warning: the preset.
   const focused = useMemo(() => {
@@ -304,21 +342,37 @@ export default function RadarOverlay({
     raf: 0,
   });
 
-  // Frames to play: newest 12, oldest first. Never interpolated.
-  const frames = useMemo(() => loopFrames(latest?.frames ?? []) as RadarFrameInfo[], [latest]);
+  // The product's answer only counts for the product asked now.
+  const answer = productAnswer && productAnswer.key === hubProductKey ? productAnswer : null;
+  const productNewest = answer?.status === "ok" && answer.frames?.length ? answer.frames[answer.frames.length - 1] : null;
+  const productAge = ageClockMs == null || !productNewest ? null : frameAgeSeconds(productNewest.validTimeUtc ?? null, ageClockMs);
+  const shownInfo = productShown(hubProduct, answer, productAge) as { shown: string; fallback: string | null };
+  const productOn = shownInfo.shown !== COMPOSITE;
+  const shownId = shownInfo.shown;
+
+  // Frames to play: newest 12, oldest first (a model: its forecast hours). Never interpolated.
+  const frames = useMemo(
+    () => (productOn ? (productFrames(hubProduct, answer?.frames ?? []) as RadarFrameInfo[]) : (loopFrames(latest?.frames ?? []) as RadarFrameInfo[])),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [latest, productOn, answer, hubProduct?.hour],
+  );
   const frameKey = frames.map((f) => f.textureUrl).join("|");
   const newest = frames.length > 0 ? frames[frames.length - 1] : null;
 
   // Age from the GRIB valid time, recomputed every few seconds.
   const ageSeconds = ageClockMs == null ? null : frameAgeSeconds(newest?.validTimeUtc ?? null, ageClockMs);
-  const staleness = radarStaleness(ageSeconds);
+  const staleness = productOn ? (productStaleness(shownId, ageSeconds) as string) : radarStaleness(ageSeconds);
   const hidden = staleness === "hidden";
   const delayed = staleness === "delayed";
-  const label = hidden ? null : formatUpdatedLabel(newest?.validTimeUtc ?? null, timeZone);
+  const label = hidden || productOn ? null : formatUpdatedLabel(newest?.validTimeUtc ?? null, timeZone);
 
   // Without the loop, show the newest frame.
   const shownIndex = loop ? Math.min(frameIndex, Math.max(0, frames.length - 1)) : frames.length - 1;
   const currentFrame = frames.length > 0 && shownIndex >= 0 ? frames[shownIndex] : null;
+  // A product's label (bottom left, the view's zone): what it is, from where, and its time; a model also its run and valid time.
+  const pLabel = productOn && !hidden ? (productLabel(shownId, currentFrame, answer?.meta ?? null, timeZone) as { kicker: string | null; text: string; model: boolean } | null) : null;
+  const pLegend = productOn ? (productLegend(shownId) as { units: string; name: string; ends: string[]; stops: string[]; line: string | null } | null) : null;
+  const modelHours = productOn && PRODUCTS[shownId]?.kind === "model" ? frames.map((f) => (f as RadarFrameInfo & { forecastHour?: number }).forecastHour ?? null) : [];
 
   // -------------------------------------------------------------------------
   // Data: ingester frames (live latest.json, or the archived frames at the
@@ -374,6 +428,65 @@ export default function RadarOverlay({
       clearInterval(id);
     };
   }, []);
+
+  // Weather product frames from the ingester (made on demand; 202 while loading, an error keeps the composite).
+  useEffect(() => {
+    if (!hubProduct) {
+      setProductAnswer(null);
+      return;
+    }
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const key = hubProductKey;
+    const ask = async () => {
+      const clock = RADAR_MODE === "replay" ? replayClockMs(clockSrc.current.alertData, clockSrc.current.receivedAt, Date.now()) : null;
+      const url = productFramesUrl(RADAR_BASE_URL, hubProduct, { at: clock });
+      let next: ProductAnswer;
+      try {
+        if (!url) throw new Error("no product");
+        const res = await fetch(url, { cache: "no-store" });
+        const body = await res.json().catch(() => null);
+        if (res.status === 202) next = { key, status: "loading" };
+        else if (res.ok && body?.status === "ok") next = { key, status: "ok", meta: body.meta, frames: body.frames };
+        else next = { key, status: "error", error: body?.error ?? `ingester ${res.status}` };
+      } catch (e) {
+        next = { key, status: "error", error: e instanceof Error ? e.message : "ingester unavailable" };
+      }
+      if (cancelled) return;
+      // keep the frames on air through a refresh that is still loading
+      setProductAnswer((prev) => (next.status === "loading" && prev?.key === key && prev.status === "ok" ? prev : next));
+      timer = setTimeout(ask, next.status === "ok" ? PRODUCT_POLL_MS : PRODUCT_LOADING_POLL_MS);
+    };
+    ask();
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hubProductKey]);
+
+  // Tell the hub what the full-frame radar draws (on_air_state radar.product): the product, or the composite and why.
+  const reportedProductRef = useRef("");
+  const reportFrame = productOn ? (currentFrame as (RadarFrameInfo & { runUtc?: string }) | null) : null;
+  useEffect(() => {
+    if (embedBounds) return;
+    const payload = {
+      requested: hubProduct?.id ?? COMPOSITE,
+      shown: shownId,
+      fallback: hubProduct ? shownInfo.fallback : null,
+      site: productOn ? ((answer?.meta?.site as string | undefined) ?? null) : null,
+      model: productOn ? ((answer?.meta?.model as string | undefined) ?? null) : null,
+      runUtc: productOn ? ((answer?.meta?.runUtc as string | undefined) ?? null) : null,
+      validUtc: productOn ? (newest?.validTimeUtc ?? null) : null,
+      label: pLabel ? `${pLabel.kicker ? `${pLabel.kicker} · ` : ""}${pLabel.text.replace(/ · Valid .*$/, "")}` : null,
+      frames: productOn ? frames.length : null,
+    };
+    const k = JSON.stringify(payload);
+    if (reportedProductRef.current === k) return;
+    reportedProductRef.current = k;
+    reportToHub("radar:rendered", payload);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [embedBounds, hubProduct?.id, shownId, shownInfo.fallback, productOn, newest?.validTimeUtc, frames.length, reportFrame?.runUtc]);
 
   useEffect(() => {
     let cancelled = false;
@@ -767,7 +880,7 @@ export default function RadarOverlay({
     const radarOn = !hidden && !!currentFrame;
     const target = visiblePlaces({
       places: list,
-      masks: frames.map((f) => masks.get(f.textureUrl) ?? null),
+      masks: frames.map((f) => (productOn && !productMasksLabels(shownId) ? null : masks.get(f.textureUrl) ?? null)),
       frameIndex: radarOn ? shownIndex : -1,
       warnings: !hidden && warnings ? alerts.map((a) => a.polygon) : [],
       previous: labelsRef.current.shown,
@@ -792,9 +905,10 @@ export default function RadarOverlay({
   // -------------------------------------------------------------------------
   const warningsMode = warningLayer.mode;
   const warningsState = warningLayer.state;
-  const snapRef = useRef({ viewId, bounds, product, warnings, warningsMode, warningsState, newest, ageSeconds, hidden, delayed, count: frames.length, ageClockMs });
+  const snapProduct = (productOn ? shownId : product) as RadarSnapshotMeta["product"];
+  const snapRef = useRef({ viewId, bounds, product: snapProduct, warnings, warningsMode, warningsState, newest, ageSeconds, hidden, delayed, count: frames.length, ageClockMs });
   useEffect(() => {
-    snapRef.current = { viewId, bounds, product, warnings, warningsMode, warningsState, newest, ageSeconds, hidden, delayed, count: frames.length, ageClockMs };
+    snapRef.current = { viewId, bounds, product: snapProduct, warnings, warningsMode, warningsState, newest, ageSeconds, hidden, delayed, count: frames.length, ageClockMs };
   });
 
   useEffect(() => {
@@ -905,8 +1019,48 @@ export default function RadarOverlay({
         className="absolute bottom-4 right-4 px-2 py-1 rounded text-[13px] leading-[18px] font-sans whitespace-nowrap"
         style={{ color: ATTRIBUTION_TEXT, background: ATTRIBUTION_BG }}
       >
-        {attributionText(renderer === "2d" ? "2d" : health.status)}
+        {attributionText(renderer === "2d" ? "2d" : health.status).replace(RADAR_ATTRIBUTION, productOn ? productCredit(shownId, answer?.meta ?? null) : RADAR_ATTRIBUTION)}
       </div>
+      {pLabel && (
+        <div data-radar-product={shownId} className="absolute bottom-4 left-4 flex items-center gap-2 text-[14px] leading-[18px]">
+          {pLabel.kicker && (
+            <span className="px-2 py-1 rounded font-sans font-medium uppercase tracking-[0.06em] text-[12px]" style={{ color: "#080E0C", background: "#E6EBE9" }}>
+              {pLabel.kicker}
+            </span>
+          )}
+          <span className="px-2 py-1 rounded font-mono" style={{ color: RADAR_PALETTE.labels, background: ATTRIBUTION_BG }}>
+            {pLabel.text}
+          </span>
+          {modelHours.length > 1 && (
+            <span data-radar-hours className="flex items-center gap-[3px] px-2 py-[7px] rounded" style={{ background: ATTRIBUTION_BG }} aria-label="forecast hours">
+              {modelHours.map((h, i) => (
+                <span key={`${h}-${i}`} style={{ width: 10, height: 4, borderRadius: 2, background: i === shownIndex ? "#FFFFFF" : "#4A5451" }} />
+              ))}
+            </span>
+          )}
+          {pLegend && (pLegend.stops.length > 0 || pLegend.line) && (
+            <span className="flex items-center gap-2 px-2 py-1 rounded font-sans text-[12px]" style={{ color: RADAR_PALETTE.labels, background: ATTRIBUTION_BG }}>
+              {pLegend.ends[0] && pLegend.stops.length > 0 && <span>{pLegend.ends[0]}</span>}
+              {pLegend.stops.length > 0 ? (
+                <span className="flex" style={{ height: 10 }}>
+                  {pLegend.stops.map((c, i) => (
+                    <span key={i} style={{ width: 12, height: 10, background: c }} />
+                  ))}
+                </span>
+              ) : (
+                <span style={{ width: 24, height: 2, background: pLegend.line ?? "#E6EBE9" }} />
+              )}
+              <span>{pLegend.stops.length > 0 ? pLegend.ends[1] ?? "" : pLegend.ends[0]}</span>
+              {pLegend.units && pLegend.stops.length > 0 && <span className="font-mono">{pLegend.units}</span>}
+            </span>
+          )}
+          {delayed && (
+            <span className="px-2 py-1 rounded bg-black/60" style={{ color: RADAR_PALETTE.labels }}>
+              Delayed
+            </span>
+          )}
+        </div>
+      )}
       {label && (
         <div className="absolute bottom-4 left-4 flex items-center gap-2 text-[14px] font-mono">
           <span className="px-2 py-1 rounded bg-black/40" style={{ color: RADAR_PALETTE.labels }}>

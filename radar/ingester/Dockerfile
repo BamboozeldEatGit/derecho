@@ -25,7 +25,8 @@ RUN pip install --no-cache-dir -r requirements.txt \
     && python -c "import eccodes; print('ecCodes', eccodes.codes_get_api_version())"
 
 COPY lib/radar/palette.json ./palette.json
-COPY radar/ingester/radar_core.py radar/ingester/mrms.py radar/ingester/ingest.py radar/ingester/fetch_replay.py ./
+COPY lib/radar/products.json lib/radar/nexrad-sites.json ./
+COPY radar/ingester/radar_core.py radar/ingester/mrms.py radar/ingester/level3.py radar/ingester/products.py radar/ingester/ingest.py radar/ingester/fetch_replay.py ./
 RUN mkdir -p /app/replay
 
 ENV RADAR_PORT=8077
@@ -33,6 +34,7 @@ ENV RADAR_FRAMES_DIR=/app/frames
 ENV RADAR_MAX_FRAMES=12
 ENV RADAR_MAX_AGE_MIN=30
 ENV RADAR_PALETTE_PATH=/app/palette.json
+ENV RADAR_PRODUCTS_DIR=/app/product-frames
 # Archived frames for replay mode (npm run radar:fetch-replay fills the
 # derecho-radar-replay Docker volume mounted here; never baked into the image).
 ENV RADAR_REPLAY_DIR=/app/replay

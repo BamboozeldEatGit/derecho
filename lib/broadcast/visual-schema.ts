@@ -27,7 +27,18 @@ export const visualObject = z
       .union([z.literal("clear"), z.object({ clear: z.literal(true), slot: z.enum(["right", "left", "full", "band", "all"]).optional() }), z.object({ spec: z.record(z.string(), z.unknown()), sources: z.array(z.string()).max(8), alertIds: z.array(z.string()).max(10).optional(), action: z.enum(["set", "update"]).optional() })])
       .optional()
       .describe("Meteorologists only: a graphic (same spec, sources and alertIds as the graphic tool), or clear"),
-    radar: z.string().max(120).optional().describe("Radar view: warning:<id> | place:<town> | county:<name, ST> | state:<name> | md:<n> | watch:<n> | <preset> | auto"),
+    radar: z
+      .union([
+        z.string().max(120),
+        z.object({
+          target: z.string().max(120).optional().describe("warning:<id> | place:<town> | county:<name, ST> | state:<name> | md:<n> | watch:<n> | <preset> | auto"),
+          product: z.string().max(40).describe("composite | velocity | srv | cc | reflectivity (one radar) | rotation | hail | echo-tops | vil | lightning | rain-1h | rain-24h | rain-72h | ir | visible | water-vapor | hrrr-reflectivity | hrrr-temperature | hrrr-pressure | hrrr-rain | gfs-temperature | gfs-pressure | gfs-rain | ecmwf-temperature | ecmwf-pressure | ecmwf-rain"),
+          site: z.string().max(8).optional().describe("WSR-88D id (KTLX); left out: the radar nearest the target"),
+          hour: z.number().int().optional().describe("one model forecast hour; left out: loop them all"),
+        }),
+      ])
+      .optional()
+      .describe("Radar view: a target string (warning:<id> | place:<town> | county:<name, ST> | state:<name> | md:<n> | watch:<n> | <preset> | auto), or {target?, product, site?, hour?} for a weather product (velocity, srv, cc, hail, satellite, a model...)"),
     spc: z.string().max(20).optional().describe(`Outlook view: ${SPC_LAYERS.join(" | ")} | md:<n> | watch:<n> | clear`),
     brief: z.string().max(40).optional().describe("Presenters: the cue ref from your meteorologist's briefing, to show what they set up for it"),
     note: z.string().max(120).optional().describe("A few words for the log (never on screen)"),

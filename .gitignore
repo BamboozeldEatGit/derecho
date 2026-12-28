@@ -39,3 +39,4 @@ voice/kokoro/.venv/
 
 # the meteorologists' lower third pace across both processes (docs/SHOW-RUNNER.md, Lower third)
 .lower-third-state.json
+radar/ingester/product-frames/

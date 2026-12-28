@@ -76,11 +76,14 @@ export interface RenderedSplitPanel {
 export interface ViewState {
   rev: number;
   radar: { target: ViewTarget; setBy: string; at: number } | null;
+  /** The weather product on the full-frame radar (lib/radar/products.mjs); null: the MRMS composite. */
+  product?: { id: string; kind: string; label: string; site?: string; siteName?: string; model?: string; hour?: number | null; lon?: number | null; setBy: string; at: number; expiresAt: number } | null;
   split: { layout: string; a: SplitPanelChoice; b: SplitPanelChoice; setBy: string | null; at: number };
   spc: { layer: string; focus: ViewTarget | null; setBy: string | null; at: number };
   rendered?: {
     split: { layout: string; crewHome: { cheif: { x: number; y: number }; gale: { x: number; y: number } } | null; panels: RenderedSplitPanel[]; at: number } | null;
     outlook: { viewBox: Bounds | null; layer: string; focus: string | null; at: number } | null;
+    radar?: { requested: string | null; shown: string; fallback: string | null; site: string | null; model: string | null; runUtc: string | null; validUtc: string | null; label: string | null; frames: number | null; at: number } | null;
   };
   spcData: { mode: string | null; error: string | null; mds: SpcMd[]; watches: SpcWatch[] };
 }
@@ -129,7 +132,7 @@ export function useViewState(): ViewState | null {
 }
 
 /** Send a report to the hub on the shared socket (radar:places, split:rendered, outlook:rendered). */
-export function reportToHub(event: "radar:places" | "split:rendered" | "outlook:rendered", payload: unknown) {
+export function reportToHub(event: "radar:places" | "radar:rendered" | "split:rendered" | "outlook:rendered", payload: unknown) {
   const s = getSocket();
   s.emit(event, payload);
   // Keep the socket for the page's life: it is released with the last hook user.

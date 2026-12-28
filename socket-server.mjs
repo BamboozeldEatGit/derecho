@@ -746,9 +746,11 @@ const cueDesk = createCueDesk({
     const r = await handleAgentCommand("obs.scene", { name }, by === "runner" || by === "operator" ? "admin" : "agent");
     return r?.ok === false ? { ok: false, status: r.status, error: r.error } : { ok: true };
   },
-  async setRadar(target, { by, force }) {
+  async setRadar(radar, { by, force }) {
     const runner = by === "runner" || by === "operator";
-    const r = await handleAgentCommand("radar.view", { target, setBy: runner ? "runner" : "presenter", force: runner && force, reason: "cue" }, runner ? "admin" : "agent");
+    // A cue's radar part: a target string, or { target?, product, site?, hour? } (lib/broadcast/visual.mjs).
+    const cue = typeof radar === "string" ? { target: radar } : radar ?? {};
+    const r = await handleAgentCommand("radar.view", { target: cue.target ?? "auto", product: cue.product, site: cue.site ?? null, hour: cue.hour ?? null, setBy: runner ? "runner" : "presenter", force: runner && force, reason: "cue" }, runner ? "admin" : "agent");
     return r?.ok === false ? { ok: false, error: r.error } : { ok: true };
   },
   async setSpc(a, { by }) {
@@ -1728,10 +1730,20 @@ async function handleAgentCommand(command, args, role) {
     case "radar.view": {
       // radar_view, map-follow and the shot plans: the full-frame radar's view (Radar Wide, Warning Focus).
       if (role !== "admin" && agentFrozen) return fail(423, "Agent Mode is frozen");
-      const { target = "auto", targets = null, setBy = "presenter", force = false, reason = null } = args ?? {};
+      const { target = "auto", targets = null, setBy = "presenter", force = false, reason = null, product = undefined, site = null, hour = null } = args ?? {};
       // Only the runner (admin key) sets a view as "runner" (shot plans, map-follow) or forces one (a new warning).
       const runner = role === "admin" && setBy === "runner";
-      const r = await viewHub.setRadar({ target, targets: runner && Array.isArray(targets) ? targets.slice(0, 6) : null, setBy: runner ? "runner" : "presenter", force: runner && !!force, reason: typeof reason === "string" ? reason.slice(0, 120) : null });
+      // product: a weather product on the full-frame radar (lib/radar/products.mjs), "composite" to go back; site / hour narrow it.
+      const r = await viewHub.setRadar({
+        target,
+        targets: runner && Array.isArray(targets) ? targets.slice(0, 6) : null,
+        setBy: runner ? "runner" : "presenter",
+        force: runner && !!force,
+        reason: typeof reason === "string" ? reason.slice(0, 120) : null,
+        product: typeof product === "string" ? product.slice(0, 40) : undefined,
+        site: typeof site === "string" ? site.slice(0, 8) : null,
+        hour: hour == null ? null : Number(hour),
+      });
       if (!r.ok) return fail(r.status ?? 400, r.error, { next: r.next });
       return r;
     }
@@ -2572,6 +2584,10 @@ io.on("connection", (socket) => {
   });
   socket.on("outlook:rendered", (v) => {
     viewHub.reportRendered("outlook", v);
+  });
+  // The full-frame radar reports the product it drew (or that it fell back to the composite, and why).
+  socket.on("radar:rendered", (v) => {
+    viewHub.reportRendered("radar", v);
   });
   socket.emit("vmix:state", vmixState);
   socket.emit("obs:state", obsState);
