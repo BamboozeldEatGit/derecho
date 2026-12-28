@@ -141,6 +141,18 @@ heavy `#FADE4E` [35–45], very heavy `#FF9D36` [45–50], intense `#F84C41` [50
 severe `#E8179B` [55–60], extreme `#C48CFF` [60–65], hail `#F4EFFF` [65+].
 Light rain is mint on purpose: that is weather colour, not UI.
 
+**Weather products on the radar** (`lib/radar/products.json`, docs/RADAR.md "Weather products"):
+official scales only, never re-tinted. Velocity and storm-relative velocity use the NWS table
+(toward the radar green `#02FC02`…`#047A02`, near zero `#7C977B` / `#987777`, away red
+`#890000`…`#FE0000`, range folded `#77007D`); rainfall (MRMS QPE, model QPF) the NWS
+precipitation scale (0.01 in `#04E9E7` to 10 in `#FDFDFD`); model temperature the Derecho
+temperature scale (below); simulated radar the Derecho reflectivity palette. CC, MESH, rotation,
+echo tops, VIL, lightning, IR and water vapor scales are in the catalogue. No product scale
+uses mint. Every product shows a legend strip with its end words and unit, its source in the
+credit line, and a local time with zone. A model always carries the **"Model forecast"**
+kicker with the model, its run and valid time ("HRRR simulated radar · Run Sun 6:00 PM CST ·
+Valid Sun 9:00 PM CST (+3 h)").
+
 **Temperature (°F, step at each stop):** -20 `#6B50C2`, 0 `#507ADF`, 20 `#55AEE8`,
 40 `#6DD6E8`, 60 `#60E7B4`, 70 `#85B72E`, 80 `#FFE38D`, 90 `#FD9320`, 100 `#F84E3A`,
 110 `#E5259A`. Numbers on a temperature chip are `#080E0C`.

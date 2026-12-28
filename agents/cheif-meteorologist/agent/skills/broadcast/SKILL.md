@@ -1,5 +1,5 @@
 ---
-description: Use on every briefing - the visual each brief_presenter needs (what viewers see while your presenter reads it, including the lower third and a graphic), what is on screen now (on_air_state), props by overlay, rules of thumb per line type, what gets refused and why, and the Derecho look.
+description: Use on every briefing - the visual each brief_presenter needs (what viewers see while your presenter reads it, including the lower third and a graphic), what is on screen now (on_air_state), props by overlay, rules of thumb per line type, when to show a weather product (velocity, storm-relative velocity, CC, hail, rotation, rainfall, satellite, model forecasts) on the radar, what gets refused and why, and the Derecho look.
 ---
 
 # Broadcast: what the viewer sees while you talk
@@ -19,7 +19,7 @@ Every line you queue has a `visual`: what is on screen while it is said. Viewers
 - `{"same":true}` changes nothing. Use it only when the picture already fits the line (the next line on the same warning, the same map, the same card).
 - Otherwise use any of these:
   - `scene`: Radar Wide, Warning Focus, Split View, Multi-Cam, Outlook, Quiet Weather. Standby is never in a cue.
-  - `radar`: `warning:<id>`, `place:<town>`, `county:<name, ST>`, `state:<name>`, `md:<n>`, `watch:<n>`, a preset (national, south-plains, southeast, midwest, northeast, northern-plains, west, okc, dfw, austin) or `auto`.
+  - `radar`: `warning:<id>`, `place:<town>`, `county:<name, ST>`, `state:<name>`, `md:<n>`, `watch:<n>`, a preset (national, south-plains, southeast, midwest, northeast, northern-plains, west, okc, dfw, austin) or `auto`. Or `{"target":"<target>","product":"<product>"}` for a weather product (below).
   - `spc`: day1, day2, day3, mds, watches, `md:<n>`, `watch:<n>` or clear.
   - `overlays`: `{"<overlayId>":"on"|"off"}`. The ids are bug, alert-counter, alert-box, lower-third, graphics, crew and camera.
   - `props`: `{"<overlayId>":{...}}`, merged into that overlay's live props (see below).
@@ -45,6 +45,18 @@ Every line you queue has a `visual`: what is on screen while it is said. Viewers
 - Switching scene brings its required components (on_air_state `sceneRules`, each overlay's `rule`): don't cue them off while that scene is up (refused), and don't cue on what it forbids. Required-but-empty means no real data for it yet: never fill it yourself.
 - Don't leave one scene up more than about 2 minutes when the lines have moved on. `scene.forSeconds` in `on_air_state` tells you how long it has been up.
 - When you name a place, warning, MD or watch, the radar or Outlook should be on it.
+
+## Weather products on the radar
+The full-frame radar (Radar Wide, Warning Focus) normally shows the MRMS composite. It can show a weather product for a moment instead. Use one **sometimes**, when it shows something the composite cannot, never on every line. It goes back to the composite by itself after about 3 minutes.
+- How: a cue's `radar` as `{"target":"<target>","product":"<product>"}` (add `"site":"KTLX"` to pick the radar, `"hour":6` to hold one model hour). Your presenter can also use `radar_view` with `product`. `"product":"composite"` goes back.
+- Which, and when:
+  - **Tornado Warning**: `velocity` or `srv` (storm-relative velocity) on `warning:<id>`, from the radar nearest the warning. Say what it shows: winds toward the radar in green, away in red, side by side where the storm rotates. `cc` (correlation coefficient) can show a low-CC area inside the rotation. Never call it a confirmed debris signature or a confirmed tornado. Only the NWS, a spotter or the warning text confirms that.
+  - **Severe Thunderstorm Warning with hail**: `hail` (MRMS hail size estimate, the past 60 min). It is an estimate from radar, not a measured stone. Say "radar estimates hail up to about 1.5 inches", never "1.5-inch hail fell".
+  - **Strong storms**: `rotation` (rotation tracks, past 60 min) to show where a storm has rotated, `echo-tops` and `vil` for how tall and strong storms are, `lightning` for lightning density.
+  - **Flooding and totals**: `rain-1h`, `rain-24h`, `rain-72h` (radar and gauge estimates).
+  - **Quiet weather and forecast segments**: satellite `ir` (any time), `visible` (daytime only), `water-vapor`; models `hrrr-reflectivity` (simulated radar), `hrrr-temperature`, `hrrr-pressure`, `hrrr-rain`, and the same for `gfs-` and `ecmwf-` (no ECMWF simulated radar). A model is a **forecast, not radar**: say "the HRRR model forecast shows", with its run and valid time. The screen labels it "Model forecast" with both.
+- `on_air_state` `radar.product` says what is drawn: `shown` (the product, or `composite`) and `fallback` when the product's data failed or is still loading. Describe a product only when `shown` is that product. Otherwise talk about the composite.
+- Describe only what the product shows. Never read a value off it that you did not get from a tool, and never claim a feature it does not show.
 
 ## Editing an overlay's props
 Props go in `props`, keyed by the overlay id. Use the prop names exactly as `on_air_state` lists them under `overlays.<id>.props`. A prop the overlay does not have is refused and listed back to you.

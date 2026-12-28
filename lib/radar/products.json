@@ -1,0 +1,101 @@
+{
+  "about": "Derecho weather products (radar views beyond the MRMS composite). One file shared by the ingester (radar/ingester/products.py: decode, convert, colour) and the app (lib/radar/products.mjs: ids, legend, credit, labels). Free official open-licence data only. Scales: steps of [lower bound in the display unit, colour]; a value below the first step is not drawn. docs/RADAR.md, 'Weather products'.",
+  "sources": {
+    "mrms": { "credit": "NOAA MRMS", "licence": "NOAA Open Data Dissemination (NODD), public domain US Government data; attribution, no implied endorsement", "bucket": "noaa-mrms-pds" },
+    "nexrad": { "credit": "NOAA NWS NEXRAD Level III", "licence": "NOAA NODD (Unidata Level III archive on AWS), public domain US Government data; attribution, no implied endorsement", "bucket": "unidata-nexrad-level3" },
+    "goes": { "credit": "NOAA GOES", "licence": "NOAA NODD, public domain US Government data; attribution, no implied endorsement", "bucket": "noaa-goes19 / noaa-goes18" },
+    "hrrr": { "credit": "NOAA HRRR", "licence": "NOAA NODD, public domain US Government data; attribution, no implied endorsement", "bucket": "noaa-hrrr-bdp-pds" },
+    "gfs": { "credit": "NOAA GFS", "licence": "NOAA NODD, public domain US Government data; attribution, no implied endorsement", "bucket": "noaa-gfs-bdp-pds" },
+    "ecmwf": { "credit": "ECMWF", "licence": "ECMWF open data, CC BY 4.0: credit ECMWF (https://www.ecmwf.int/en/forecasts/datasets/open-data)", "bucket": "data.ecmwf.int (ecmwf-forecasts on AWS)" }
+  },
+  "products": {
+    "composite": { "kind": "mrms", "source": "mrms", "label": "Composite reflectivity", "short": "Radar", "scale": "reflectivity", "builtin": true },
+    "nexrad-reflectivity": { "kind": "nexrad", "source": "nexrad", "label": "Base reflectivity", "short": "Reflectivity", "l3": "N0B", "code": 153, "scale": "reflectivity", "frames": 8, "rangeKm": 460 },
+    "nexrad-velocity": { "kind": "nexrad", "source": "nexrad", "label": "Base velocity", "short": "Velocity", "l3": "N0G", "code": 154, "scale": "velocity", "frames": 8, "rangeKm": 300, "convert": "ms_to_kt" },
+    "nexrad-srv": { "kind": "nexrad", "source": "nexrad", "label": "Storm-relative velocity", "short": "Storm-relative velocity", "l3": "N0S", "code": 56, "scale": "velocity", "frames": 8, "rangeKm": 230 },
+    "nexrad-cc": { "kind": "nexrad", "source": "nexrad", "label": "Correlation coefficient", "short": "Correlation coefficient", "l3": "N0C", "code": 161, "scale": "cc", "frames": 8, "rangeKm": 300 },
+    "mrms-rotation": { "kind": "mrms", "source": "mrms", "label": "Rotation tracks, past 60 min", "short": "Rotation tracks", "mrms": "RotationTrack60min_00.50", "scale": "rotation", "frames": 1, "convert": "per_s_to_milli" },
+    "mrms-hail": { "kind": "mrms", "source": "mrms", "label": "Hail size estimate (MESH), past 60 min", "short": "Hail size (MESH)", "mrms": "MESH_Max_60min_00.50", "scale": "mesh", "frames": 1, "convert": "mm_to_in" },
+    "mrms-echo-tops": { "kind": "mrms", "source": "mrms", "label": "Echo tops (18 dBZ)", "short": "Echo tops", "mrms": "EchoTop_18_00.50", "scale": "echoTops", "frames": 4, "convert": "km_to_kft" },
+    "mrms-vil": { "kind": "mrms", "source": "mrms", "label": "Vertically integrated liquid", "short": "VIL", "mrms": "VIL_00.50", "scale": "vil", "frames": 4 },
+    "mrms-lightning": { "kind": "mrms", "source": "mrms", "label": "Cloud-to-ground lightning density, past 5 min", "short": "Lightning", "mrms": "NLDN_CG_005min_AvgDensity_00.00", "scale": "lightning", "frames": 4, "credit": "NOAA MRMS (NLDN lightning)" },
+    "mrms-rain-1h": { "kind": "mrms", "source": "mrms", "label": "Rainfall estimate, past 1 hour", "short": "Rain, past hour", "mrms": "MultiSensor_QPE_01H_Pass2_00.00", "windowMin": 240, "scale": "precip", "frames": 1, "convert": "mm_to_in" },
+    "mrms-rain-24h": { "kind": "mrms", "source": "mrms", "label": "Rainfall estimate, past 24 hours", "short": "Rain, past 24 h", "mrms": "MultiSensor_QPE_24H_Pass2_00.00", "windowMin": 240, "scale": "precip", "frames": 1, "convert": "mm_to_in" },
+    "mrms-rain-72h": { "kind": "mrms", "source": "mrms", "label": "Rainfall estimate, past 72 hours", "short": "Rain, past 72 h", "mrms": "MultiSensor_QPE_72H_Pass2_00.00", "windowMin": 240, "scale": "precip", "frames": 1, "convert": "mm_to_in" },
+    "goes-ir": { "kind": "goes", "source": "goes", "label": "Infrared satellite", "short": "Infrared satellite", "band": 13, "scale": "ir", "frames": 8, "convert": "K_to_C" },
+    "goes-visible": { "kind": "goes", "source": "goes", "label": "Visible satellite", "short": "Visible satellite", "band": 2, "scale": "visible", "frames": 6, "daytimeOnly": true },
+    "goes-water-vapor": { "kind": "goes", "source": "goes", "label": "Water vapor satellite (mid level)", "short": "Water vapor", "band": 9, "scale": "wv", "frames": 8, "convert": "K_to_C" },
+    "hrrr-reflectivity": { "kind": "model", "source": "hrrr", "model": "HRRR", "field": "REFC", "label": "Simulated radar", "short": "Simulated radar", "scale": "reflectivity", "hours": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] },
+    "hrrr-temperature": { "kind": "model", "source": "hrrr", "model": "HRRR", "field": "TMP:2 m above ground", "label": "Temperature (2 m)", "short": "Temperature", "scale": "temperature", "convert": "K_to_F", "hours": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] },
+    "hrrr-pressure": { "kind": "model", "source": "hrrr", "model": "HRRR", "field": "MSLMA", "label": "Sea-level pressure", "short": "Pressure", "scale": "isobars", "convert": "Pa_to_hPa", "hours": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] },
+    "hrrr-rain": { "kind": "model", "source": "hrrr", "model": "HRRR", "field": "APCP", "label": "Total precipitation from the run start", "short": "Precipitation", "scale": "precip", "convert": "kgm2_to_in", "hours": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] },
+    "gfs-temperature": { "kind": "model", "source": "gfs", "model": "GFS", "field": "TMP:2 m above ground", "label": "Temperature (2 m)", "short": "Temperature", "scale": "temperature", "convert": "K_to_F", "hours": [6, 12, 18, 24, 30, 36, 42, 48, 54, 60, 66, 72] },
+    "gfs-pressure": { "kind": "model", "source": "gfs", "model": "GFS", "field": "PRMSL", "label": "Sea-level pressure", "short": "Pressure", "scale": "isobars", "convert": "Pa_to_hPa", "hours": [6, 12, 18, 24, 30, 36, 42, 48, 54, 60, 66, 72] },
+    "gfs-rain": { "kind": "model", "source": "gfs", "model": "GFS", "field": "APCP", "label": "Total precipitation from the run start", "short": "Precipitation", "scale": "precip", "convert": "kgm2_to_in", "hours": [6, 12, 18, 24, 30, 36, 42, 48, 54, 60, 66, 72] },
+    "ecmwf-temperature": { "kind": "model", "source": "ecmwf", "model": "ECMWF", "field": "2t", "label": "Temperature (2 m)", "short": "Temperature", "scale": "temperature", "convert": "K_to_F", "hours": [6, 12, 18, 24, 30, 36, 42, 48, 54, 60, 66, 72] },
+    "ecmwf-pressure": { "kind": "model", "source": "ecmwf", "model": "ECMWF", "field": "msl", "label": "Sea-level pressure", "short": "Pressure", "scale": "isobars", "convert": "Pa_to_hPa", "hours": [6, 12, 18, 24, 30, 36, 42, 48, 54, 60, 66, 72] },
+    "ecmwf-rain": { "kind": "model", "source": "ecmwf", "model": "ECMWF", "field": "tp", "label": "Total precipitation from the run start", "short": "Precipitation", "scale": "precip", "convert": "m_to_in", "hours": [6, 12, 18, 24, 30, 36, 42, 48, 54, 60, 66, 72] }
+  },
+  "aliases": {
+    "reflectivity": "nexrad-reflectivity", "base-reflectivity": "nexrad-reflectivity", "velocity": "nexrad-velocity", "base-velocity": "nexrad-velocity",
+    "srv": "nexrad-srv", "storm-relative": "nexrad-srv", "storm-relative-velocity": "nexrad-srv", "cc": "nexrad-cc", "correlation-coefficient": "nexrad-cc",
+    "rotation": "mrms-rotation", "rotation-tracks": "mrms-rotation", "hail": "mrms-hail", "mesh": "mrms-hail", "echo-tops": "mrms-echo-tops", "vil": "mrms-vil",
+    "lightning": "mrms-lightning", "rain-1h": "mrms-rain-1h", "rain-24h": "mrms-rain-24h", "rain-72h": "mrms-rain-72h", "qpe-1h": "mrms-rain-1h", "qpe-24h": "mrms-rain-24h", "qpe-72h": "mrms-rain-72h",
+    "ir": "goes-ir", "infrared": "goes-ir", "satellite": "goes-ir", "visible": "goes-visible", "water-vapor": "goes-water-vapor", "wv": "goes-water-vapor",
+    "radar": "composite", "mrms": "composite", "default": "composite", "auto": "composite"
+  },
+  "scales": {
+    "reflectivity": { "units": "dBZ", "fromPalette": "lib/radar/palette.json", "legend": ["Light", "Heavy", "Severe", "Hail"] },
+    "velocity": {
+      "units": "kt", "name": "NWS velocity (inbound green, outbound red)", "legend": ["Toward radar", "Away from radar"],
+      "steps": [[-999, "#02FC02"], [-50, "#01E401"], [-36, "#01C501"], [-26, "#07AC04"], [-20, "#068F03"], [-10, "#047A02"], [-1, "#7C977B"], [0, "#987777"], [10, "#890000"], [20, "#A20000"], [26, "#B90000"], [36, "#D80000"], [50, "#EF0000"], [64, "#FE0000"]],
+      "rangeFolded": "#77007D"
+    },
+    "cc": {
+      "units": "", "name": "NWS-style dual-pol correlation coefficient", "legend": ["Mixed / non-weather", "Uniform rain or snow"],
+      "steps": [[0.2, "#141B8C"], [0.45, "#5A5FC8"], [0.6, "#8C93E6"], [0.7, "#5CC9C0"], [0.75, "#3CA03C"], [0.8, "#A8DC3C"], [0.85, "#FADE4E"], [0.9, "#FF9D36"], [0.93, "#F84C41"], [0.95, "#C8102E"], [0.97, "#8B0A3C"], [1.0, "#E8A0D8"], [1.02, "#F4EFFF"]]
+    },
+    "rotation": {
+      "units": "×10⁻³ s⁻¹", "name": "MRMS rotation (azimuthal shear) tracks", "legend": ["Weak", "Strong rotation"],
+      "steps": [[4, "#5A6E78"], [6, "#7FB2C8"], [8, "#3E8EDE"], [10, "#FADE4E"], [12, "#FF9D36"], [14, "#F84C41"], [18, "#E8179B"], [22, "#F4EFFF"]]
+    },
+    "mesh": {
+      "units": "in", "name": "MRMS maximum estimated size of hail", "legend": ["0.5 in", "3 in+"],
+      "steps": [[0.5, "#3E8EDE"], [0.75, "#2FB5B5"], [1.0, "#FADE4E"], [1.5, "#FF9D36"], [2.0, "#F84C41"], [2.5, "#E8179B"], [3.0, "#F4EFFF"]]
+    },
+    "echoTops": {
+      "units": "kft", "name": "MRMS 18 dBZ echo tops", "legend": ["Low", "High tops"],
+      "steps": [[10, "#3A4E7A"], [20, "#3E8EDE"], [30, "#2FB5B5"], [35, "#A8DC3C"], [40, "#FADE4E"], [45, "#FF9D36"], [50, "#F84C41"], [55, "#E8179B"], [60, "#F4EFFF"]]
+    },
+    "vil": {
+      "units": "kg/m²", "name": "MRMS vertically integrated liquid", "legend": ["Low", "High"],
+      "steps": [[5, "#3A4E7A"], [10, "#3E8EDE"], [20, "#2FB5B5"], [30, "#FADE4E"], [40, "#FF9D36"], [50, "#F84C41"], [60, "#E8179B"], [70, "#F4EFFF"]]
+    },
+    "lightning": {
+      "units": "flashes/km²/min", "name": "MRMS NLDN cloud-to-ground lightning density", "legend": ["Some", "Frequent"],
+      "steps": [[0.001, "#7A6F3A"], [0.01, "#C9B23A"], [0.05, "#FADE4E"], [0.1, "#FF9D36"], [0.25, "#F84C41"], [0.5, "#F4EFFF"]]
+    },
+    "precip": {
+      "units": "in", "name": "NWS precipitation scale", "legend": ["0.01 in", "10 in+"],
+      "steps": [[0.01, "#04E9E7"], [0.1, "#019FF4"], [0.25, "#0300F4"], [0.5, "#02FD02"], [0.75, "#01C501"], [1.0, "#008E00"], [1.5, "#FDF802"], [2.0, "#E5BC00"], [2.5, "#FD9500"], [3.0, "#FD0000"], [4.0, "#D40000"], [5.0, "#BC0000"], [6.0, "#F800FD"], [8.0, "#9854C6"], [10.0, "#FDFDFD"]]
+    },
+    "temperature": {
+      "units": "°F", "name": "Derecho temperature scale (docs/DESIGN.md §2.2)", "legend": ["-20°F", "110°F"], "opaque": true,
+      "steps": [[-999, "#6B50C2"], [0, "#507ADF"], [20, "#55AEE8"], [40, "#6DD6E8"], [60, "#60E7B4"], [70, "#85B72E"], [80, "#FFE38D"], [90, "#FD9320"], [100, "#F84E3A"], [110, "#E5259A"]],
+      "alpha": 0.72
+    },
+    "isobars": { "units": "hPa", "name": "Isobars every 4 hPa", "intervalHPa": 4, "line": "#E6EBE9", "legend": ["Isobars every 4 hPa"] },
+    "ir": {
+      "units": "°C", "name": "Enhanced infrared (cloud-top temperature)", "legend": ["Warm / low", "Cold / tall clouds"], "grey": [[30, "#101614"], [-30, "#E6EBE9"]],
+      "steps": [[-40, "#3E8EDE"], [-50, "#2FB5B5"], [-60, "#FADE4E"], [-70, "#F84C41"], [-80, "#F4EFFF"]], "descending": true
+    },
+    "visible": { "units": "", "name": "Visible reflectance", "legend": ["Clear", "Bright cloud"], "grey": [[0, "#080E0C"], [1, "#FFFFFF"]], "gamma": 0.5 },
+    "wv": {
+      "units": "°C", "name": "Mid-level water vapor", "legend": ["Dry", "Moist"], "descending": true,
+      "steps": [[-10, "#5A3A1A"], [-20, "#8C5A2A"], [-27, "#3A3F3D"], [-33, "#7C8784"], [-40, "#C5CCCA"], [-48, "#F4F6F5"], [-55, "#3E8EDE"], [-62, "#2F5FB5"]]
+    }
+  },
+  "credits": {
+    "composite": "Radar: NOAA MRMS"
+  }
+}

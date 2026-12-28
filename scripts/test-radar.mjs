@@ -277,7 +277,8 @@ console.log("\n4c. Warnings layer (alert sync data, replay-safe)");
   assert(!/api\.weather\.gov/.test(overlaySrc), "radar overlay never references api.weather.gov");
   assert(/useOverlayData\(\)/.test(overlaySrc) && /radarWarnings\(/.test(overlaySrc), "radar overlay reads warnings from the alert sync (useOverlayData → radarWarnings)");
   const fetchUrls = [...overlaySrc.matchAll(/fetch\(([^,)]+)/g)].map((m) => m[1].trim());
-  assertEq(fetchUrls.sort(), ["SNAPSHOT_ROUTE", "framesUrl"].sort(), "the overlay's only fetches are the ingester (radarFramesUrl) and the snapshot route");
+  assertEq(fetchUrls.sort(), ["SNAPSHOT_ROUTE", "framesUrl", "productUrl"].sort(), "the overlay's only fetches are the ingester (radarFramesUrl, productFramesUrl for weather products) and the snapshot route");
+  assert(/const productUrl = productFramesUrl\(RADAR_BASE_URL,/.test(overlaySrc), "the product fetch is the ingester's /radar/product.json (lib/radar/products.mjs)");
 
   // Look unchanged: same tier colours, no new UI on the map.
   const typesSrc = readFileSync("user/overlays/radar/types.ts", "utf8");

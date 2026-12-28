@@ -24,6 +24,7 @@
     "test:graphics": "node scripts/test-graphics.mjs",
     "test:cues": "node scripts/test-cues.mjs",
     "test:pages": "node scripts/smoke-pages.mjs",
+    "test:wx-products": "node scripts/test-wx-products.mjs",
     "voice:say": "node --env-file-if-exists=.env scripts/voice-say.mjs",
     "alerts:sync": "node --env-file-if-exists=.env scripts/alert-sync.mjs",
     "alerts:replay": "node --env-file-if-exists=.env scripts/alert-sync.mjs --replay test/fixtures/alerts/replay-2026-12-14-southeast --speed 10",

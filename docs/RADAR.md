@@ -328,6 +328,68 @@ carry on. It stays on the fallback until the overlay is reloaded (no flapping
 on air). A few failed tiles after others loaded keep the basemap. No WebGL (or
 MapLibre fails to start): the overlay draws the v1 2D radar instead.
 
+## Weather products
+
+Besides the MRMS composite, the full-frame radar (Radar Wide, Warning Focus) can show a
+weather product for a moment. The crew picks one with `radar_view` (`product`, `site`, `hour`)
+or a line's `visual.radar` cue (`{"target":"warning:<id>","product":"velocity"}`). It goes back
+to the composite by itself after `PRODUCT_HOLD_MS` (180 s). Split View panels always show the
+composite.
+
+**Catalogue:** `lib/radar/products.json`, shared by the ingester (`radar/ingester/products.py`)
+and the app (`lib/radar/products.mjs`): ids, aliases, sources, credits, licences, colour scales.
+
+| Product id (short names) | Data | Source (licence) |
+| --- | --- | --- |
+| `nexrad-reflectivity` (reflectivity), `nexrad-velocity` (velocity), `nexrad-srv` (srv), `nexrad-cc` (cc) | NEXRAD Level III N0B, N0G, N0S, N0C, 0.5°, the radar nearest the target (`lib/radar/nexrad-sites.json`, NCEI HOMR), last 45 min, up to 8 volumes | `unidata-nexrad-level3` (NOAA NODD) |
+| `mrms-rotation`, `mrms-hail`, `mrms-echo-tops`, `mrms-vil`, `mrms-lightning`, `mrms-rain-1h`, `mrms-rain-24h`, `mrms-rain-72h` | MRMS RotationTrack60min, MESH_Max_60min, EchoTop_18, VIL, NLDN_CG_005min_AvgDensity, MultiSensor_QPE_01H/24H/72H_Pass2 | `noaa-mrms-pds` (NOAA NODD) |
+| `goes-ir` (ir), `goes-visible` (visible, daytime), `goes-water-vapor` (water-vapor) | ABI L2 CMIPC bands 13, 2, 9; GOES-East (GOES-19) for most of the US, GOES-West (GOES-18) west of 105° W | `noaa-goes19`, `noaa-goes18` (NOAA NODD) |
+| `hrrr-reflectivity`, `hrrr-temperature`, `hrrr-pressure`, `hrrr-rain` | HRRR wrfsfc REFC, TMP 2 m, MSLMA, APCP (run total), f01–f12 | `noaa-hrrr-bdp-pds` (NOAA NODD) |
+| `gfs-temperature`, `gfs-pressure`, `gfs-rain` | GFS 0.25° TMP 2 m, PRMSL, APCP (run total), f006–f072 every 6 h | `noaa-gfs-bdp-pds` (NOAA NODD) |
+| `ecmwf-temperature`, `ecmwf-pressure`, `ecmwf-rain` | ECMWF IFS open data 0.25° 2t, msl, tp, 6–72 h every 6 h | data.ecmwf.int, then the `ecmwf-forecasts` AWS mirror (CC BY 4.0, credit "ECMWF") |
+
+**Licences.** NOAA's NODD data (NEXRAD, MRMS, GOES, HRRR, GFS) is US Government work in
+the public domain; NOAA asks for attribution and no implied endorsement. ECMWF open data is
+CC BY 4.0: the credit line says "Model: ECMWF (CC BY 4.0)". **CIRA GeoColor is not offered:** its
+terms (CIRA/RAMMB SLIDER imagery) were not verified for broadcast use, so phase 1 uses only
+NOAA's own ABI bands. The credit line (bottom right) names the product's source:
+"Radar: NOAA NWS NEXRAD Level III KTLX", "Radar: NOAA MRMS", "Satellite: NOAA GOES-East",
+"Model: NOAA HRRR", "Model: ECMWF (CC BY 4.0)".
+
+**Ingester.** `GET /radar/product.json?product=<id>[&site=KTLX][&lon=<view centre>][&at=<ISO>]`
+makes a product on demand (two at a time) and caches it (NEXRAD 90 s, MRMS 150 s, GOES 300 s,
+models 20 min): `202 {status:"loading"}` while it works, `200 {status:"ok", meta, frames}`,
+`502 {status:"error", error}` when the source fails (asked again after 90 s). Frames are
+RGBA PNGs on a lat/lon grid with cell-edge bounds, served from `/radar/products/frames/`
+(`RADAR_PRODUCTS_DIR`), drawn exactly like composite frames (Mercator rows, nearest neighbour).
+In replay mode the overlay passes the replay clock as `at`: the archived files for that time.
+
+- Level III decoding is our own (`radar/ingester/level3.py`, NWS ICD 2620001): packets 16 and
+  AF1F, bzip2 symbology, the product's own thresholds (153/154 min + increment, 161 float
+  scale/offset, 56 16-level knots); range-folded bins are drawn purple. Polar to lat/lon:
+  great-circle range and bearing, nearest radial and bin, slant range taken as ground range.
+- MRMS 0.005° grids (rotation tracks) are halved by keeping each 2×2 block's peak.
+- GOES: the fixed-grid scan angles (GOES-R PUG vol. 3) to lat/lon, 2 km (1.2 km visible).
+- HRRR: Lambert conformal from the GRIB's own keys to a 0.03° grid. GFS/ECMWF: cropped to
+  the US and shown at 0.0625° by nearest neighbour; isobars only are drawn from a bilinear
+  field (contouring interpolates anyway).
+- Valid times come only from the files (Level III volume time, GRIB valid time, the ABI scan
+  start); a model frame whose valid time is not run + forecast hour is refused.
+
+**Fallback.** The overlay keeps the composite while a product loads, when it fails, or when its
+newest frame is too old (NEXRAD 45 min, MRMS 40 min, QPE 5 h, GOES 75 min), and reports what it
+drew to the hub (`radar:rendered`). `on_air_state` `radar.product` gives `requested`, `shown`,
+`fallback` (the reason), site / model, run and valid time, and how long until it goes back.
+
+**On screen.** Bottom left (the "Updated" label's zone): the product label with its local time
+and zone, a legend strip (the scale's colours and end words), and for models a "Model forecast"
+kicker, the model, run and valid time and a forecast-hour track (12 ticks, the current one
+white). Small place labels follow echoes only on radar-like products; satellite and model fills
+show the major cities only.
+
+**Tests:** `npm run test:wx-products` (fixtures `test/fixtures/wx-products/`: four real KTLX
+Level III files, 2026-12-27 23:59 UTC).
+
 ## The AI can see the radar
 
 **Snapshot flow:** every 30 s, and right after each view change or new frame, the radar overlay captures its canvas and posts a PNG plus metadata to the server-side route `POST /api/radar/snapshot`, which adds `AGENT_API_KEY` and `args.view` and forwards `radar.snapshot` to the hub (the browser never holds the key). Metadata: `{ view, bounds, product, newestValidTimeUtc, ageSeconds, stale, warningsShown, warningsMode, warningsStale, frameCount, radarMode, replayClockUtc, capturedAt }` (`warningsShown` is false while the alert sync has no data; `warningsMode` is the sync's `live` / `replay`; `radarMode` is the radar's own mode and `replayClockUtc` the replay time its frames were picked for; in replay `ageSeconds` is against the replay clock). The route refuses (409) a snapshot whose `radarMode` is not the server's (`RADAR_MODE`). The hub keeps only the latest snapshot in memory.
@@ -370,4 +432,4 @@ Both read the hub URL and `AGENT_API_KEY` from env (`RADAR_HUB_URL`, `AGENT_API_
 
 ## Out of scope (v1)
 
-Single-site NEXRAD (velocity, CC), precip type, hail (MESH), Alaska/Hawaii/PR, hosting changes. `tab.go` behavior is unchanged.
+Precip type, Alaska/Hawaii/PR composites (single-site products work for any WSR-88D in the site list), CIRA GeoColor, hosting changes. Single-site NEXRAD, MESH and the other products: see "Weather products" above. `tab.go` behavior is unchanged.
