@@ -29,6 +29,7 @@ import { effectiveOutput, compareRendered, renderReport } from "../lib/overlays/
 import { speakLine } from "../lib/presenters/speak.mjs";
 import { briefPresenter } from "../lib/broadcast/brief.mjs";
 import { createSegmentBank } from "../lib/show-runner/segment-bank.mjs";
+import { defaultSceneRules, effectiveSceneRules, checkSceneRule, focusWarning, focusValues, resolveRequired, enforceRule, ruleProblem, ruleStatus, forbiddenIds, stashOf, restoreStash, describeRule } from "../lib/scenes/scene-rules.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const AGENT_KEY = "k";
@@ -228,6 +229,76 @@ console.log("\n5. Every queued line needs a visual (tool and runner paths)");
 // ---------------------------------------------------------------------------
 // End to end: hub + OBS stand-in + a page client
 // ---------------------------------------------------------------------------
+console.log("\n4b. Scene rules (unit): required / forbidden components per scene");
+{
+  const SR_SCHEMA = [
+    { id: "radar", props: [{ key: "view", type: "select", options: [{ value: "national" }] }, { key: "focusAlert", type: "string" }] },
+    { id: "bug", props: [{ key: "variant", type: "select", options: ["default", "white"].map((value) => ({ value })) }] },
+    { id: "alert-counter", props: [] },
+    { id: "alert-box", props: [{ key: "alertId", type: "string" }] },
+    { id: "lower-third", props: [{ key: "headline", type: "string" }, { key: "details", type: "string" }, { key: "alertType", type: "select", options: [{ value: "none" }, { value: "Tornado Warning" }] }, { key: "timeZone", type: "select", options: [{ value: "auto" }, { value: "America/Chicago" }] }, { key: "showTime", type: "boolean" }] },
+    { id: "graphics", props: [] },
+    { id: "camera", props: [{ key: "sourceId", type: "string" }, { key: "cameraId", type: "string" }] },
+    { id: "crew", props: [] },
+  ];
+  const defs = defaultSceneRules();
+  check("every Derecho scene has a rule; the defaults are the ones asked for", Object.keys(defs).length === 7 && defs["Radar Wide"].required.map((e) => e.id).join() === "bug,alert-counter" && defs["Warning Focus"].required.map((e) => e.id).join() === "bug,alert-counter,alert-box,lower-third" && defs["Split View"].required.map((e) => e.id).join() === "bug,lower-third,crew" && defs["Multi-Cam"].required.map((e) => e.id).join() === "bug,lower-third" && defs["Outlook"].required.map((e) => e.id).join() === "bug" && defs["Quiet Weather"].required.map((e) => e.id).join() === "bug,crew" && defs.Standby.forbidden[0] === "*");
+  check("Warning Focus pins the alert box and the lower third to the focused warning (bindings, not values)", defs["Warning Focus"].required.find((e) => e.id === "alert-box").props.alertId === "$focus.alertId" && defs["Warning Focus"].required.find((e) => e.id === "lower-third").props.headline === "$focus.nameUntil");
+  const eff = effectiveSceneRules({}, SR_SCHEMA);
+  check("the defaults pass the registry check", eff.problems.length === 0, eff.problems);
+  check("a rule naming an unknown overlay is refused with the reason", /not an overlay/.test(checkSceneRule("Outlook", { required: [{ id: "legend" }] }, SR_SCHEMA).problems?.[0] ?? ""));
+  check("an unknown prop, a bad literal and an unknown binding are refused", !checkSceneRule("Outlook", { required: [{ id: "bug", props: { colour: "x" } }] }, SR_SCHEMA).ok && !checkSceneRule("Outlook", { required: [{ id: "bug", props: { variant: "pink" } }] }, SR_SCHEMA).ok && !checkSceneRule("Outlook", { required: [{ id: "alert-box", props: { alertId: "$focus.colour" } }] }, SR_SCHEMA).ok);
+  check("required + forbidden on one overlay is refused; a component hidden on the scene's output cannot be required", !checkSceneRule("Outlook", { required: [{ id: "bug" }], forbidden: ["bug"] }, SR_SCHEMA).ok && /hidden on this scene's output/.test(checkSceneRule("Multi-Cam", { required: [{ id: "camera" }] }, SR_SCHEMA).problems?.[0] ?? ""));
+  check("a saved rule with problems is not used: the default stays, the problem is said", (() => {
+    const e = effectiveSceneRules({ Outlook: { required: [{ id: "nope" }] } }, SR_SCHEMA);
+    return e.rules.Outlook.required[0].id === "bug" && e.problems.some((p) => /nope/.test(p));
+  })());
+  const until = Date.now() + 3600_000;
+  const data = {
+    mode: "live",
+    status: { state: "ok", mode: "live", lastSuccessAt: new Date().toISOString() },
+    counter: { items: [] },
+    bug: { time: new Date().toISOString(), rate: 1 },
+    ticker: { items: [{ id: "urn:tw1", key: "KTAE.TO.W.0001", event: "Tornado Warning", areas: ["Coffee, AL"], place: "Coffee, AL", until: new Date(until).toISOString() }] },
+    box: { queue: [] },
+    warnings: { items: [{ id: "urn:tw1", key: "KTAE.TO.W.0001", event: "Tornado Warning", tier: "short-fused-warning", severity: "Extreme", until: new Date(until).toISOString(), polygons: [[[-86, 31.2], [-85.8, 31.2], [-85.8, 31.4], [-86, 31.2]]] }] },
+  };
+  const fw = focusWarning({ alertData: data, alertDataAt: Date.now(), nowMs: Date.now() });
+  const fv = focusValues(fw.warning, data);
+  const localEnd = new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", hour: "numeric", minute: "2-digit", hour12: true }).format(new Date(until));
+  check("the focused warning's values come from the data: exact NWS name + county-local end time", fv.values.alertId === "urn:tw1" && fv.values.nameUntil === `Tornado Warning until ${localEnd} CT` && fv.values.place === "Coffee, AL" && fv.values.timeZone === "America/Chicago" && fv.values.alertType === "Tornado Warning", fv);
+  const rule = eff.rules["Warning Focus"];
+  const res = resolveRequired(rule, fv);
+  const st0 = { live: [{ id: "radar", enabled: true }], liveOverlayProps: { radar: {} } };
+  const e1 = enforceRule(st0, rule, res, { schema: SR_SCHEMA, defaultsOf: () => ({}) });
+  check("enforce: Warning Focus turns on bug, counter, alert box (pinned) and lower third (filled) in one change", e1.changed && ["bug", "alert-counter", "alert-box", "lower-third"].every((id) => e1.state.live.some((x) => x.id === id && x.enabled)) && e1.state.liveOverlayProps["alert-box"].alertId === "urn:tw1" && e1.state.liveOverlayProps["lower-third"].headline === fv.values.nameUntil && e1.empty.length === 0, e1);
+  check("enforce is idempotent (no change the second time)", !enforceRule(e1.state, rule, res, { schema: SR_SCHEMA, defaultsOf: () => ({}), filled: e1.filled }).changed);
+  check("ruleProblem: turning a required component off, a forbidden one on, or a locked prop is refused", /requires alert-counter/.test(ruleProblem("Warning Focus", rule, res, { id: "alert-counter", on: false }, SR_SCHEMA) ?? "") && /holds lower-third headline/.test(ruleProblem("Warning Focus", rule, res, { id: "lower-third", props: { headline: "Something else" } }, SR_SCHEMA) ?? "") && /forbids it/.test(ruleProblem("Standby", eff.rules.Standby, [], { id: "bug", on: true }, SR_SCHEMA) ?? "") && ruleProblem("Warning Focus", rule, res, { id: "camera", on: true }, SR_SCHEMA) === null);
+  const st = ruleStatus(rule, SR_SCHEMA);
+  check("ruleStatus: required / forbidden / free per overlay", st.bug === "required" && st["lower-third"] === "required" && st.camera === "free" && ruleStatus(eff.rules.Standby, SR_SCHEMA).crew === "forbidden");
+  // the warning ends: nothing invented, what we filled comes back off
+  const fv0 = focusValues(null, data);
+  const res0 = resolveRequired(rule, fv0);
+  const e2 = enforceRule(e1.state, rule, res0, { schema: SR_SCHEMA, defaultsOf: () => ({ headline: "", alertId: "" }), filled: e1.filled });
+  check("no focused warning: lower third required-but-empty and our stale fill comes off; the box goes back to its queue", !e2.state.live.some((x) => x.id === "lower-third") && e2.state.liveOverlayProps["alert-box"].alertId === "" && e2.empty.some((x) => x.id === "lower-third" && !x.partial) && e2.empty.some((x) => x.id === "alert-box" && x.partial), e2);
+  check("an incomplete fill locks nothing (a meteorologist's own lower third is allowed)", res0.find((r) => r.id === "lower-third").locked.length === 0 && ruleProblem("Warning Focus", rule, res0, { id: "lower-third", props: { headline: "Hail near Enterprise" } }, SR_SCHEMA) === null);
+  // Split View: fills only when the meteorologists have none
+  const sv = eff.rules["Split View"];
+  const resSv = resolveRequired(sv, fv);
+  const e3 = enforceRule({ live: [{ id: "lower-third", enabled: true }], liveOverlayProps: { "lower-third": { headline: "Hail near Enterprise" } } }, sv, resSv, { schema: SR_SCHEMA, defaultsOf: () => ({}) });
+  check("Split View (fill if-empty): the meteorologist's lower third is kept, not overwritten", e3.state.liveOverlayProps["lower-third"].headline === "Hail near Enterprise" && resSv.find((r) => r.id === "lower-third").locked.length === 0);
+  // Standby: everything off, and the show comes back after
+  const live0 = { live: ["radar", "bug", "crew", "lower-third"].map((id) => ({ id, enabled: true })), liveOverlayProps: { bug: { variant: "white" }, "lower-third": { headline: "x" } } };
+  const stash = stashOf(live0, forbiddenIds(eff.rules.Standby, SR_SCHEMA));
+  const e4 = enforceRule(live0, eff.rules.Standby, [], { schema: SR_SCHEMA, defaultsOf: () => ({}) });
+  const back = restoreStash(e4.state, stash, eff.rules["Radar Wide"], SR_SCHEMA);
+  check("Standby forbids every overlay; leaving it brings the data overlays and crew back (not the lower third)", e4.state.live.length === 0 && back.restored.join() === "radar,bug,crew" && back.state.liveOverlayProps.bug.variant === "white" && !back.state.live.some((x) => x.id === "lower-third"));
+  check("describeRule is plain words", /requires bug, alert-counter/.test(describeRule(eff.rules["Radar Wide"])) && /every overlay/.test(describeRule(eff.rules.Standby)));
+  const fmt = formatOnAir(buildOnAir({ state: e1.state, schema: SR_SCHEMA, program: "Warning Focus", obsConnected: true, sceneForMs: 1000, alertData: null, graphics: {}, view: {}, voice: {}, rendered: null, renderedAt: null, pendingCues: 0, nowMs: Date.now(), rev: 1, sceneRules: { program: "Warning Focus", overlayRules: st, required: res.map((r) => ({ id: r.id, props: r.props, locked: r.locked })), forbidden: [], empty: [], refused: [] } }));
+  check("the runner's on-air block names the scene's required components", /Scene Warning Focus requires bug, alert-counter, alert-box, lower-third \(don't cue them off\)/.test(fmt), fmt);
+}
+
+// ---------------------------------------------------------------------------
 const SCENES_TOP_DOWN = ["Radar Wide", "Warning Focus", "Split View", "Multi-Cam", "Outlook", "Quiet Weather", "Standby"];
 const uuidOf = (n) => "obs-" + n.toLowerCase().replace(/[^a-z]+/g, "-");
 function startObsStub(port) {
@@ -269,7 +340,12 @@ function startObsStub(port) {
     });
     ws.on("close", () => clients.delete(ws));
   });
-  return new Promise((r) => server.listen(port, "127.0.0.1", () => r({ close: () => new Promise((x) => (wss.close(), server.close(() => x()))), program: () => program })));
+  // setProgram: a switch made in OBS itself (the hub hears it as CurrentProgramSceneChanged)
+  const setProgram = (name) => {
+    program = name;
+    emit("CurrentProgramSceneChanged", { sceneName: program, sceneUuid: uuidOf(program) });
+  };
+  return new Promise((r) => server.listen(port, "127.0.0.1", () => r({ close: () => new Promise((x) => (wss.close(), server.close(() => x()))), program: () => program, setProgram })));
 }
 
 // The overlays as the registry has them (ids, kinds and the props cues use; user/overlays/registry.ts).
@@ -548,6 +624,92 @@ async function main() {
     check("cue.apply (operator/runner) answers with the state after it, matching the page", ca.status === 200 && ca.body.applied.some((a) => /bug props/.test(a)) && ca.body.onAir.overlays.bug.props.variant === "ink" && drawn().props.bug?.variant === "ink", ca.body.applied);
     r = await cmd(AGENT_KEY, "cue.apply", { visual: { scene: "Outlook" } });
     check("agents cannot apply a cue outside a line (403)", r.status === 403);
+
+    // ---------------------------------------------------------------
+    console.log("\n13. Scene rules: a scene brings its required components and holds them while it is on air");
+    await waitFor(async () => !!appliedFor(rr.body.id), 20_000);
+    const WF_UNTIL = Date.now() + 3600_000;
+    const WARN_DATA = () => {
+      const d = ALERT_DATA();
+      d.ticker.items[0] = { ...d.ticker.items[0], place: "Coffee, AL", until: new Date(WF_UNTIL).toISOString() };
+      d.warnings = { items: [{ id: "urn:tw1", key: "KTAE.TO.W.0001", event: "Tornado Warning", tier: "short-fused-warning", severity: "Extreme", until: new Date(WF_UNTIL).toISOString(), polygons: [[[-86, 31.2], [-85.8, 31.2], [-85.8, 31.4], [-86, 31.2]]] }] };
+      return d;
+    };
+    dataSock.emit("data:publish", WARN_DATA());
+    await sleep(300);
+    let srq = await cmd(AGENT_KEY, "scene.rules");
+    check("scene.rules lists every scene's rule (defaults) and the program scene's status", srq.status === 200 && Object.keys(srq.body.rules).length === 7 && srq.body.program === "Radar Wide" && srq.body.overlayRules.bug === "required" && srq.body.overlayRules.crew === "free", { program: srq.body.program, st: srq.body.overlayRules });
+    const sOn = await onAir("gale-presenter", { consume: false });
+    check("on_air_state: each overlay says required / forbidden / free, plus the scene's rules", sOn.overlays.bug.rule === "required" && sOn.overlays["alert-counter"].rule === "required" && sOn.overlays.crew.rule === "free" && sOn.sceneRules?.scene === "Radar Wide" && sOn.sceneRules.required.map((x) => x.id).join() === "bug,alert-counter", sOn.sceneRules);
+    // the scene and its components in ONE state change
+    const statesq = [];
+    const spyq = ioClient(HUB, { transports: ["websocket"], reconnection: false });
+    sockets.push(spyq);
+    spyq.on("state:update", (s) => statesq.push(s));
+    await new Promise((r) => spyq.once("connect", r));
+    await sleep(2100);
+    const apq = await cmd(ADMIN_KEY, "cue.apply", { visual: { scene: "Warning Focus" }, by: "runner" });
+    await waitFor(async () => statesq.some((s) => s.obsActiveSceneUuid === uuidOf("Warning Focus")), 4000);
+    const firstq = statesq.find((s) => s.obsActiveSceneUuid === uuidOf("Warning Focus"));
+    const onIds = (s) => (s?.live ?? []).filter((o) => o.enabled !== false).map((o) => o.id);
+    const localEnd = new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", hour: "numeric", minute: "2-digit", hour12: true }).format(new Date(WF_UNTIL));
+    check("Warning Focus goes up with bug, counter, alert box pinned and the lower third, in the same state change", apq.status === 200 && !!firstq && ["bug", "alert-counter", "alert-box", "lower-third"].every((id) => onIds(firstq).includes(id)) && firstq.liveOverlayProps["alert-box"]?.alertId === "urn:tw1", { apq: apq.body.applied, on: onIds(firstq) });
+    check("the lower third carries the alert's exact NWS name and its county-local end time (from the data)", firstq?.liveOverlayProps["lower-third"]?.headline === `Tornado Warning until ${localEnd} CT` && firstq.liveOverlayProps["lower-third"].details === "Coffee, AL" && firstq.liveOverlayProps["lower-third"].alertType === "Tornado Warning", firstq?.liveOverlayProps["lower-third"]);
+    await waitFor(async () => drawn().live.some((x) => x.id === "lower-third"), 3000);
+    check("the program page draws them", ["bug", "alert-counter", "alert-box", "lower-third"].every((id) => drawn().live.some((x) => x.id === id)), drawn().live.map((x) => x.id));
+    // a cue that would undo them: refused with the reason, the line still airs
+    const lrq = await speakLine({ speaker: "gale", command: agentCommand, cueWait: { waitMs: 6000 } }, { text: "Let's take the counter down for a moment.", visual: { overlays: { "alert-counter": "off", "alert-box": "off" } } });
+    const sRef = await onAir("gale-presenter");
+    check("a cue turning required components off is refused, the line airs, the reason lands in refusedCues", lrq.ok && !!startedAt(lrq.id) && sRef.overlays["alert-counter"].on && sRef.overlays["alert-box"].on && [...(lrq.cue?.refused ?? []), ...(sRef.refusedCues ?? [])].some((x) => /requires alert-counter/.test(x.reason)) && [...(lrq.cue?.refused ?? []), ...(sRef.refusedCues ?? [])].some((x) => /requires alert-box/.test(x.reason)), { cue: lrq.cue, refused: sRef.refusedCues });
+    const lkq = await cmd(ADMIN_KEY, "cue.apply", { visual: { props: { "lower-third": { headline: "Something else entirely" } } }, by: "runner" });
+    check("the locked lower third (bound to the focused warning) refuses another headline", lkq.body.refused?.some((x) => /holds lower-third headline/.test(x.reason)) && lkq.body.onAir.lowerThird.headline === `Tornado Warning until ${localEnd} CT`, lkq.body);
+    r = await cmd(AGENT_KEY, "live.hide", { overlayId: "lower-third" });
+    check("live.hide of a required component -> 409 with the reason (the lower_third tool's clear)", r.status === 409 && /Warning Focus requires lower-third/.test(r.body.error), r.body);
+    // a manualq toggle (an operator page's state): put back, and said
+    const manualq = JSON.parse(JSON.stringify(statesq.at(-1)));
+    manualq.live = manualq.live.filter((o) => o.id !== "bug");
+    op.emit("state:update", manualq);
+    await waitFor(async () => (await cmd(AGENT_KEY, "scene.rules")).body.refused.some((x) => x.by === "operator" && /requires bug/.test(x.reason)), 3000);
+    const sMan = await onAir("gale-presenter", { consume: false });
+    check("an operator toggle that turns a required component off is refused: it stays on, the reason is in on_air_state", sMan.overlays.bug.on && sMan.sceneRules.refused.some((x) => x.by === "operator" && /requires bug/.test(x.reason)), sMan.sceneRules);
+    // the warning ends: nothing invented
+    const noWarn = ALERT_DATA();
+    noWarn.ticker.items = [];
+    dataSock.emit("data:publish", noWarn);
+    await waitFor(async () => !(await onAir("gale-presenter", { consume: false, look: false })).overlays["lower-third"].on, 3000);
+    const sEmpty = await onAir("gale-presenter", { consume: false });
+    check("no focused warning: the lower third is required-but-empty (not invented), our stale fill came off, the box unpinned", !sEmpty.overlays["lower-third"].on && /no active warning/.test(sEmpty.overlays["lower-third"].requiredEmpty ?? "") && sEmpty.sceneRules.requiredButEmpty.some((x) => x.id === "lower-third" && !x.partial) && sEmpty.overlays["alert-box"].on && (sEmpty.overlays["alert-box"].props.alertId ?? "") === "", { lt: sEmpty.overlays["lower-third"], box: sEmpty.overlays["alert-box"], srq: sEmpty.sceneRules });
+    dataSock.emit("data:publish", WARN_DATA());
+    await waitFor(async () => (await onAir("gale-presenter", { consume: false, look: false })).overlays["lower-third"].on, 3000);
+    check("the warning back in the data: the lower third fills again", (await onAir("gale-presenter", { consume: false })).lowerThird.headline === `Tornado Warning until ${localEnd} CT`);
+    // a switch made in OBS (reported back): Standby forbids everything, and the show comes back after
+    obs.setProgram("Standby");
+    await waitFor(async () => (await onAir("gale-presenter", { consume: false, look: false })).scene.program === "Standby", 3000);
+    await waitFor(async () => Object.values((await onAir("gale-presenter", { consume: false, look: false })).overlays).every((o) => !o.on), 3000);
+    const sSb = await onAir("gale-presenter");
+    check("OBS switched to Standby (reported back): every overlay forced off, each one forbidden", Object.values(sSb.overlays).every((o) => !o.on && o.rule === "forbidden"), Object.fromEntries(Object.entries(sSb.overlays).map(([k, v]) => [k, [v.on, v.rule]])));
+    const cOn = await cmd(ADMIN_KEY, "cue.apply", { visual: { overlays: { crew: "on" } }, by: "runner" });
+    check("a cue turning a forbidden overlay on during Standby is refused", cOn.body.refused?.some((x) => /forbids it/.test(x.reason)) && !cOn.body.onAir.overlays.crew.on, cOn.body);
+    obs.setProgram("Radar Wide");
+    await waitFor(async () => (await onAir("gale-presenter", { consume: false, look: false })).overlays.radar.on, 3000);
+    const sBack = await onAir("gale-presenter", { consume: false });
+    check("back to Radar Wide: radar, crew and graphics come back, bug + counter required again, the lower third does not (its words aged)", ["radar", "bug", "alert-counter", "crew", "graphics"].every((id) => sBack.overlays[id].on) && !sBack.overlays["lower-third"].on && sBack.sceneRules.scene === "Radar Wide", Object.fromEntries(Object.entries(sBack.overlays).map(([k, v]) => [k, v.on])));
+    // the editor (/controls): persists in the show state like a scene config
+    const edSock = ioClient(HUB, { transports: ["websocket"], reconnection: false });
+    sockets.push(edSock);
+    await new Promise((r2) => edSock.once("connect", r2));
+    const ask = (msg) => new Promise((r2) => edSock.emit("scene-rules:set", msg, r2));
+    const badq = await ask({ scene: "Radar Wide", rule: { required: [{ id: "legend" }] } });
+    check("the editor refuses a rule naming a component that does not exist, with the reason", badq.ok === false && /not an overlay/.test(badq.error), badq);
+    const goodq = await ask({ scene: "Radar Wide", rule: { required: [{ id: "bug", props: { variant: "white" } }, { id: "crew" }], forbidden: ["alert-counter"] } });
+    await waitFor(async () => pageState?.sceneRules?.["Radar Wide"]?.forbidden?.includes("alert-counter"), 3000);
+    const sEd = await onAir("gale-presenter", { consume: false });
+    check("a saved rule applies at once to the scene on air and is in the show state (stored with it)", goodq.ok && goodq.custom.includes("Radar Wide") && !sEd.overlays["alert-counter"].on && sEd.overlays["alert-counter"].rule === "forbidden" && sEd.overlays.bug.props.variant === "white" && pageState.sceneRules["Radar Wide"].required.some((x) => x.id === "crew"), { goodq, srq: sEd.sceneRules });
+    r = await cmd(AGENT_KEY, "scene.rules.set", { scene: "Radar Wide", rule: null });
+    check("agents cannot change scene rules (403)", r.status === 403);
+    const resetq = await ask({ scene: "Radar Wide", rule: null });
+    await waitFor(async () => (await onAir("gale-presenter", { consume: false, look: false })).overlays["alert-counter"].on, 3000);
+    check("reset to the default: the counter is required again and back on", resetq.ok && !resetq.custom.includes("Radar Wide") && (await onAir("gale-presenter", { consume: false })).overlays["alert-counter"].on);
   } finally {
     for (const s of sockets) {
       try {

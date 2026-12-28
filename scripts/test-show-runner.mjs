@@ -2364,7 +2364,8 @@ console.log("\n5. Agent folders: tools added, meteorologist instructions and ski
   // 2026-12-27 (approved by Hussain): briefing-writing also gained the "On-air graphics" pointer to docs/DESIGN.md.
   // 2026-12-27 (approved by Hussain): the graphic tool: the instructions' overlay line allows it, and
   // briefing-writing gained "On-air graphics with graphic" plus references/on-air-graphics.md.
-  const lowerThirdPaths = (f) => /^agents\/(cheif|gale)-meteorologist\/agent\/(instructions\.md|skills\/briefing-writing\/SKILL\.md|skills\/briefing-writing\/references\/on-air-graphics\.md)$/.test(f);
+  // 2026-12-27 (approved by Hussain): the broadcast skill (every line's visual, scene rules) for all four crew agents.
+  const lowerThirdPaths = (f) => /^agents\/(cheif|gale)-meteorologist\/agent\/(instructions\.md|skills\/briefing-writing\/SKILL\.md|skills\/briefing-writing\/references\/on-air-graphics\.md|skills\/broadcast\/SKILL\.md)$/.test(f);
   changed = changed.split("\n").filter((f) => f && !presenterPaths(f) && !lowerThirdPaths(f)).join("\n");
   check("no meteorologist instructions.md or skill changed since 16d5936 (beyond the approved lower-third lines)", changed === "", changed);
   check("presenters have the read-only alert_facts and active_recap tools", pres.every((a) => ["alert_facts.ts", "active_recap.ts", "speak.ts"].every((f) => tools(a).includes(f))));

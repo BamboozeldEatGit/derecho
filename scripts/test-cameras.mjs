@@ -443,7 +443,8 @@ try {
     const presenterPath = (f) => /^agents\/(cheif|gale)-presenter\/agent\/(instructions\.md|skills\/)/.test(f);
     // 2026-12-22 (approved by Hussain): the meteorologists' lower-third section and one briefing-writing line.
     // 2026-12-27 (approved by Hussain): the graphic tool's instruction line, briefing-writing section and its examples file.
-    const lowerThirdPath = (f) => /^agents\/(cheif|gale)-meteorologist\/agent\/(instructions\.md|skills\/briefing-writing\/SKILL\.md|skills\/briefing-writing\/references\/on-air-graphics\.md)$/.test(f);
+    // 2026-12-27 (approved by Hussain): the broadcast skill (every line's visual, scene rules) for all four crew agents.
+    const lowerThirdPath = (f) => /^agents\/(cheif|gale)-meteorologist\/agent\/(instructions\.md|skills\/briefing-writing\/SKILL\.md|skills\/briefing-writing\/references\/on-air-graphics\.md|skills\/broadcast\/SKILL\.md)$/.test(f);
     changed = changed.split("\n").filter((f) => f && !presenterPath(f) && !lowerThirdPath(f)).join("\n");
     check("the meteorologists' skills and instructions are unchanged", changed === "", changed);
     const scoutTools = readdirSync(join(ROOT, "agents/camera-scout/agent/tools"));
