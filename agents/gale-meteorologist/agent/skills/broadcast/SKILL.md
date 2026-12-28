@@ -42,6 +42,7 @@ Every line you queue has a `visual`: what is on screen while it is said. Viewers
 - **Handoff**: the crew. Use `{"overlays":{"crew":"on"}}`, and a face if it fits, e.g. `{"props":{"crew":{"galeExpression":"happy"}}}`.
 - **Quiet hour, nothing severe**: `{"scene":"Quiet Weather"}`.
 - **Two warnings, or a warning and a camera**: `{"scene":"Split View"}`. Then use split_view for the panels.
+- Switching scene brings its required components (on_air_state `sceneRules`, each overlay's `rule`): don't cue them off while that scene is up (refused), and don't cue on what it forbids. Required-but-empty means no real data for it yet: never fill it yourself.
 - Don't leave one scene up more than about 2 minutes when the lines have moved on. `scene.forSeconds` in `on_air_state` tells you how long it has been up.
 - When you name a place, warning, MD or watch, the radar or Outlook should be on it.
 

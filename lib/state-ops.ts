@@ -36,6 +36,12 @@ export interface PreviewTabState {
   nextSourceKey: string | null;
 }
 
+/** A scene's required / forbidden components (lib/scenes/scene-rules.mjs). */
+export interface SceneRule {
+  required: { id: string; props?: Record<string, any>; fill?: "always" | "if-empty" }[];
+  forbidden: string[];
+}
+
 export interface AppState {
   /** The hub state this copy is based on (socket-server.mjs publishState; lib/hub-state.mjs merge). */
   hubRev?: number;
@@ -45,6 +51,8 @@ export interface AppState {
   previewOverlayProps: Record<string, Record<string, any>>;
   liveOverlayProps: Record<string, Record<string, any>>;
   inputOverlayConfigs: Record<string, InputOverlayConfig>;
+  /** Scene rules edited in /controls, by scene name (lib/scenes/scene-rules.mjs); a scene not here uses its default. */
+  sceneRules?: Record<string, SceneRule>;
   transitionSource?: "manual" | "input";
   disableAnimation?: boolean;
   vmixActiveInputKey: string | null;

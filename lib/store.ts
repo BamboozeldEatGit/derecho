@@ -203,6 +203,7 @@ function createStore() {
         previewOverlayProps: parsed.previewOverlayProps ? mergeOverlayProps(parsed.previewOverlayProps, d) : JSON.parse(JSON.stringify(d)),
         liveOverlayProps: parsed.liveOverlayProps ? mergeOverlayProps(parsed.liveOverlayProps, d) : JSON.parse(JSON.stringify(d)),
         inputOverlayConfigs: parsed.inputOverlayConfigs ?? {},
+        sceneRules: parsed.sceneRules ?? {},
         vmixActiveInputKey: parsed.vmixActiveInputKey ?? null,
         obsActiveSceneUuid: parsed.obsActiveSceneUuid ?? null,
         previousLiveOverlayProps: parsed.previousLiveOverlayProps ? mergeOverlayProps(parsed.previousLiveOverlayProps, d) : JSON.parse(JSON.stringify(d)),

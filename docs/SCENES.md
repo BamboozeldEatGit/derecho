@@ -227,6 +227,60 @@ is shown rather than a guessed place.
 
 **Standby** — the "Be right back" image only, no overlays.
 
+## Scene rules: required and forbidden components
+
+Scenes are not neutral: each scene's config (`lib/scenes/obs-scenes.mjs`
+`DERECHO_SCENES`) carries `required` (overlays forced on while the scene is on
+program, with any props they need) and `forbidden` (forced off). The hub
+(`socket-server.mjs`, logic in `lib/scenes/scene-rules.mjs`) applies them in
+the same state change as the scene on every path: `obs_scene`, a line's visual
+cue, the show runner, `/controls`' TRANSITION, and a switch made in OBS itself
+(reported back as CurrentProgramSceneChanged).
+
+| Scene | Required | Forbidden |
+|---|---|---|
+| Radar Wide | bug, alert-counter | |
+| Warning Focus | bug, alert-counter, alert-box (alertId = the focused warning), lower-third (the warning's exact NWS name and county-local end time, its county, alert colour; locked) | |
+| Split View | bug, lower-third (fills from the focused warning only when the meteorologists have none up), crew | |
+| Multi-Cam | bug, lower-third (same fill as Split View) | |
+| Outlook | bug | |
+| Quiet Weather | bug, crew | |
+| Standby | | every overlay (`["*"]`); radar, bug, counter, alert box (unpinned), crew and graphics come back when Standby ends; the lower third and camera do not (their words age) |
+
+Not overlays, so not in the rules: Multi-Cam's LIVE / credit labels (drawn on
+every tile by `/scene/multicam`; the camera overlay is hidden on that output)
+and Outlook's legend and SPC credit (drawn by `/scene/outlook`).
+
+- Props are literals (checked against `user/overlays/registry.ts`) or bindings
+  to the focused warning: `$focus.alertId`, `$focus.name`, `$focus.nameUntil`
+  ("Tornado Warning until 7:15 PM CT"), `$focus.place`, `$focus.alertType`,
+  `$focus.timeZone`, `$focus.until`. The focused warning is the radar's hub
+  target when it is a warning, else the one Warning Focus zooms on
+  (`pickFocus`). Bindings fill from the alert sync's data only: with no
+  warning (or a warning whose counties span time zones, so no county-local end
+  time) the component is reported as required-but-empty in `on_air_state` and
+  is not invented; a fill the hub made earlier comes off when its warning ends.
+- `fill: "always"` (default) locks the filled props while the scene is up;
+  `fill: "if-empty"` fills only when the overlay has nothing of its own.
+- Refusals: a cue part, `live.hide`, `live.patch`, a `tab.go` take or an
+  operator's toggle that would turn a required component off, a forbidden one
+  on, or change a locked prop is refused with the reason. The line still airs;
+  cue refusals land in the speaker's `refusedCues`, the others in
+  `on_air_state.sceneRules.refused` (and the operator's On air panel). A
+  meteorologist's warning lower third for the focused warning on Warning Focus
+  is "kept" (not a refusal): the scene already shows it.
+- `on_air_state`: every overlay has `rule` (required / forbidden / free) and,
+  when it applies, `requiredEmpty`; `sceneRules` lists the program scene's
+  required ids (with locked props), forbidden ids, required-but-empty and
+  recent refusals.
+- Editing: `/controls` shows each scene's required components as locked chips
+  under its button; the lock button opens the editor (Free / Required /
+  Forbidden per overlay, props with bindings, fill). The hub checks the rule
+  and refuses a bad one with the reason. Saved rules live in the show state
+  (`state.sceneRules`, by scene name), stored with the rest of the state like
+  the per-scene overlay configs; Reset goes back to the default. Hub commands:
+  `scene.rules` (read) and `scene.rules.set` (admin key).
+
 ## Auto Standby: `npm run standby:watchdog`
 
 `scripts/standby-watchdog.mjs`, its own process. Every 2 s it asks the app
