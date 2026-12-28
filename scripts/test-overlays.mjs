@@ -101,7 +101,8 @@ console.log("1. Registry and props");
   const alertType = lt.props.find((p) => p.key === "alertType");
   check("alert types are NWS names, capitalised, with a none option", alertType.options[0].value === "none" && alertType.options.slice(1).every((o) => /^([A-Z][a-z]+ )+(Warning|Watch|Emergency)$/.test(o.value)), alertType.options.map((o) => o.value));
   check("every prop has a valid type and default", M.overlays.every((o) => (o.props ?? []).every((p) => ["string", "number", "boolean", "color", "select", "button"].includes(p.type) && "default" in p && (p.type !== "select" || p.options.some((x) => x.value === p.default)))));
-  check("data overlays have no presenter-facing text props", ["bug", "alert-counter", "alert-box"].every((id) => (by[id].props ?? []).every((p) => p.type !== "string")));
+  // The one string prop on a data overlay is alert-box alertId (a broadcast cue pins the box to an alert in effect; the hub checks the id against the sync): never free text.
+  check("data overlays have no presenter-facing text props (alert-box alertId is an alert id the hub checks)", ["bug", "alert-counter", "alert-box"].every((id) => (by[id].props ?? []).every((p) => p.type !== "string" || (id === "alert-box" && p.key === "alertId" && p.default === ""))));
   check("the new overlays run their own motion (selfAnimated)", ["bug", "alert-counter", "alert-box", "lower-third"].every((id) => by[id].selfAnimated === true));
   check("lower third enter 1350 ms / leave 1000 ms (Figma 72:527)", lt.animation.enter === 1350 && lt.animation.leave === 1000);
   check("stacking: radar < lower third < bug < counter < box", by.radar.priority < lt.priority && lt.priority < by.bug.priority && by.bug.priority < by["alert-counter"].priority && by["alert-counter"].priority < by["alert-box"].priority);
@@ -336,7 +337,7 @@ console.log("\n8. Presenter overlay tools");
   };
   const ctx = { speaker: "cheif", command, extra: [] };
   const list = await overlayList(ctx);
-  check("overlay_list: camera and crew editorial; the lower third is the meteorologists' (read-only); bug, counter, box, radar data", list.ok && list.editorial.map((o) => o.id).join() === "camera,crew" && list.meteorologistOverlays?.join() === "lower-third" && ["bug", "alert-counter", "alert-box", "radar"].every((id) => list.dataOverlays.includes(id)), list);
+  check("overlay_list: camera and crew editorial; the lower third and the on-air graphics are the meteorologists' (read-only); bug, counter, box, radar data", list.ok && list.editorial.map((o) => o.id).join() === "camera,crew" && list.meteorologistOverlays?.join() === "lower-third,graphics" && ["bug", "alert-counter", "alert-box", "radar"].every((id) => list.dataOverlays.includes(id)), list);
   for (const id of ["bug", "alert-counter", "alert-box"]) {
     const r = await overlayStage(ctx, { tab: "blue", overlayId: id });
     check(`overlay_stage refuses the data overlay ${id}`, r.ok === false && r.refused === true && r.status === 403, r);
@@ -475,7 +476,8 @@ console.log("\n9. Crew (Cheif and Gale)");
   const by = Object.fromEntries(M.overlays.map((o) => [o.id, o]));
   const crew = by.crew;
   check("crew is registered: editorial, bottom-right, self-animated, on by default", !!crew && crew.kind === "editorial" && crew.position === "bottom-right" && crew.selfAnimated === true && crew.defaultLive === true, crew && { kind: crew.kind, defaultLive: crew.defaultLive });
-  check("only the crew is on by default among the new overlays (data overlays stay with the operator)", M.overlays.filter((o) => o.defaultLive).map((o) => o.id).join() === "crew");
+  // The meteorologists' graphics layer is on by default too: it draws nothing until a graphic is set (lib/graphics/desk.mjs).
+  check("only the crew and the graphics layer are on by default among the new overlays (data overlays stay with the operator)", M.overlays.filter((o) => o.defaultLive).map((o) => o.id).join() === "graphics,crew");
   const keys = (crew.props ?? []).map((p) => p.key);
   check("crew props: cheifExpression and galeExpression, default auto, the 11 faces", keys.slice(0, 2).join() === "cheifExpression,galeExpression" && crew.props.slice(0, 2).every((p) => p.default === "auto" && p.options.length === 12 && C.CREW_EXPRESSIONS.every((e) => p.options.some((o) => o.value === e))));
   check("crew point props: pointTarget, pointWho (cheif|gale), pointHoldMs 0-12000, pointId (flat props the hub validates)", keys.slice(2).join() === "pointTarget,pointWho,pointHoldMs,pointId" && crew.props[3].options.map((o) => o.value).join() === "cheif,gale" && crew.props[4].min === 0 && crew.props[4].max === 12000 && crew.props[2].type === "string");

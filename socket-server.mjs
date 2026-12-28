@@ -17,6 +17,16 @@ import { MULTICAM_SCENE } from "./lib/scenes/multicam.mjs";
 import { multicamGate } from "./lib/scenes/multicam-server.mjs";
 import { createCameraQueue, verifyForQueue, publicEntry } from "./lib/cameras/camera-queue.mjs";
 import { onAirCheck as cameraOnAirCheck, probeFrame as cameraProbeFrame, autoState as cameraAutoState } from "./lib/cameras/auto.mjs";
+import { createGraphicsDesk } from "./lib/graphics/desk.mjs";
+import { createCueDesk, agentOf } from "./lib/broadcast/cue-desk.mjs";
+import { parseVisual, describeVisual } from "./lib/broadcast/visual.mjs";
+import { buildOnAir, diffOnAir, boxKnows } from "./lib/broadcast/onair.mjs";
+import { renderReport } from "./lib/overlays/output.mjs";
+import { mergeBrowserState, isEmptyHubState } from "./lib/hub-state.mjs";
+import { headlineProblem, cameraStageProblem, LOWER_THIRD_ID } from "./lib/show-runner/overlays.mjs";
+import { lowerThird as lowerThirdTool } from "./lib/show-runner/lower-third.mjs";
+import { DERECHO_SCENES } from "./lib/scenes/obs-scenes.mjs";
+import { effectiveSceneRules, defaultSceneRules, checkSceneRule, focusWarning, focusValues, resolveRequired, enforceRule, ruleProblem, ruleStatus, forbiddenIds, describeRule, stashOf, restoreStash } from "./lib/scenes/scene-rules.mjs";
 
 const PORT = process.env.SOCKET_PORT ? parseInt(process.env.SOCKET_PORT) : 3002;
 const VMIX_URL = process.env.VMIX_URL || "http://127.0.0.1:8088/api";
@@ -91,7 +101,38 @@ function syncMode() {
 // Fact sheets for every alert the sync announced, updated or ended (docs/SHOW-RUNNER.md).
 const alertRegistry = createAlertRegistry({ now: syncNow });
 
-// Camera cut queue (lib/cameras/camera-queue.mjs, docs/SHOW-RUNNER.md "Camera cut queue"):
+// The meteorologists' on-air graphics (lib/graphics/desk.mjs, docs/DESIGN.md §12): one record,
+// sent to every output page (graphics:update) so /N and /streamout draw the same graphics.
+/** One alert's state for the graphics desk: the registry's fact sheet, else the sync's own list. */
+function graphicAlertState(id) {
+  const sheet = alertRegistry.get(id);
+  if (sheet) return { id, event: sheet.event, emergencyLabel: sheet.emergencyLabel ?? null, state: sheet.state, areas: (sheet.counties ?? []).map((c) => c.label ?? c) };
+  const hit = syncedAlerts(alertData).inEffect.find((a) => a.id === id);
+  return hit ? { id, event: hit.event, emergencyLabel: null, state: "active", areas: hit.areas ?? [] } : null;
+}
+const graphicsDesk = createGraphicsDesk({
+  alertState: graphicAlertState,
+  emit: (snap, change) => {
+    io.emit("graphics:update", snap);
+    agentNs.emit("agent.event", { type: "graphics.update", change, graphics: snap.graphics.map((g) => ({ slot: g.slot, id: g.id, by: g.by, title: g.title, visible: g.visible, secondsLeft: g.secondsLeft })) });
+  },
+});
+/** What the desk needs to know about the show: mode, program scene, warnings in effect, the camera. */
+function graphicsContext() {
+  const warningsInEffect = alertRegistry.all({ includeEnded: false }).some((x) => (x.state === "active" || x.state === "expiring") && (/(Warning|Emergency)$/.test(x.event ?? "") || !!x.emergencyLabel));
+  const live = (relayState || defaultState || {}).live ?? [];
+  return { mode: syncMode(), scene: obsState?.programSceneName ?? null, warningsInEffect, cameraLive: live.some((o) => o.id === "camera" && o.enabled !== false) };
+}
+setInterval(() => {
+  try {
+    graphicsDesk.setContext(graphicsContext());
+    graphicsDesk.tick();
+  } catch {
+    /* the desk never takes the hub down */
+  }
+}, 1000);
+
+
 // licence-checked LIVE public cameras near a warning in effect, for the presenters to cut to.
 const cameraQueue = createCameraQueue();
 const CAMERA_QUEUE_PRUNE_MS = Number(process.env.CAMERA_QUEUE_PRUNE_SECONDS || 60) * 1000;
@@ -232,7 +273,12 @@ const rateLimitState = {
   lastTabGo: 0,
 };
 
+// The on-air state reads (every speak / brief / cue result carries one) are cheap in-memory reads:
+// they never use up the agents' command budget, so a result's state never starves a real command.
+const RATE_FREE = new Set(["onair.state", "cue.status"]);
+
 function rateLimitCheck(command, role = "agent") {
+  if (RATE_FREE.has(command)) return { ok: true };
   const now = Date.now();
   const bucket = role === "admin" ? "admin" : "agent";
   const list = (rateLimitState.commandTimestamps[bucket] = rateLimitState.commandTimestamps[bucket].filter((t) => now - t < 1000));
@@ -483,6 +529,17 @@ function voiceEmit(event, payload) {
       .catch(() => {});
   }
   if (event === "voice.dropped" && deferredTakes.has(payload?.id)) deferredTakes.delete(payload.id);
+  // Broadcast cues: a line's visual goes on screen when the line starts, never when it was queued.
+  if (event === "voice.started") {
+    if (agentFrozen && cueDesk.pendingFor(payload?.id)) {
+      const p = cueDesk.pendingFor(payload.id);
+      cueDesk.drop(payload.id);
+      void cueDesk.apply({ same: true }, { by: p.by, lineId: payload.id }).then(() => null);
+    } else void cueDesk.onLineStart(payload).catch((e) => console.log(`[cue] ${payload?.id}: ${e?.message ?? e}`));
+  }
+  if (event === "voice.done") cueDesk.onLineEnd(payload);
+  if (event === "voice.dropped") cueDesk.drop(payload?.id);
+  if (event === "voice.seq" && SEQ_DROP_STATES.has(payload?.state)) for (const lid of payload.lineIds ?? []) cueDesk.drop(lid);
   if (event === "voice.audio") {
     io.emit("voice:audio", payload); // only the /voice browser source needs the audio
     return;
@@ -569,7 +626,10 @@ const speakDesk = createSpeakDesk({ registry: alertRegistry, voice: voiceService
 // What the map scenes show (radar view, Split View panels, Outlook layer) and the SPC MDs / watches
 // (lib/scenes/view-hub.mjs). Every change goes to every page as "view:update".
 const viewHub = createViewHub({
-  emit: (v) => io.emit("view:update", v),
+  emit: (v) => {
+    io.emit("view:update", v);
+    setImmediate(() => applySceneRules({ reason: "view" })); // the radar's focused warning may have changed
+  },
   alertData: () => alertData,
   clockMs: () => syncNow(),
   mode: () => syncMode(),
@@ -609,8 +669,347 @@ function restoreTabSnapshot(tab, snap) {
   }
   relayState = next;
   tabExplicitOff.set(tab, new Set(snap.offs));
+  publishState();
+}
+
+// ---------------------------------------------------------------------------
+// Show state revisions (the props bug, lib/hub-state.mjs)
+// ---------------------------------------------------------------------------
+// Every state the hub sends carries hubRev; the last 64 are kept so a
+// browser's update can be merged against the state it was based on.
+let stateRev = 0;
+const stateHistory = new Map(); // rev -> state
+function publishState() {
+  const obsScene = obsState?.connected && obsState.programSceneUuid ? { obsActiveSceneUuid: obsState.programSceneUuid } : {};
+  relayState = { ...relayState, ...(relayState?.broadcastMode === "obs" ? obsScene : {}), hubRev: ++stateRev };
+  stateHistory.set(stateRev, JSON.parse(JSON.stringify(relayState)));
+  for (const k of stateHistory.keys()) if (k <= stateRev - 64) stateHistory.delete(k);
   io.emit("state:update", relayState);
 }
+
+// ---------------------------------------------------------------------------
+// Broadcast cues (lib/broadcast/): every queued line's visual, applied when
+// the line starts airing, and the on-air state the crew reads.
+// ---------------------------------------------------------------------------
+const SCENE_MIN_MS = (Number(process.env.SCENE_MIN_SECONDS) || 20) * 1000;
+/** A hub command run from inside the hub (cues), answered like the HTTP API. */
+async function innerCommand(command, args, role) {
+  const b = await handleAgentCommand(command, args, role);
+  const ok = b?.ok !== false;
+  return { ok, status: ok ? 200 : b?.status ?? 400, body: b ?? {} };
+}
+const metOf = (by) => (by === "gale-meteorologist" ? "gale" : "cheif");
+function liveIdsNow() {
+  return new Set(((relayState || defaultState).live ?? []).filter((o) => o.enabled !== false).map((o) => o.id));
+}
+
+/**
+ * Turn overlays on/off and merge live props in ONE state change (agents and the
+ * runner through cues; the operator's tabs are untouched). Props are checked
+ * against the registry first.
+ */
+function applyLiveChange({ on = [], off = [], props = {} }) {
+  const state = relayState || defaultState;
+  for (const [id, p] of Object.entries(props)) {
+    const v = validateOverlayProps(id, p);
+    if (!v.ok) return { ok: false, error: v.error };
+  }
+  let live = (state.live ?? []).map((o) => ({ ...o }));
+  const liveProps = { ...(state.liveOverlayProps ?? {}) };
+  for (const id of on) {
+    const cur = live.find((o) => o.id === id);
+    if (cur) cur.enabled = true;
+    else live.push({ id, enabled: true, offsetX: 0, offsetY: 0 });
+  }
+  if (off.length) live = live.filter((o) => !off.includes(o.id));
+  for (const id of off) delete liveProps[id];
+  for (const [id, p] of Object.entries(props)) liveProps[id] = { ...(liveProps[id] ?? defaultPropsOf(id)), ...p };
+  const before = liveIdsNow();
+  relayState = { ...state, live, liveOverlayProps: liveProps, transitionSource: "manual", disableAnimation: false };
+  applySceneRules({ reason: "cue", publish: false });
+  publishState();
+  for (const id of on) if (!before.has(id)) agentNs.emit("agent.event", { type: "overlay.entered", tab: "cue", overlayId: id });
+  for (const id of off) if (before.has(id)) agentNs.emit("agent.event", { type: "overlay.left", overlayId: id });
+  return { ok: true };
+}
+function defaultPropsOf(id) {
+  const def = getOverlaySchema().find((o) => o.id === id);
+  return Object.fromEntries((def?.props ?? []).filter((p) => p.type !== "button").map((p) => [p.key, p.default]));
+}
+
+const cueDesk = createCueDesk({
+  sceneMinMs: SCENE_MIN_MS,
+  log: (m) => console.log(m),
+  emit: (e) => agentNs.emit("agent.event", e),
+  programScene: () => obsState?.programSceneName ?? null,
+  async setScene(name, { by }) {
+    const r = await handleAgentCommand("obs.scene", { name }, by === "runner" || by === "operator" ? "admin" : "agent");
+    return r?.ok === false ? { ok: false, status: r.status, error: r.error } : { ok: true };
+  },
+  async setRadar(target, { by, force }) {
+    const runner = by === "runner" || by === "operator";
+    const r = await handleAgentCommand("radar.view", { target, setBy: runner ? "runner" : "presenter", force: runner && force, reason: "cue" }, runner ? "admin" : "agent");
+    return r?.ok === false ? { ok: false, error: r.error } : { ok: true };
+  },
+  async setSpc(a, { by }) {
+    const runner = by === "runner" || by === "operator";
+    const r = await handleAgentCommand("spc.view", { ...a, setBy: runner ? "runner" : "presenter" }, runner ? "admin" : "agent");
+    return r?.ok === false ? { ok: false, error: r.error } : { ok: true };
+  },
+  async checkLive({ id, on, props }, { by, speaker }) {
+    const def = getOverlaySchema().find((o) => o.id === id);
+    if (!def) return `Unknown overlay "${id}". Overlays: ${getOverlaySchema().map((o) => o.id).join(", ")}.`;
+    const presenter = by === "cheif" || by === "gale";
+    // the program scene's required / forbidden components (scene rules)
+    const rp = sceneRuleProblem({ id, on, props });
+    if (rp) return rp;
+    if (id === "radar" && on === false) return "The radar is the picture on the map scenes; it is never switched off by a cue.";
+    if (id === "alert-box" && on === false && (alertData?.box?.queue ?? []).length) return "A new warning is in the alert box; it stays on until its turn ends.";
+    if (props) {
+      const v = validateOverlayProps(id, props);
+      if (!v.ok) return `${v.error}. Props for ${id}: ${(def.props ?? []).map((p) => p.key).join(", ") || "none"}.`;
+      if (id === "alert-box" && props.alertId && !boxKnows(alertData, props.alertId)) return `Alert ${props.alertId} is not in effect in the alert sync; the box shows only alerts in effect.`;
+      if (id === LOWER_THIRD_ID) {
+        const hp = headlineProblem(props);
+        if (hp) return hp;
+      }
+    }
+    if (id === "camera" && on !== false) {
+      const cur = (relayState || defaultState).liveOverlayProps?.camera ?? {};
+      const p = { sourceId: props?.sourceId ?? cur.sourceId ?? "", cameraId: props?.cameraId ?? cur.cameraId ?? "" };
+      const no = await cameraStageProblem({ speaker: presenter ? by : speaker ?? "cheif" }, p);
+      if (no) return no;
+    }
+    return null;
+  },
+  applyLive: applyLiveChange,
+  async lowerThird(lt, { by }) {
+    const ctx = sceneRuleContext();
+    const req = ctx.resolved.find((r) => r.id === LOWER_THIRD_ID);
+    if (req && lt.clear) return { ok: false, error: `${ctx.scene} requires the lower third: it stays on while ${ctx.scene} is on air.` };
+    if (!lt.clear && ctx.rule && forbiddenIds(ctx.rule, getOverlaySchema()).includes(LOWER_THIRD_ID)) return { ok: false, error: `The lower third is off while ${ctx.scene} is on air (the scene forbids it).` };
+    if (!lt.clear && req && req.locked.length) {
+      const focusIds = [ctx.focus?.id, ctx.focus?.key].filter(Boolean);
+      if (focusIds.length && (lt.alertIds ?? []).some((x) => focusIds.includes(x))) return { ok: true, kept: `lower third kept on ${ctx.scene}'s focused warning "${req.props.headline ?? ctx.focus?.name}" (required)` };
+      return { ok: false, error: `${ctx.scene} holds the lower third on the focused warning${req.props.headline ? ` ("${req.props.headline}")` : ""} while it is on air.` };
+    }
+    const role = by === "runner" || by === "operator" ? "admin" : "agent";
+    const cmd = (c, a) => innerCommand(c, a, role);
+    const r = await lowerThirdTool({ met: metOf(by), command: cmd }, lt.clear ? { action: "clear" } : { action: "set", headline: lt.headline, details: lt.details ?? "", alertType: lt.alertType ?? "none", alertIds: lt.alertIds ?? [], ...(lt.showTime !== undefined ? { showTime: lt.showTime } : {}) });
+    return r?.ok ? { ok: true } : { ok: false, error: r?.error ?? "lower third refused" };
+  },
+  async graphic(g, { by }) {
+    if (!g.clear) {
+      const rp = sceneRuleProblem({ id: "graphics", on: true });
+      if (rp) return { ok: false, error: rp };
+    }
+    if (g.clear) {
+      const r = await handleAgentCommand("graphics.clear", { by, slot: g.slot ?? "all" }, "agent");
+      return r?.ok === false ? { ok: false, error: r.error } : { ok: true };
+    }
+    // Prepared (grounded) by the meteorologist's brief_presenter tool: lib/graphics/tool.mjs prepareGraphic.
+    const args = g.set ?? null;
+    if (!args) return { ok: false, error: "graphic cue was not prepared by brief_presenter (no grounding); use the graphic tool" };
+    graphicsDesk.setContext(graphicsContext());
+    const r = await handleAgentCommand("graphics.set", { ...args, by }, "agent");
+    return r?.ok === false ? { ok: false, error: r.error } : { ok: true, slot: r.slot };
+  },
+});
+
+// ---------------------------------------------------------------------------
+// Scene rules (lib/scenes/scene-rules.mjs): the components a scene brings.
+// Applied in the same state change as the scene on every path; a change that
+// would undo them while the scene is up is refused with a reason.
+// ---------------------------------------------------------------------------
+let sceneRulesCache = { key: null, value: null };
+/** The rules in effect: defaults with the saved per-scene rules (state.sceneRules, /controls) over them. */
+function sceneRulesNow() {
+  const schema = getOverlaySchema();
+  const saved = (relayState || defaultState).sceneRules ?? {};
+  const key = JSON.stringify([saved, schema.map((o) => [o.id, (o.props ?? []).map((p) => p.key)])]);
+  if (sceneRulesCache.key !== key) sceneRulesCache = { key, value: effectiveSceneRules(saved, schema) };
+  return sceneRulesCache.value;
+}
+let sceneRuleFills = {}; // overlay id -> the props the rules filled last (taken back when their data goes)
+let sceneStash = null; // { scene, live, props }: what a forbidding scene (Standby) turned off
+let rulesScene = null; // the program scene the rules were last applied for
+let sceneRulesReport = { scene: null, empty: [], at: null };
+const sceneRuleRefusals = []; // { at, by, scene, part, reason }: refusals outside a line's cue (toggles, tab takes, hides)
+function noteRuleRefusal(by, scene, part, reason) {
+  sceneRuleRefusals.push({ at: new Date().toISOString(), by, scene, part, reason });
+  while (sceneRuleRefusals.length > 20) sceneRuleRefusals.shift();
+  console.log(`[scene-rules] ${scene}: refused ${part} (${by}): ${reason}`);
+  agentNs.emit("agent.event", { type: "scene.rule.refused", by, scene, part, reason });
+  emitSceneRules();
+}
+function programSceneNow() {
+  return obsState?.connected === false ? null : obsState?.programSceneName ?? null;
+}
+/** The program scene's rule, its required components resolved against the data now. */
+function sceneRuleContext(scene = programSceneNow()) {
+  const eff = sceneRulesNow();
+  const rule = scene ? eff.rules[scene] ?? null : null;
+  if (!rule) return { scene, rule: null, resolved: [], focus: null };
+  const st = relayState || defaultState;
+  const view = viewHub.snapshot();
+  const fw = focusWarning({ alertData, alertDataAt, nowMs: Date.now(), radarTarget: view?.radar?.target ?? null, focusAlert: st.liveOverlayProps?.radar?.focusAlert ?? "" });
+  const fv = focusValues(fw.warning, alertData);
+  if (!fw.warning) for (const k of Object.keys(fv.missing)) fv.missing[k] = fw.reason;
+  const resolved = resolveRequired(rule, fv);
+  // a filled prop the registry would refuse (a time zone the lower third has no option for) is left unfilled, never forced
+  const schema = getOverlaySchema();
+  for (const r of resolved) {
+    const def = schema.find((o) => o.id === r.id);
+    for (const [k, v] of Object.entries(r.props)) {
+      const pd = def?.props?.find((p) => p.key === k);
+      if (!pd || !validateProp(pd, v, k).ok) {
+        delete r.props[k];
+        r.locked = r.locked.filter((x) => x !== k);
+        r.unbound.push(k);
+        r.empty = [r.empty, `${k}: ${JSON.stringify(v)} is not an option the overlay takes`].filter(Boolean).join("; ");
+      }
+    }
+  }
+  return { scene, rule, resolved, focus: fv.focus ?? null };
+}
+
+/**
+ * Apply the program scene's rules to the show state. Returns whether the state changed;
+ * publishes it unless publish is false (the caller publishes with its own change).
+ */
+function applySceneRules({ scene = programSceneNow(), reason = "check", publish = true } = {}) {
+  const schema = getOverlaySchema();
+  if (!schema.length || isEmptyHubState(relayState)) return false;
+  const ctx = sceneRuleContext(scene);
+  let state = relayState;
+  const restored = [];
+  if (scene !== rulesScene) {
+    if (sceneStash && sceneStash.scene !== scene) {
+      const r = restoreStash(state, sceneStash, ctx.rule, schema);
+      state = r.state;
+      restored.push(...r.restored);
+      sceneStash = null;
+    }
+    if (ctx.rule && forbiddenIds(ctx.rule, schema).length && !sceneStash) sceneStash = { scene, ...stashOf(state, forbiddenIds(ctx.rule, schema)) };
+    rulesScene = scene;
+  }
+  const before = liveIdsNow();
+  let res = { changed: false, on: [], off: [], propsSet: {}, empty: [], filled: sceneRuleFills, state };
+  if (ctx.rule) res = enforceRule(state, ctx.rule, ctx.resolved, { schema, defaultsOf: defaultPropsOf, filled: sceneRuleFills });
+  sceneRuleFills = res.filled ?? {};
+  const prevEmpty = JSON.stringify(sceneRulesReport.empty);
+  sceneRulesReport = { scene, empty: res.empty, at: Date.now() };
+  const changed = res.changed || restored.length > 0;
+  if (changed) {
+    relayState = { ...res.state, transitionSource: "manual", disableAnimation: false };
+    if (publish) publishState();
+    const after = liveIdsNow();
+    for (const id of after) if (!before.has(id)) agentNs.emit("agent.event", { type: "overlay.entered", tab: "scene", overlayId: id });
+    for (const id of before) if (!after.has(id)) agentNs.emit("agent.event", { type: "overlay.left", overlayId: id });
+    const parts = [res.on.length ? `on ${res.on.join(", ")}` : null, res.off.length ? `off ${res.off.join(", ")}` : null, Object.keys(res.propsSet).length ? `props ${Object.entries(res.propsSet).map(([id, k]) => `${id}.${k.join("/")}`).join(", ")}` : null, restored.length ? `back after ${"the forbidding scene"}: ${restored.join(", ")}` : null].filter(Boolean);
+    console.log(`[scene-rules] ${scene ?? "no scene"} (${reason}): ${parts.join("; ")}`);
+  }
+  if (changed || prevEmpty !== JSON.stringify(res.empty)) emitSceneRules();
+  return changed;
+}
+
+/** Would this change break the program scene's rule? The reason, or null. */
+function sceneRuleProblem(change) {
+  const ctx = sceneRuleContext();
+  return ctx.rule ? ruleProblem(ctx.scene, ctx.rule, ctx.resolved, change, getOverlaySchema()) : null;
+}
+
+/** The scene rules for /controls and the on-air state. */
+function sceneRulesPayload() {
+  const eff = sceneRulesNow();
+  const ctx = sceneRuleContext();
+  const schema = getOverlaySchema();
+  const recent = sceneRuleRefusals.filter((r) => Date.now() - Date.parse(r.at) < 10 * 60_000);
+  return {
+    rules: eff.rules,
+    defaults: defaultSceneRules(),
+    custom: eff.custom,
+    problems: eff.problems,
+    program: ctx.scene,
+    overlayRules: ruleStatus(ctx.rule, schema),
+    required: ctx.resolved.map((r) => ({ id: r.id, props: r.props, locked: r.locked, fill: r.fill })),
+    forbidden: ctx.rule ? forbiddenIds(ctx.rule, schema) : [],
+    empty: sceneRulesReport.scene === ctx.scene ? sceneRulesReport.empty : [],
+    focus: ctx.focus,
+    describe: ctx.rule ? describeRule(ctx.rule) : null,
+    refused: recent,
+  };
+}
+function emitSceneRules() {
+  io.emit("scene:rules", sceneRulesPayload());
+}
+
+/** Save one scene's rule (null: back to its default), as /controls does. */
+function setSceneRule(scene, rule) {
+  if (!DERECHO_SCENES.some((s) => s.name === scene)) return { ok: false, status: 400, error: `"${scene}" is not a Derecho scene` };
+  const st = relayState || defaultState;
+  const saved = { ...(st.sceneRules ?? {}) };
+  if (rule == null) delete saved[scene];
+  else {
+    const c = checkSceneRule(scene, rule, getOverlaySchema());
+    if (!c.ok) return { ok: false, status: 400, error: c.problems.join(" | "), problems: c.problems };
+    saved[scene] = c.rule;
+  }
+  relayState = { ...st, sceneRules: saved };
+  applySceneRules({ reason: "rules edited", publish: false });
+  publishState();
+  emitSceneRules();
+  return { ok: true, scene, rule: sceneRulesNow().rules[scene] };
+}
+
+/** Page render reports (socket render:report): path -> { report, at }. */
+const renderReports = new Map();
+/** The program scene's page report (its /N page, else /streamout). */
+function programRender() {
+  const uuid = obsState?.programSceneUuid ?? null;
+  let best = null;
+  for (const [, v] of renderReports) {
+    if (Date.now() - v.at > 60_000) continue;
+    const r = v.report;
+    const isProgram = uuid ? r.inputKey === uuid && r.active : r.active;
+    if (isProgram && (!best || v.at > best.at)) best = v;
+  }
+  if (!best) best = renderReports.get("/streamout") ?? null;
+  return best;
+}
+
+/** agent -> their last on-air state (for "changed since your last look") */
+const lastLookOf = new Map();
+function onAirStateFor(agent, { consume = true, look = true } = {}) {
+  graphicsDesk.setContext(graphicsContext());
+  const pr = programRender();
+  const s = buildOnAir({
+    state: relayState || defaultState,
+    schema: getOverlaySchema(),
+    program: obsState?.programSceneName ?? null,
+    obsConnected: !!obsClient?.isConnected,
+    sceneForMs: cueDesk.sceneForMs(),
+    alertData,
+    graphics: graphicsDesk.snapshot(),
+    view: viewHub.snapshot(),
+    voice: voiceStatusPayload(),
+    rendered: pr?.report ?? null,
+    renderedAt: pr?.at ?? null,
+    pendingCues: cueDesk.pendingCount(),
+    sceneRules: sceneRulesPayload(),
+    nowMs: Date.now(),
+    rev: stateRev,
+  });
+  if (!agent) return s;
+  const prev = lastLookOf.get(agent) ?? null;
+  s.changesSinceLastLook = diffOnAir(prev, s);
+  s.refusedCues = cueDesk.refusalsFor(agent, { consume });
+  const last = cueDesk.lastAppliedFor(agent);
+  if (last) s.lastCue = { lineId: last.lineId, applied: last.applied, refused: last.refused, same: last.same, at: new Date(last.at).toISOString() };
+  if (look) lastLookOf.set(agent, s);
+  return s;
+}
+const SEQ_DROP_STATES = new Set(["dropped", "cut-by-warning", "stale"]);
 const lastLineOf = new Map(); // speaker -> voice id of their latest line
 
 function voiceStatusPayload() {
@@ -630,8 +1029,11 @@ async function handleAgentCommand(command, args, role) {
     }
 
     case "voice.speak": {
-      const { speaker, text, priority = "normal", id, alertId = null, alertIds = null, takeTab = null, handoff = false, preSynthesized = null } = args;
+      const { speaker, text, priority = "normal", id, alertId = null, alertIds = null, takeTab = null, handoff = false, preSynthesized = null, visual, cueBy = null } = args;
       if (!SPEAKERS.includes(speaker)) return fail(400, `speaker must be one of ${SPEAKERS.join(", ")}`);
+      // Every queued line carries its visual (lib/broadcast/visual.mjs): checked before anything is voiced.
+      const pv = parseVisual(visual);
+      if (!pv.ok) return fail(400, pv.error, { schema: "visual" });
       if (priority === "urgent" && speaker !== "cheif") {
         return fail(403, "Only Cheif reads warnings: urgent lines must come from Cheif. Hand the warning to Cheif.");
       }
@@ -648,6 +1050,11 @@ async function handleAgentCommand(command, args, role) {
         return fail(st ?? 400, error, extra);
       }
       lastLineOf.set(speaker, r.id);
+      {
+        const by = role === "admin" ? (typeof cueBy === "string" && cueBy ? cueBy : "runner") : speaker;
+        cueDesk.register(r.id, pv.cue, { by, speaker, priority, alertId: typeof alertId === "string" ? alertId : null, text });
+        r.cue = { visual: pv.cue, description: describeVisual(pv.cue), appliesWhen: "this line starts", precheck: await cueDesk.precheck(pv.cue, { by, speaker }) };
+      }
       if (takeTab && typeof takeTab === "string") {
         deferredTakes.set(r.id, { tab: takeTab, animate: true, role, snapshot: tabSnapshot(takeTab) });
         r.take = { tab: takeTab, deferred: true, goesLiveWhen: "this line starts" };
@@ -661,9 +1068,13 @@ async function handleAgentCommand(command, args, role) {
       const { id, kind = "custom", lines, owner = null, gate = null } = args ?? {};
       if (!Array.isArray(lines) || !lines.length) return fail(400, "lines[] is required");
       if (lines.length > 12) return fail(400, "A sequence has at most 12 lines");
-      for (const l of lines) {
+      const cues = [];
+      for (const [k, l] of lines.entries()) {
         if (!SPEAKERS.includes(l?.speaker)) return fail(400, `speaker must be one of ${SPEAKERS.join(", ")}`);
         if (l.priority === "urgent" && l.speaker !== "cheif") return fail(403, "Only Cheif reads warnings: urgent lines must come from Cheif.");
+        const pv = parseVisual(l.visual, { path: `lines[${k}].visual` });
+        if (!pv.ok) return fail(400, pv.error, { schema: "visual", line: k + 1 });
+        cues.push(pv.cue);
       }
       // An agent may queue a sequence only when its first speaker is on air (the runner, with the admin key, may queue any).
       if (role !== "admin" && voiceOnAir !== lines[0].speaker) return fail(409, `${lines[0].speaker} is not on air (on air: ${voiceOnAir ?? "nobody"})`, { onAir: voiceOnAir });
@@ -682,7 +1093,57 @@ async function handleAgentCommand(command, args, role) {
         const { ok: _o, status: st, error, ...extra } = r;
         return fail(st ?? 400, error, extra);
       }
+      // Each line's cue goes on screen at that line's start.
+      const cueBy0 = typeof args.cueBy === "string" && args.cueBy ? args.cueBy : "runner";
+      r.cues = [];
+      for (const [k, li] of (r.lines ?? []).entries()) {
+        const by = role === "admin" ? cueBy0 : lines[k].speaker;
+        cueDesk.register(li.id, cues[k], { by, speaker: lines[k].speaker, priority: clean[k].priority, alertId: clean[k].alertId, text: clean[k].text });
+        r.cues.push({ lineId: li.id, description: describeVisual(cues[k]), precheck: await cueDesk.precheck(cues[k], { by, speaker: lines[k].speaker }) });
+      }
       return r;
+    }
+
+    case "onair.state": {
+      // Read-only: what is on screen now, as applied and as the program page reported drawing it.
+      const agent = typeof args.for === "string" ? args.for : null;
+      return { ok: true, onAir: onAirStateFor(agent, { consume: args.consume !== false, look: args.look !== false }) };
+    }
+
+    case "scene.rules": {
+      // Read-only: each scene's required / forbidden components and the program scene's status.
+      return { ok: true, ...sceneRulesPayload() };
+    }
+
+    case "scene.rules.set": {
+      // The operator (or the runner, admin key): change one scene's rule; rule null = its default.
+      if (role !== "admin") return fail(403, "Admin key required (scene rules are the operator's)");
+      const r = setSceneRule(String(args.scene ?? ""), args.rule ?? null);
+      return r.ok ? { ...r, ...sceneRulesPayload() } : fail(r.status ?? 400, r.error, { problems: r.problems });
+    }
+
+    case "cue.status": {
+      const lineId = String(args.lineId ?? "");
+      const p = cueDesk.pendingFor(lineId);
+      const done = cueDesk.history().filter((h) => h.lineId === lineId).at(-1) ?? null;
+      return { ok: true, lineId, pending: !!p, applied: done ? { applied: done.applied, refused: done.refused, same: done.same } : null };
+    }
+
+    case "cue.register": {
+      // The runner, for a meteorologist's briefing: the presenter points at it with visual {brief: ref}.
+      if (role !== "admin") return fail(403, "Admin key required");
+      const r = cueDesk.registerBrief(args.visual, String(args.by ?? ""));
+      return r.ok ? r : fail(r.status ?? 400, r.error);
+    }
+
+    case "cue.apply": {
+      // Apply a cue now (the operator / runner, or tests): the same rules as at a line's start.
+      if (role !== "admin") return fail(403, "Admin key required (agents' cues ride on their lines)");
+      const pv = parseVisual(args.visual);
+      if (!pv.ok) return fail(400, pv.error, { schema: "visual" });
+      const by = typeof args.by === "string" && args.by ? args.by : "operator";
+      const res = await cueDesk.apply(pv.cue, { by, speaker: SPEAKERS.includes(args.speaker) ? args.speaker : null, priority: args.priority === "urgent" ? "urgent" : "normal", lineId: args.lineId ?? null });
+      return { ok: true, applied: res.applied, refused: res.refused, same: res.same, onAir: onAirStateFor(typeof args.for === "string" ? args.for : agentOf(by), { consume: false }) };
     }
 
     case "voice.guard": {
@@ -753,6 +1214,33 @@ async function handleAgentCommand(command, args, role) {
 
     case "voice.status": {
       return { ok: true, ...voiceStatusPayload() };
+    }
+
+    case "graphics.list": {
+      graphicsDesk.setContext(graphicsContext());
+      return graphicsDesk.snapshot();
+    }
+
+    case "graphics.set": {
+      // The meteorologists' graphic tool (lib/graphics/tool.mjs) has already traced every number to its sources.
+      const { by, spec, alertIds = [], sources = [], update = false } = args;
+      graphicsDesk.setContext(graphicsContext());
+      const r = graphicsDesk.set({ by, spec, alertIds: Array.isArray(alertIds) ? alertIds : [], sources: Array.isArray(sources) ? sources : [], update: !!update });
+      if (!r.ok) {
+        const { ok: _o, status: st, error, ...extra } = r;
+        return fail(st ?? 400, error, extra);
+      }
+      return r;
+    }
+
+    case "graphics.clear": {
+      const { by, slot = "all" } = args;
+      const r = graphicsDesk.clear({ by, slot: String(slot) });
+      if (!r.ok) {
+        const { ok: _o, status: st, error, ...extra } = r;
+        return fail(st ?? 400, error, extra);
+      }
+      return r;
     }
 
     case "cameras.queue": {
@@ -937,7 +1425,7 @@ async function handleAgentCommand(command, args, role) {
       }
 
       relayState = next;
-      io.emit("state:update", relayState);
+      publishState();
 
       const offs = tabExplicitOff.get(tab) ?? new Set();
       if (enabledState) offs.delete(overlayId);
@@ -982,7 +1470,7 @@ async function handleAgentCommand(command, args, role) {
       tabExplicitOff.delete(tab);
 
       relayState = next;
-      io.emit("state:update", relayState);
+      publishState();
       return { ok: true, tab };
     }
 
@@ -1004,13 +1492,37 @@ async function handleAgentCommand(command, args, role) {
       const tabState = state.previewTabs?.[tab];
       if (!tabState) return fail(400, `Unknown tab: ${tab}`);
 
-      const enabledOverlays = tabState.overlays.filter((o) => o.enabled);
+      let enabledOverlays = tabState.overlays.filter((o) => o.enabled);
       const explicitOffIds = new Set(
         [...(tabExplicitOff.get(tab) ?? [])].filter((id) => !enabledOverlays.some((o) => o.id === id))
       );
 
       if (enabledOverlays.length === 0 && explicitOffIds.size === 0) {
         return fail(400, `No overlays enabled in tab: ${tab}`);
+      }
+
+      // The program scene's rules: a take never turns a required component off, a forbidden one on,
+      // or changes a required component's locked props. Those parts are refused; the rest goes.
+      const ruleRefused = [];
+      {
+        const ctx = sceneRuleContext();
+        if (ctx.rule) {
+          const curLive = new Set((state.live || []).filter((o) => o.enabled !== false).map((o) => o.id));
+          for (const id of [...explicitOffIds]) {
+            const why = curLive.has(id) ? sceneRuleProblem({ id, on: false }) : null;
+            if (why) {
+              explicitOffIds.delete(id);
+              ruleRefused.push({ part: `overlay ${id} off`, reason: why });
+            }
+          }
+          enabledOverlays = enabledOverlays.filter((o) => {
+            const why = sceneRuleProblem({ id: o.id, on: true, props: tabState.overlayProps?.[o.id] });
+            if (why) ruleRefused.push({ part: `overlay ${o.id}`, reason: why });
+            return !why;
+          });
+          for (const r of ruleRefused) noteRuleRefusal(role === "admin" ? "runner" : "agent", ctx.scene, r.part, r.reason);
+          if (enabledOverlays.length === 0 && explicitOffIds.size === 0) return fail(409, ruleRefused.map((r) => r.reason).join(" "), { refused: ruleRefused, scene: ctx.scene });
+        }
       }
 
       // Capture currently live ids BEFORE replacing relayState (fix #11)
@@ -1047,7 +1559,8 @@ async function handleAgentCommand(command, args, role) {
         transitionSource: "manual",
         disableAnimation: !animate,
       };
-      io.emit("state:update", relayState);
+      applySceneRules({ reason: "take", publish: false });
+      publishState();
 
       const leavingIds = Array.from(currentLiveIds).filter((id) => !newLiveIds.has(id));
       const emitLeft = (id) => {
@@ -1103,6 +1616,7 @@ async function handleAgentCommand(command, args, role) {
         overlays: enabledOverlays.map((o) => o.id),
         off: [...explicitOffIds].filter((id) => currentLiveIds.has(id)),
         kept: keptLive.map((o) => o.id),
+        ...(ruleRefused.length ? { refused: ruleRefused } : {}),
       };
     }
 
@@ -1133,6 +1647,13 @@ async function handleAgentCommand(command, args, role) {
         }
       }
 
+      {
+        const why = sceneRuleProblem({ id: overlayId, props });
+        if (why) {
+          noteRuleRefusal(role === "admin" ? "runner" : "agent", programSceneNow(), `overlay ${overlayId} props`, why);
+          return fail(409, why, { scene: programSceneNow() });
+        }
+      }
       relayState = {
         ...state,
         liveOverlayProps: {
@@ -1143,7 +1664,7 @@ async function handleAgentCommand(command, args, role) {
           },
         },
       };
-      io.emit("state:update", relayState);
+      publishState();
       return { ok: true, overlayId, props };
     }
 
@@ -1159,6 +1680,14 @@ async function handleAgentCommand(command, args, role) {
         return fail(400, `Unknown overlayId: ${overlayId}`);
       }
 
+      {
+        const on = (state.live || []).some((o) => o.id === overlayId && o.enabled !== false);
+        const why = on ? sceneRuleProblem({ id: overlayId, on: false }) : null;
+        if (why) {
+          noteRuleRefusal(role === "admin" ? "runner" : "agent", programSceneNow(), `overlay ${overlayId} off`, why);
+          return fail(409, why, { scene: programSceneNow() });
+        }
+      }
       // Remove from live
       relayState = {
         ...state,
@@ -1169,7 +1698,7 @@ async function handleAgentCommand(command, args, role) {
         },
       };
       delete relayState.liveOverlayProps[overlayId];
-      io.emit("state:update", relayState);
+      publishState();
 
       // Play leave animation using cached schema
       const leaveMs = schema.find((o) => o.id === overlayId)?.animation?.leave ?? 350;
@@ -1264,6 +1793,14 @@ async function handleAgentCommand(command, args, role) {
 
       try {
         await obsClient.setCurrentProgramScene(name);
+        cueDesk.noteSceneSwitch();
+        // The scene's required / forbidden components go with it, in the same state change.
+        {
+          const sc = (obsState.scenes ?? []).find((x) => x.sceneName === name);
+          obsState = { ...obsState, programSceneName: name, programSceneUuid: sc?.sceneUuid ?? obsState.programSceneUuid };
+          applySceneRules({ scene: name, reason: "obs_scene", publish: false });
+          publishState();
+        }
         // Split View (panel B) and Multi-Cam show queued cameras near the warning when they are live.
         if ((name === "Split View" || name === MULTICAM_SCENE) && cameraQueue.size()) {
           const top = cameraWarningsNow().warnings[0];
@@ -1732,6 +2269,8 @@ async function refreshObsState() {
       obsState = next;
       io.emit("obs:state", obsState);
     }
+    // A switch made in OBS (or /controls' TRANSITION) reported back: the scene's rules follow it.
+    if (next.programSceneName !== rulesScene) applySceneRules({ scene: next.programSceneName, reason: "obs" });
     scanObsNeeded(scenes);
   } catch {
     // transient request failure; keep last known state
@@ -2010,6 +2549,19 @@ io.on("connection", (socket) => {
   socket.emit("state:update", relayState);
   if (alertData) socket.emit("data:update", alertData);
   socket.emit("view:update", viewHub.snapshot());
+  socket.emit("graphics:update", graphicsDesk.snapshot());
+  socket.emit("scene:rules", sceneRulesPayload());
+  socket.on("scene-rules:get", (respond) => {
+    if (typeof respond === "function") respond(sceneRulesPayload());
+  });
+  // /controls' scene rule editor (the operator): one scene's rule, or null for its default.
+  socket.on("scene-rules:set", (msg, respond) => {
+    const r = setSceneRule(String(msg?.scene ?? ""), msg?.rule ?? null);
+    if (typeof respond === "function") respond(r.ok ? { ok: true, ...sceneRulesPayload() } : r);
+  });
+  socket.on("graphics:get", (respond) => {
+    if (typeof respond === "function") respond(graphicsDesk.snapshot());
+  });
   // The radar pages report the place labels on their map: the places map-follow and radar_view may name.
   socket.on("radar:places", (list) => {
     viewHub.reportPlaces(list);
@@ -2122,8 +2674,41 @@ io.on("connection", (socket) => {
       tabExplicitOff.clear();
       return;
     }
-    relayState = newState;
-    socket.broadcast.emit("state:update", newState);
+    // Merged against the state this browser was based on (lib/hub-state.mjs): a page's older
+    // copy never overwrites what an agent or the hub changed since.
+    const m = mergeBrowserState(relayState, newState, (rev) => stateHistory.get(rev) ?? null);
+    if (m.mode !== "current") console.log(`[state] browser update ${m.mode} (based on rev ${newState.hubRev ?? "none"}, hub at ${stateRev})`);
+    const prevState = relayState;
+    relayState = m.state;
+    // A manual toggle that undoes the program scene's rules is refused (put back) with the reason.
+    if (!isEmptyHubState(prevState)) {
+      const ctx = sceneRuleContext();
+      if (ctx.rule) {
+        const onIn = (st) => new Set((st?.live ?? []).filter((o) => o.enabled !== false).map((o) => o.id));
+        const a = onIn(prevState);
+        const b = onIn(relayState);
+        const schema = getOverlaySchema();
+        for (const r of ctx.resolved) {
+          if (a.has(r.id) && !b.has(r.id)) noteRuleRefusal("operator", ctx.scene, `overlay ${r.id} off`, ruleProblem(ctx.scene, ctx.rule, ctx.resolved, { id: r.id, on: false }, schema));
+          else if (b.has(r.id) && r.locked.length) {
+            const pa = prevState.liveOverlayProps?.[r.id] ?? {};
+            const pb = relayState.liveOverlayProps?.[r.id] ?? {};
+            const changed = Object.fromEntries(r.locked.filter((k) => JSON.stringify(pa[k]) !== JSON.stringify(pb[k])).map((k) => [k, pb[k]]));
+            const why = Object.keys(changed).length ? ruleProblem(ctx.scene, ctx.rule, ctx.resolved, { id: r.id, props: changed }, schema) : null;
+            if (why) noteRuleRefusal("operator", ctx.scene, `overlay ${r.id} props`, why);
+          }
+        }
+        for (const id of forbiddenIds(ctx.rule, schema)) if (!a.has(id) && b.has(id)) noteRuleRefusal("operator", ctx.scene, `overlay ${id} on`, ruleProblem(ctx.scene, ctx.rule, ctx.resolved, { id, on: true }, schema));
+      }
+    }
+    applySceneRules({ reason: "browser", publish: false });
+    publishState();
+  });
+  // A page reports what it drew (app/[inputNumber], /streamout): the on-air state's "rendered".
+  socket.on("render:report", (r) => {
+    if (!r || typeof r !== "object") return;
+    const rep = renderReport(r);
+    renderReports.set(rep.path, { report: rep, at: Date.now() });
   });
 
   socket.on("config:update", (cfg) => {
@@ -2302,11 +2887,14 @@ dataNs.on("connection", (socket) => {
     alertDataAt = Date.now();
     io.emit("data:update", alertData);
     void viewHub.tick().catch(() => {});
+    applySceneRules({ reason: "data" }); // a focused warning's fill follows the data (and comes off when it ends)
   });
   socket.on("data:alert.new", (evt) => {
     if (!evt || typeof evt !== "object" || !evt.id || !evt.event) return;
     const payload = { ...evt, type: "alert.new" };
     alertRegistry.ingest(payload);
+    // A new warning: the full-screen graphic yields to it (lib/graphics/desk.mjs).
+    if (/(Warning|Emergency)$/.test(String(evt.emergencyLabel ?? evt.event))) graphicsDesk.newWarning(evt);
     io.emit("alert.new", payload);
     agentNs.emit("agent.event", payload);
     postCallback("alert.new", payload);
@@ -2328,6 +2916,8 @@ dataNs.on("connection", (socket) => {
   socket.on("data:alert.end", (evt) => {
     if (!evt || typeof evt !== "object" || !evt.id || !evt.event) return;
     alertRegistry.ingest({ ...evt, type: "alert.end" });
+    // A graphic citing an alert that ended is stale: it goes now.
+    graphicsDesk.alertEnded(evt.id);
     agentNs.emit("agent.event", { ...evt, type: "alert.end" });
   });
 });

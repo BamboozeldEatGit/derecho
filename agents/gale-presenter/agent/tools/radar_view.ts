@@ -2,6 +2,7 @@ import { defineTool } from "eve/tools";
 import { z } from "zod";
 import { radarView } from "@/lib/show-runner/view-tools.mjs";
 import { agentHubCommand } from "@/lib/show-runner/tool-client";
+import { withOnAir } from "@/lib/broadcast/onair-client.mjs";
 
 const SPEAKER = "gale" as const;
 
@@ -12,6 +13,6 @@ export default defineTool({
     target: z.string().min(1).max(120).describe("warning:<id> | place:<town> | county:<name, ST> | state:<name> | md:<n> | watch:<n> | <preset> | auto"),
   }),
   async execute(input) {
-    return radarView({ speaker: SPEAKER, command: agentHubCommand }, input);
+    return withOnAir(agentHubCommand, "gale-presenter", await radarView({ speaker: SPEAKER, command: agentHubCommand }, input));
   },
 });

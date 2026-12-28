@@ -2,6 +2,7 @@ import { defineTool } from "eve/tools";
 import { z } from "zod";
 import { overlayStage } from "@/lib/show-runner/overlays.mjs";
 import { agentHubCommand } from "@/lib/show-runner/tool-client";
+import { withOnAir } from "@/lib/broadcast/onair-client.mjs";
 
 const SPEAKER = "cheif" as const;
 
@@ -16,6 +17,6 @@ export default defineTool({
     idempotencyKey: z.string().min(1).max(200).optional().describe("One new key per intended change; reuse only to retry that same change"),
   }),
   async execute(input) {
-    return overlayStage({ speaker: SPEAKER, command: agentHubCommand }, input);
+    return withOnAir(agentHubCommand, "cheif-presenter", await overlayStage({ speaker: SPEAKER, command: agentHubCommand }, input));
   },
 });

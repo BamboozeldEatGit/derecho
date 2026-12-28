@@ -4,7 +4,7 @@ import { createSegmentBank, validateBankLine } from "../lib/show-runner/segment-
 let time = 1_000;
 const log = [];
 const bank = createSegmentBank({ now: () => time, targetSeconds: 40, minSeconds: 2, ttlMs: 600_000, onLog: (s) => log.push(s) });
-const seg = (speaker, mode = "live", dataStamp = "v1") => ({ speaker, mode, kind: "recap", dataStamp, lines: [{ text: "Grounded line.", audio: "YmFzZTY0", durationMs: 30_000 }] });
+const seg = (speaker, mode = "live", dataStamp = "v1") => ({ speaker, mode, kind: "recap", dataStamp, lines: [{ text: "Grounded line.", visual: { scene: "Radar Wide", overlays: { "alert-counter": "on" } }, audio: "YmFzZTY0", durationMs: 30_000 }] });
 bank.add(seg("gale"));
 assert.equal(bank.seconds("live"), 30);
 assert.equal(bank.underMinimum("live"), false);

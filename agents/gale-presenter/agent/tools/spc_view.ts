@@ -2,6 +2,7 @@ import { defineTool } from "eve/tools";
 import { z } from "zod";
 import { spcView } from "@/lib/show-runner/view-tools.mjs";
 import { agentHubCommand } from "@/lib/show-runner/tool-client";
+import { withOnAir } from "@/lib/broadcast/onair-client.mjs";
 
 const SPEAKER = "gale" as const;
 
@@ -14,6 +15,6 @@ export default defineTool({
     focus: z.string().min(1).max(20).optional().describe("For action focus: md:<number> or watch:<number>"),
   }),
   async execute(input) {
-    return spcView({ speaker: SPEAKER, command: agentHubCommand }, input);
+    return withOnAir(agentHubCommand, "gale-presenter", await spcView({ speaker: SPEAKER, command: agentHubCommand }, input));
   },
 });

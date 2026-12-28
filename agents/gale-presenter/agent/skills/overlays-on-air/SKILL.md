@@ -9,7 +9,7 @@ The overlay controller ("hub") puts graphics on the stream. You send it small co
 ## Who may touch what
 - **Only the presenter on air drives.** Cheif when Cheif has the air, Gale when Gale has the air. The other presenter sends nothing. Meteorologists never touch the stream.
 - **You drive editorial overlays only**: the tab you stage and take live (for example a camera), and OBS scene changes. The meteorologists run the lower third; you never stage, change, take or hide it.
-- **Never touch data overlays.** The alert counter, ticker, new-alert box and bug time are driven by code from the NWS feed. Do not stage, patch, hide, clear or re-order them. If you are not sure whether an overlay is editorial or data, treat it as data and leave it alone.
+- **Never touch data overlays with the tab tools.** The alert counter, ticker, new-alert box and bug time are driven by code from the NWS feed. Do not stage, patch, hide, clear or re-order them through tabs. If you are not sure whether an overlay is editorial or data, treat it as data and leave it alone. The one way to change them is a line's `visual` (skill broadcast): it can turn the counter, box or bug on or off, or pin the box to an alert in effect, and the hub checks it.
 - **Never use admin commands**: `obs.startStream`, `obs.stopStream`, `obs.startRecord`, `obs.stopRecord`, `obs.request`, `hub:set-callback-url`. You never start, stop or change the stream or the recording.
 - If your tool list does not include a command, you do not have it. Do not try to reach it another way.
 

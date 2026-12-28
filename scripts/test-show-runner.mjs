@@ -29,6 +29,30 @@ import { createAlertRegistry } from "../lib/alerts/registry.mjs";
 import { mkdtempSync, writeFileSync, readFileSync as readFile, existsSync, readdirSync as listDir } from "node:fs";
 import { tmpdir } from "node:os";
 import { hubCommand } from "../lib/show-runner/hub-command.mjs";
+import { parseVisual } from "../lib/broadcast/visual.mjs";
+
+// Broadcast cues: every line the runner queues carries a visual (the real hub refuses one without).
+// The mock hubs below refuse it too and remember it, so every flow in this file proves it.
+const missingVisuals = [];
+function visualProblem(command, args) {
+  if (command === "voice.speak") {
+    const v = parseVisual(args?.visual);
+    return v.ok ? null : v.error;
+  }
+  if (command === "voice.sequence") {
+    for (const [k, l] of (args?.lines ?? []).entries()) {
+      const v = parseVisual(l?.visual, { path: `lines[${k}].visual` });
+      if (!v.ok) return v.error;
+    }
+  }
+  return null;
+}
+function strictVisual(command, args) {
+  const p = visualProblem(command, args);
+  if (!p) return null;
+  missingVisuals.push({ command, text: args?.text ?? args?.lines?.map((l) => l.text).join(" | "), error: p });
+  return { ok: false, status: 400, body: { ok: false, error: p, schema: "visual" } };
+}
 import { overlayList, overlayStage, overlayTake, isDataOverlay } from "../lib/show-runner/overlays.mjs";
 import { lowerThird, createLowerThirdStore } from "../lib/show-runner/lower-third.mjs";
 
@@ -472,11 +496,11 @@ console.log("\n3. Briefings: urgent vs queued ordering, warning-class to Cheif, 
   await cheifLink.send("[test] start of segment", { turnPolicy: "queue" });
   await runner.tick();
   check("Cheif is busy (an open turn on the stub)", !cheifLink.isIdle());
-  const q1 = await runner.brief({ from: "cheif-meteorologist", presenter: "cheif", text: "Q1: queued note one.", priority: "queued" });
-  const q2 = await runner.brief({ from: "cheif-meteorologist", presenter: "cheif", text: "Q2: queued note two.", priority: "queued" });
+  const q1 = await runner.brief({ from: "cheif-meteorologist", visual: { same: true }, presenter: "cheif", text: "Q1: queued note one.", priority: "queued" });
+  const q2 = await runner.brief({ from: "cheif-meteorologist", visual: { same: true }, presenter: "cheif", text: "Q2: queued note two.", priority: "queued" });
   await runner.tick();
   check("queued briefings wait while the presenter is busy", q1.ok && q1.delivery === "queued" && q2.position === 2 && cheif.received.length === 1, { q1, q2, n: cheif.received.length });
-  const u = await runner.brief({ from: "gale-meteorologist", presenter: "gale", text: "U: urgent note.", priority: "urgent" });
+  const u = await runner.brief({ from: "gale-meteorologist", visual: { same: true }, presenter: "gale", text: "U: urgent note.", priority: "urgent" });
   const ub = bodies(cheif)[1];
   check("urgent briefing interrupts the presenter on air at once (turnPolicy steer, mid-turn)", u.ok && u.target === "cheif" && ub?.turnPolicy === "steer" && ub.turnOpen && ub.body.text === "U: urgent note.", ub);
   cheif.settleAll();
@@ -495,7 +519,7 @@ console.log("\n3. Briefings: urgent vs queued ordering, warning-class to Cheif, 
   cheif.settleAll();
   await runner.tick();
   runner.setOnAir("gale");
-  const uw = await runner.brief({ from: "gale-meteorologist", presenter: "gale", text: "W: warning detail from the tools.", priority: "urgent", warning: true, alertIds: ["urn:x"] });
+  const uw = await runner.brief({ from: "gale-meteorologist", visual: { same: true }, presenter: "gale", text: "W: warning detail from the tools.", priority: "urgent", warning: true, alertIds: ["urn:x"] });
   const cw = bodies(cheif).at(-1);
   check("urgent warning briefing from Gale's meteorologist goes to Cheif (through Cheif's queue) after a handoff", uw.ok && uw.target === "cheif" && uw.delivery === "sent" && onAirCalls.at(-1) === "cheif" && cw.body.handoff?.from === "gale" && cw.body.text === "W: warning detail from the tools.", { uw, body: cw?.body });
   check("Gale gets the handoff note", bodies(gale).some((x) => x.body.type === "handoff"));
@@ -504,7 +528,7 @@ console.log("\n3. Briefings: urgent vs queued ordering, warning-class to Cheif, 
   cheif.settleAll();
   gale.settleAll();
   await runner.tick();
-  const qw = await runner.brief({ from: "gale-meteorologist", presenter: "gale", text: "QW: warning follow-up.", priority: "queued", warning: true });
+  const qw = await runner.brief({ from: "gale-meteorologist", visual: { same: true }, presenter: "gale", text: "QW: warning follow-up.", priority: "queued", warning: true });
   check("queued warning-class briefing is for Cheif", qw.ok && qw.target === "cheif");
   await runner.tick();
   check("and is delivered to Cheif when idle", bodies(cheif).at(-1).body.text === "QW: warning follow-up.");
@@ -513,7 +537,7 @@ console.log("\n3. Briefings: urgent vs queued ordering, warning-class to Cheif, 
   gale.settleAll();
   cheif.settleAll();
   await runner.tick();
-  const qg = await runner.brief({ from: "gale-meteorologist", presenter: "gale", text: "QG: for Gale.", priority: "queued" });
+  const qg = await runner.brief({ from: "gale-meteorologist", visual: { same: true }, presenter: "gale", text: "QG: for Gale.", priority: "queued" });
   await runner.tick();
   check("queued routine briefing goes to the meteorologist's own presenter", qg.target === "gale" && bodies(gale).at(-1).body.text === "QG: for Gale.");
 
@@ -522,7 +546,7 @@ console.log("\n3. Briefings: urgent vs queued ordering, warning-class to Cheif, 
   const busy = cheif.open() || (await cheifLink.send("[test] busy again", { turnPolicy: "queue" }), true);
   await runner.tick();
   const caps = [];
-  for (let i = 0; i < 4; i++) caps.push(await runner.brief({ from: "cheif-meteorologist", presenter: "cheif", text: `C${i}`, priority: "queued" }));
+  for (let i = 0; i < 4; i++) caps.push(await runner.brief({ from: "cheif-meteorologist", visual: { same: true }, presenter: "cheif", text: `C${i}`, priority: "queued" }));
   check("the queue has a cap: the 4th of 3 is refused with 429", busy && caps.slice(0, 3).every((r) => r.ok) && caps[3].status === 429, caps);
   t += 61_000;
   cheif.settleAll();
@@ -700,7 +724,7 @@ async function endToEnd() {
     const qb = await fetch(`${RUNNER}/brief`, {
       method: "POST",
       headers: { authorization: "Bearer k", "content-type": "application/json" },
-      body: JSON.stringify({ from: "gale-meteorologist", presenter: "gale", text: "Quiet-day note for Gale.", priority: "queued" }),
+      body: JSON.stringify({ from: "gale-meteorologist", visual: { same: true }, presenter: "gale", text: "Quiet-day note for Gale.", priority: "queued" }),
     }).then((r) => r.json());
     check("POST /brief queues a briefing", qb.ok && qb.delivery === "queued" && qb.target === "gale", qb);
     await waitFor(() => bodies(gale).some((x) => x.body.text === "Quiet-day note for Gale."), 4000);
@@ -764,6 +788,7 @@ console.log("\n6. Cheif's queue: severity order, one line per warning, ends, spo
       steerWarnings: false, // this section tests warnings waiting for Cheif's turn (section 12: steer)
       switchOnAir: async (sp) => (calls.push(["onAir", sp]), { ok: true, onAir: sp }),
       hub: async (command, args, o = {}) => {
+        { const sv = strictVisual(command, args); if (sv) return sv; }
         calls.push([command, args, !!o.admin]);
         if (command === "alerts.recap") return { ok: true, status: 200, body: { ok: true, ...recap } };
         if (command === "voice.status") return { ok: true, status: 200, body: { ok: true, current: null, queue: [] } };
@@ -1197,6 +1222,7 @@ console.log("\n8. No dead air: silence timer, filler rotation and grounding, war
       segments: false,
       switchOnAir: async (sp) => (calls.push(["onAir", sp]), { ok: true, onAir: sp }),
       hub: async (command, args, o = {}) => {
+        { const sv = strictVisual(command, args); if (sv) return sv; }
         calls.push([command, args, !!o.admin]);
         if (command === "alerts.recap") return { ok: true, status: 200, body: { ok: true, ...recap } };
         if (command === "voice.status") return { ok: true, status: 200, body: { ok: true, ...v } };
@@ -1261,7 +1287,7 @@ console.log("\n8. No dead air: silence timer, filler rotation and grounding, war
   {
     const { runner, gale, adv } = mk();
     runner.setOnAir("gale");
-    await runner.brief({ from: "gale-meteorologist", presenter: "gale", text: "Radar shows a line near Jasper.", priority: "queued" });
+    await runner.brief({ from: "gale-meteorologist", visual: { same: true }, presenter: "gale", text: "Radar shows a line near Jasper.", priority: "queued" });
     gale.idle = false; // the briefing turn runs
     adv(25_000);
     await runner.tick();
@@ -1448,6 +1474,7 @@ console.log("\n9. Camera cut queue: add, dedupe, expire, kill switch, replay, cu
     camerasAuto: () => auto,
     switchOnAir: async (sp) => ({ ok: true, onAir: sp }),
     hub: async (command, args) => {
+        { const sv = strictVisual(command, args); if (sv) return sv; }
       calls.push([command, args]);
       if (command === "cameras.enqueue") return { ok: true, status: 200, body: { ok: true, added: [{ id: "usgs-nims/TN_Jasper" }], refused: [] } };
       if (command === "voice.status") return { ok: true, status: 200, body: { ok: true, current: null, queue: [] } };
@@ -1464,7 +1491,7 @@ console.log("\n9. Camera cut queue: add, dedupe, expire, kill switch, replay, cu
   await runner.brief({ from: "camera-scout", presenter: "gale", priority: "queued", text: "More cameras", cameras: [{ sourceId: "usgs-nims", cameraId: "TN_Jasper" }] });
   check("kill switch: nothing is sent to the queue", !calls.slice(callsBefore).some((c) => c[0] === "cameras.enqueue"));
   auto = true;
-  await runner.brief({ from: "gale-meteorologist", presenter: "gale", priority: "queued", text: "No cameras here", cameras: [{ sourceId: "usgs-nims", cameraId: "TN_Jasper" }] });
+  await runner.brief({ from: "gale-meteorologist", visual: { same: true }, presenter: "gale", priority: "queued", text: "No cameras here", cameras: [{ sourceId: "usgs-nims", cameraId: "TN_Jasper" }] });
   check("only camera-scout's briefings feed the queue", calls.filter((c) => c[0] === "cameras.enqueue").length === 1);
   // drain the briefings
   for (let i = 0; i < 4; i++) await runner.tick();
@@ -1678,6 +1705,7 @@ console.log("\n12. Continuous talk: bridges at handoffs, stalled turns, look-ahe
       clearTimer: () => {},
       switchOnAir: async (sp) => (calls.push(["onAir", sp]), (onAir = sp), { ok: true, onAir: sp }),
       hub: async (command, args, o = {}) => {
+        { const sv = strictVisual(command, args); if (sv) return sv; }
         calls.push([command, args, !!o.admin]);
         if (command === "alerts.recap") return { ok: true, status: 200, body: { ok: true, ...recap } };
         if (command === "voice.status") return { ok: true, status: 200, body: { ok: true, ...voice } };
@@ -1779,7 +1807,7 @@ console.log("\n12. Continuous talk: bridges at handoffs, stalled turns, look-ahe
   // f) a stalled Gale turn does not block the air (fillers path): a grounded runner line, without the pool
   {
     const { runner, gale, calls, adv, logs } = mk({ lookahead: false, bridgePool: false, segments: false });
-    await runner.brief({ from: "gale-meteorologist", presenter: "gale", text: "Radar shows a line near Jasper.", priority: "queued" });
+    await runner.brief({ from: "gale-meteorologist", visual: { same: true }, presenter: "gale", text: "Radar shows a line near Jasper.", priority: "queued" });
     await runner.tick(); // the briefing goes to Gale: a cue
     gale.idle = false; // and its turn hangs
     adv(26_000);
@@ -2051,6 +2079,7 @@ async function simulateShow({ minutes, llmMs, tor, svr, recap, nextRisk }) {
       return { ok: true, onAir: sp };
     },
     hub: async (command, args = {}) => {
+      { const sv = strictVisual(command, args); if (sv) return sv; }
       if (command === "voice.speak") {
         if (args.speaker !== onAir) return { ok: false, status: 409, body: { ok: false, error: "not on air" } };
         const r = speak({ speaker: args.speaker, text: args.text, id: args.id, front: !!args.handoff });
@@ -2128,6 +2157,7 @@ console.log("\n13. Locked sequences in the runner: re-entry after a cut, the ban
       clearTimer: () => {},
       switchOnAir: async (sp) => (calls.push(["onAir", sp]), (onAir = sp), { ok: true, onAir: sp }),
       hub: async (command, args, o = {}) => {
+        { const sv = strictVisual(command, args); if (sv) return sv; }
         calls.push([command, args, !!o.admin]);
         if (command === "alerts.recap") return { ok: true, status: 200, body: { ok: true, ...recap } };
         if (command === "voice.status") return { ok: true, status: 200, body: { ok: true, ...voice } };
@@ -2210,7 +2240,7 @@ console.log("\n13. Locked sequences in the runner: re-entry after a cut, the ban
     let bt = 3_000_000;
     const bank = createSegmentBank({ now: () => bt, minSeconds: 2, targetSeconds: 40 });
     const audio = (ms) => ({ audioBase64: Buffer.from("x").toString("base64"), mime: "audio/wav", durationMs: ms });
-    bank.add({ id: "b1", speaker: "gale", kind: "outlook", mode: "live", lines: [{ text: "Bank line one.", audio: audio(8_000), durationMs: 8_000 }, { text: "Bank line two.", audio: audio(8_000), durationMs: 8_000 }, { text: "Bank line three.", audio: audio(8_000), durationMs: 8_000 }] });
+    bank.add({ id: "b1", speaker: "gale", kind: "outlook", mode: "live", lines: [{ text: "Bank line one.", visual: { scene: "Outlook", spc: "day1" }, audio: audio(8_000), durationMs: 8_000 }, { text: "Bank line two.", visual: { same: true }, audio: audio(8_000), durationMs: 8_000 }, { text: "Bank line three.", visual: { same: true }, audio: audio(8_000), durationMs: 8_000 }] });
     const { runner, calls, logs } = mk({ ...quiet, segmentBank: bank, now: () => bt });
     await runner.tick();
     const bs = seqCalls(calls, "bank");
@@ -2239,6 +2269,7 @@ console.log("\n13. Locked sequences in the runner: re-entry after a cut, the ban
     // the sequence refused (voice.sequence answers 503): the old front lines still carry the handoff
     const calls2 = [];
     const { runner } = mk({ ...quiet, hub: async (command, args, o = {}) => {
+        { const sv = strictVisual(command, args); if (sv) return sv; }
       calls2.push([command, args, !!o.admin]);
       if (command === "voice.sequence") return { ok: false, status: 503, body: { ok: false, error: "voice off" } };
       if (command === "alerts.recap") return { ok: true, status: 200, body: { ok: true, ...recap } };
@@ -2330,7 +2361,11 @@ console.log("\n5. Agent folders: tools added, meteorologist instructions and ski
   const presenterPaths = (f) => /^agents\/(cheif|gale)-presenter\/agent\/(instructions\.md|skills\/)/.test(f);
   // 2026-12-22 (approved by Hussain): the meteorologists run the lower third, so their
   // instructions.md gained a short lower-third section and briefing-writing one line.
-  const lowerThirdPaths = (f) => /^agents\/(cheif|gale)-meteorologist\/agent\/(instructions\.md|skills\/briefing-writing\/SKILL\.md)$/.test(f);
+  // 2026-12-27 (approved by Hussain): briefing-writing also gained the "On-air graphics" pointer to docs/DESIGN.md.
+  // 2026-12-27 (approved by Hussain): the graphic tool: the instructions' overlay line allows it, and
+  // briefing-writing gained "On-air graphics with graphic" plus references/on-air-graphics.md.
+  // 2026-12-27 (approved by Hussain): the broadcast skill (every line's visual, scene rules) for all four crew agents.
+  const lowerThirdPaths = (f) => /^agents\/(cheif|gale)-meteorologist\/agent\/(instructions\.md|skills\/briefing-writing\/SKILL\.md|skills\/briefing-writing\/references\/on-air-graphics\.md|skills\/broadcast\/SKILL\.md)$/.test(f);
   changed = changed.split("\n").filter((f) => f && !presenterPaths(f) && !lowerThirdPaths(f)).join("\n");
   check("no meteorologist instructions.md or skill changed since 16d5936 (beyond the approved lower-third lines)", changed === "", changed);
   check("presenters have the read-only alert_facts and active_recap tools", pres.every((a) => ["alert_facts.ts", "active_recap.ts", "speak.ts"].every((f) => tools(a).includes(f))));
@@ -2339,6 +2374,15 @@ console.log("\n5. Agent folders: tools added, meteorologist instructions and ski
   const speakSrc = pres.map((a) => rf(join(ROOT, "agents", a, "agent", "tools", "speak.ts"), "utf8"));
   check("both speak tools end the turn (no unheard text reply) and pass alertId to the guard", speakSrc.every((x) => /endsTurn: true/.test(x) && /alertId/.test(x)));
   check("Gale's speak tool has no urgent priority (only Cheif reads warnings)", !/"urgent"/.test(speakSrc[1]) && /"urgent"/.test(speakSrc[0]));
+}
+
+// ---------------------------------------------------------------------------
+console.log("\n14. Broadcast cues: every line the runner queued in this file carried a visual");
+{
+  check("no runner line reached a hub without a valid visual (handoffs, handbacks, bridges, stalls, pool lines, re-entries, bank segments)", missingVisuals.length === 0, missingVisuals.slice(0, 5));
+  const src = readFile(join(ROOT, "lib", "show-runner", "runner.mjs"), "utf8");
+  const speakCalls = src.match(/hub\("voice\.(speak|sequence)"[^\n]*/g) ?? [];
+  check("every voice.speak / voice.sequence call in the runner passes a visual (its own, or the default for its kind)", speakCalls.length >= 2 && speakCalls.every((l) => /visual|lines: cued/.test(l)), speakCalls);
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

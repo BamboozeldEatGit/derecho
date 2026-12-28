@@ -41,6 +41,8 @@ import {
   AVOID_LOWER_THIRD,
   newWarningKeys,
   planPoint,
+  planGraphicPoint,
+  parseTarget,
   pointFrame,
   pointWarnings,
   pointerInset,
@@ -53,6 +55,8 @@ import { useCrewVoice } from "@/lib/overlays/useCrewVoice";
 import { useNow, useOverlayData } from "@/lib/overlays/useOverlayData";
 import { readRadarView, subscribeRadarView } from "@/lib/radar/view-store";
 import { useViewState } from "@/lib/scenes/useViewState";
+import { useGraphics } from "@/lib/graphics/useGraphics";
+import { visibleOn } from "@/lib/graphics/view.mjs";
 import { useLowerThirdPhase } from "@/lib/overlays/stage";
 import "@/user/overlays/crew/crew.css";
 
@@ -406,6 +410,8 @@ export default function CrewOverlay({ cheifExpression = "auto", galeExpression =
 
   const reading = readKind(alertEvent(data, voice.alertId));
   const hubView = useViewState();
+  // The meteorologists' graphics on air (crew_point graphic:<slot>).
+  const gfx = useGraphics();
   // Split View radar + cam: the crew's home is the top of the right column (Gale under Cheif), clear of the map and the lower third.
   const columnHome = scene === "Split View" ? hubView?.rendered?.split?.crewHome ?? null : null;
   const baseSlots = crewSlots({ layout, ltPhase: lt });
@@ -437,6 +443,18 @@ export default function CrewOverlay({ cheifExpression = "auto", galeExpression =
       console.warn(`[crew] point ${pointId} refused: ${error}`);
     };
     if (slots.aside) return fail("The crew is stepped aside (lower third up on a panel scene).");
+    const other0 = who === "gale" ? homeOf("cheif") : homeOf("gale");
+    const avoid0 = [...(who === "cheif" && !galeIn ? [] : [{ ...other0, w: CREW_SIZE, h: CREW_SIZE }]), ...(lt !== "hidden" ? [AVOID_LOWER_THIRD] : [])];
+    const tk = parseTarget(pointTarget) as { kind: string; slot?: string };
+    if (tk.kind === "graphic") {
+      const sc = scene ?? gfx?.scene ?? null;
+      const graphics = (gfx?.graphics ?? []).map((g) => ({ ...g, visible: visibleOn(g, sc, { cameraLive: !!gfx?.cameraLive, warningsInEffect: !!gfx?.warningsInEffect }).visible }));
+      const gp = planGraphicPoint({ id: pointId, who, slot: tk.slot as string, graphics, home: homeOf(who), avoid: avoid0, holdMs: pointHoldMs });
+      if (!gp.ok) return fail(String((gp as { error?: string }).error ?? "No graphic to point at."));
+      setRefusal(null);
+      dispatch({ type: "point", req: gp.req, t: performance.now() });
+      return;
+    }
     const mv = sceneMapViews({ scene, published: radarView, warnings, view: hubView });
     if (!mv.ok) return fail(mv.error);
     const other = who === "gale" ? homeOf("cheif") : homeOf("gale");

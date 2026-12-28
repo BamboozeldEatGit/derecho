@@ -25,7 +25,7 @@ import type { AnimationPhase } from "@/user/overlays/registry";
 import Stage1080 from "@/user/overlays/shared/Stage1080";
 import DerechoIcon from "@/user/overlays/shared/DerechoIcon";
 import DotMatrix from "@/user/overlays/shared/DotMatrix";
-import { COLOR, STALE_STYLE, boxContent, dataState } from "@/lib/overlays/format.mjs";
+import { COLOR, STALE_STYLE, boxContent, dataState, pinnedData } from "@/lib/overlays/format.mjs";
 import { useOverlayData } from "@/lib/overlays/useOverlayData";
 import "@/user/overlays/shared/overlays.css";
 
@@ -158,10 +158,11 @@ function usePlaceFit(places: string[]): { place: string | null; measureRef: Reac
   return { place: places[idx] ?? places[places.length - 1] ?? null, measureRef };
 }
 
-export default function AlertBoxOverlay({ phase }: { phase?: AnimationPhase }) {
+export default function AlertBoxOverlay({ phase, alertId = "" }: { phase?: AnimationPhase; alertId?: string }) {
   const { data } = useOverlayData();
   const state = dataState(data);
-  const box = phase === "leaving" ? null : (boxContent(data) as BoxContent | null);
+  // alertId (a broadcast cue) pins the box to one alert in effect; otherwise the new-warning queue.
+  const box = phase === "leaving" ? null : (boxContent(alertId ? pinnedData(data, alertId) : data) as BoxContent | null);
   const { place, measureRef } = usePlaceFit(box?.places ?? []);
   const top = BOX_TOP;
 

@@ -1,3 +1,4 @@
+import { parseVisual, defaultVisual, forPresenter } from "../lib/broadcast/visual.mjs";
 import { setTimeout as delay } from "node:timers/promises";
 import { synthesize as synthKokoro } from "../lib/voice/kokoro.mjs";
 import { synthesize as synthElevenLabs } from "../lib/voice/elevenlabs.mjs";
@@ -82,9 +83,15 @@ async function makeOne() {
   if (!Array.isArray(parsed.lines) || !parsed.lines.length) throw new Error("writer returned no lines");
   const alertIds = (recap.active ?? []).map((a) => a.id).filter(Boolean);
   const lines = [];
-  for (const raw of parsed.lines) {
+  for (const item of parsed.lines) {
+    // Each line is {text, visual} (writer-prompt.mjs); a missing or bad visual gets the default for this kind.
+    const raw = typeof item === "string" ? item : String(item?.text ?? "");
+    if (!raw.trim()) continue;
+    const pv = parseVisual(typeof item === "object" ? item?.visual : undefined);
+    const lineVisual = forPresenter(pv.ok ? pv.cue : defaultVisual(kind, { warningsInEffect: (recap.active ?? []).some((a) => /(Warning|Emergency)$/.test(a.event ?? "")) }));
+    if (!pv.ok) log(`[bank] line without a usable visual: default ${kind} cue (${pv.error.split(".")[0]})`);
     const sentences = splitSentences(normalizeForSpeech(raw).spoken);
-    for (const text of sentences) {
+    for (const [si, text] of sentences.entries()) {
       const bankCheck = validateBankLine({ text: raw, speaker, data: sourceData });
       if (!bankCheck.ok) throw new Error(`bank validation rejected line: ${bankCheck.reason}`);
       const checked = await command("voice.guard", { speaker, text, alertIds });
@@ -94,7 +101,7 @@ async function makeOne() {
       try {
         const clip = await (env.VOICE_ENGINE === "elevenlabs" ? synthElevenLabs : synthKokoro)({ speaker, text, env });
         const audio = Buffer.isBuffer(clip) ? { audio: clip, mime: "audio/mpeg", durationMs: Math.round(clip.length / 16) } : clip;
-        lines.push({ text, audio: { audioBase64: audio.audio.toString("base64"), mime: audio.mime, durationMs: audio.durationMs }, durationMs: audio.durationMs });
+        lines.push({ text, visual: si === 0 ? lineVisual : { same: true }, audio: { audioBase64: audio.audio.toString("base64"), mime: audio.mime, durationMs: audio.durationMs }, durationMs: audio.durationMs });
       } finally { synthJobs--; }
     }
   }

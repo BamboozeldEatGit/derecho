@@ -1,5 +1,5 @@
 import { overlays, overlayMap } from "@/user/overlays/registry";
-import { isEmptyHubState } from "./hub-state.mjs";
+import { isEmptyHubState, isOutputPath, OUTPUT_LOCAL_KEYS } from "./hub-state.mjs";
 import {
   type AppState,
   type OverlayState,
@@ -203,6 +203,7 @@ function createStore() {
         previewOverlayProps: parsed.previewOverlayProps ? mergeOverlayProps(parsed.previewOverlayProps, d) : JSON.parse(JSON.stringify(d)),
         liveOverlayProps: parsed.liveOverlayProps ? mergeOverlayProps(parsed.liveOverlayProps, d) : JSON.parse(JSON.stringify(d)),
         inputOverlayConfigs: parsed.inputOverlayConfigs ?? {},
+        sceneRules: parsed.sceneRules ?? {},
         vmixActiveInputKey: parsed.vmixActiveInputKey ?? null,
         obsActiveSceneUuid: parsed.obsActiveSceneUuid ?? null,
         previousLiveOverlayProps: parsed.previousLiveOverlayProps ? mergeOverlayProps(parsed.previousLiveOverlayProps, d) : JSON.parse(JSON.stringify(d)),
@@ -236,6 +237,7 @@ function createStore() {
   }
 
   let socketEmitter: ((s: AppState) => void) | null = null;
+  const outputPage = typeof window !== "undefined" && isOutputPath(window.location.pathname);
 
   if (typeof window !== "undefined") {
     import("socket.io-client").then(({ io }) => {
@@ -250,7 +252,12 @@ function createStore() {
           return;
         }
         if (remoteState) {
-          state = remoteState;
+          // An output page keeps the scene it follows from its own OBS / vMix events.
+          if (outputPage) {
+            const local: Record<string, unknown> = {};
+            for (const k of OUTPUT_LOCAL_KEYS) local[k] = (state as unknown as Record<string, unknown>)[k];
+            state = { ...remoteState, ...local } as AppState;
+          } else state = remoteState;
           save();
           listeners.forEach((fn) => fn());
         }
@@ -258,7 +265,12 @@ function createStore() {
     });
   }
 
+  // OBS / vMix output pages (/1../7, /streamout, /scene/*, /voice) draw the state; they never push it.
+  // Each of them used to push its whole state on every scene change and stinger, and the hub took
+  // the last one: an agent's overlay change made around a scene change was overwritten by a page's
+  // older copy (lib/hub-state.mjs). Only the operator pages push now, merged by hubRev.
   function emitSocket(st: AppState) {
+    if (outputPage) return;
     socketEmitter?.(st);
   }
 

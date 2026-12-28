@@ -153,6 +153,8 @@ Overlays are defined in `user/overlays/registry.ts`. Each overlay has an id, nam
 
 Add your own overlays by registering them in the registry and creating a React component under `user/overlays/`.
 
+Every Derecho graphic (overlays, scene content, forecast-video scenes, thumbnails) follows the design system in [`docs/DESIGN.md`](docs/DESIGN.md): colour, type, layout, components, motion, data integrity and how the crew makes graphics on air.
+
 ## Scripts
 
 | Script | Purpose |

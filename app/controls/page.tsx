@@ -10,12 +10,14 @@
 // live), scenes (transition:preview-select), shortcuts, scene configs.
 
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { ArrowRight, ChevronDown, ChevronUp, Film, Keyboard, RefreshCw, Settings, Square, VolumeX, Volume2, Snowflake } from "lucide-react";
+import { ArrowRight, ChevronDown, ChevronUp, Film, Keyboard, Lock, RefreshCw, Settings, Square, VolumeX, Volume2, Snowflake } from "lucide-react";
 
 import Link from "next/link";
 import BrowserAddDialog from "@/components/BrowserAddDialog";
 import ReplayProjectPicker from "@/components/ReplayProjectPicker";
 import SceneConfigDialog from "@/components/SceneConfigDialog";
+import SceneRulesDialog from "@/components/SceneRulesDialog";
+import { useSceneRules, type SceneRulesPayload } from "@/lib/controls/useSceneRules";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { store, type AppState } from "@/lib/store";
 import {
@@ -448,7 +450,42 @@ function Monitor({ label, sub, src, hint, live }: { label: string; sub?: string 
 
 type SceneBtn = { key: string | null; name: string; number: number | null; program: boolean; preview: boolean; missing: boolean; standby?: boolean };
 
-function ScenesRow({ state, items, onConfigure, connected }: { state: AppState; items: SceneBtn[]; onConfigure: (b: SceneBtn) => void; connected: boolean }) {
+/** A scene's rules as chips: required (locked on while it is on air) and forbidden (kept off). */
+function RuleChips({ name, rules, program }: { name: string; rules: SceneRulesPayload | null; program: boolean }) {
+  const rule = rules?.rules?.[name];
+  if (!rule) return null;
+  const nameOf = (id: string) => overlays.find((o) => o.id === id)?.name.replace(/ \(.*\)$/, "") ?? id;
+  const empty = program ? new Map((rules?.empty ?? []).map((e) => [e.id, e])) : new Map();
+  const all = rule.forbidden.includes("*");
+  return (
+    <div className="mt-1.5 flex flex-wrap gap-1" data-testid={`rules-${name}`}>
+      {rule.required.map((e) => {
+        const em = empty.get(e.id);
+        return (
+          <span
+            key={e.id}
+            title={`${nameOf(e.id)} is required on ${name}: it comes on with the scene and cannot be turned off while it is on air${e.props ? ` (${Object.entries(e.props).map(([k, v]) => `${k}: ${v}`).join(", ")}${e.fill === "if-empty" ? ", only when empty" : ""})` : ""}${em ? `. Required but empty now: ${em.reason}` : ""}`}
+            className={cn("inline-flex items-center gap-1 h-5 px-1.5 rounded text-[10px] font-semibold uppercase tracking-[0.04em] border", em && !em.partial ? "border-dashed border-[#9EA7A4] text-[#9EA7A4]" : "border-[#4ADB94]/50 text-[#4ADB94]")}
+          >
+            <Lock className="size-2.5" /> {nameOf(e.id)}
+            {em && !em.partial ? " · empty" : ""}
+          </span>
+        );
+      })}
+      {all ? (
+        <span className="inline-flex items-center h-5 px-1.5 rounded text-[10px] font-semibold uppercase tracking-[0.04em] border border-[#1D2522] text-[#9EA7A4]" title={`Every overlay is off while ${name} is on air`}>All off</span>
+      ) : (
+        rule.forbidden.map((id) => (
+          <span key={id} className="inline-flex items-center h-5 px-1.5 rounded text-[10px] font-semibold uppercase tracking-[0.04em] border border-[#1D2522] text-[#9EA7A4] line-through" title={`${nameOf(id)} is off while ${name} is on air`}>
+            {nameOf(id)}
+          </span>
+        ))
+      )}
+    </div>
+  );
+}
+
+function ScenesRow({ state, items, onConfigure, onRules, rules, connected }: { state: AppState; items: SceneBtn[]; onConfigure: (b: SceneBtn) => void; onRules: (b: SceneBtn) => void; rules: SceneRulesPayload | null; connected: boolean }) {
   const nextKey = state.nextSourceKey ?? null;
   return (
     <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${Math.max(items.length, 1)}, minmax(0, 1fr))` }}>
@@ -467,7 +504,7 @@ function ScenesRow({ state, items, onConfigure, connected }: { state: AppState; 
                 s.missing && "border-dashed opacity-50",
               )}
             >
-              <span className="text-[15px] font-semibold leading-tight pr-6 line-clamp-2 break-words" title={s.name}>{s.name}</span>
+              <span className="text-[15px] font-semibold leading-tight pr-14 line-clamp-2 break-words" title={s.name}>{s.name}</span>
               <span className={cn("text-[11px] font-semibold uppercase tracking-[0.08em]", s.program ? "text-[#011B16]" : isNext ? "text-[#4ADB94]" : "text-[#9EA7A4]")}>
                 {s.program ? "On air" : isNext ? "Next" : s.missing ? "Missing in OBS" : s.number != null ? `Overlay /${s.number}` : "\u00a0"}
               </span>
@@ -481,6 +518,17 @@ function ScenesRow({ state, items, onConfigure, connected }: { state: AppState; 
                 <Settings className="size-3.5" />
               </button>
             )}
+            {rules?.rules?.[s.name] && (
+              <button
+                onClick={() => onRules(s)}
+                data-testid={`rules-edit-${s.name}`}
+                title={`Required components for ${s.name}`}
+                className={cn("absolute top-1.5 right-8 p-1.5 rounded-md", s.program ? "text-[#011B16]/70 hover:bg-[#011B16]/10" : "text-[#9EA7A4] hover:text-[#F6F9F8] hover:bg-[#0F1513]")}
+              >
+                <Lock className="size-3.5" />
+              </button>
+            )}
+            <RuleChips name={s.name} rules={rules} program={s.program} />
           </div>
         );
       })}
@@ -605,8 +653,9 @@ function OverlayCard({ overlay, state, tabId, expanded, onExpand }: { overlay: (
 // ---------------------------------------------------------------------------
 // Right rail: on air now, voice, emergency
 
-function OnAirList({ state }: { state: AppState }) {
+function OnAirList({ state, rules }: { state: AppState; rules: SceneRulesPayload | null }) {
   const live = overlays.filter((o) => state.live.find((s) => s.id === o.id)?.enabled);
+  const refused = (rules?.refused ?? []).slice(-3);
   return (
     <Panel title="Overlays on air" right={<span className="text-[13px] font-semibold text-[#F6F9F8]">{live.length}</span>}>
       {live.length === 0 ? (
@@ -617,10 +666,25 @@ function OnAirList({ state }: { state: AppState }) {
             <li key={o.id} className="flex items-center gap-2.5 h-9 px-3 rounded-md bg-[#151C1A] text-[14px] text-[#F6F9F8]">
               <Dot on />
               <span className="truncate flex-1">{o.name}</span>
+              {rules?.overlayRules?.[o.id] === "required" && (
+                <span className="inline-flex items-center gap-1 text-[11px] text-[#4ADB94]" title={`Required by ${rules.program}: it stays on while that scene is on air`}>
+                  <Lock className="size-3" /> {rules.program}
+                </span>
+              )}
             </li>
           ))}
         </ul>
       )}
+      {(rules?.empty ?? []).filter((e) => !e.partial).map((e) => (
+        <p key={e.id} className="mt-2 text-[12px] text-[#9EA7A4]" data-testid={`required-empty-${e.id}`}>
+          {rules?.program} requires {e.id}, but it is empty: {e.reason}
+        </p>
+      ))}
+      {refused.map((r) => (
+        <p key={`${r.at}-${r.part}`} className="mt-2 text-[12px] text-[#F6F9F8]" role="status">
+          Refused ({r.by}): {r.reason}
+        </p>
+      ))}
     </Panel>
   );
 }
@@ -747,6 +811,8 @@ export default function ControlsPage() {
   const [transitionDialogOpen, setTransitionDialogOpen] = useState(false);
   const [replayPickerOpen, setReplayPickerOpen] = useState(false);
   const [configFor, setConfigFor] = useState<SceneBtn | null>(null);
+  const [rulesFor, setRulesFor] = useState<SceneBtn | null>(null);
+  const sceneRules = useSceneRules();
   const [expanded, setExpanded] = useState<string | null>(null);
   const [flash, setFlash] = useState(false);
 
@@ -808,6 +874,17 @@ export default function ControlsPage() {
         }}
       />
 
+      <SceneRulesDialog
+        scene={rulesFor?.name ?? ""}
+        rule={rulesFor ? sceneRules.data?.rules?.[rulesFor.name] ?? null : null}
+        isCustom={!!rulesFor && !!sceneRules.data?.custom?.includes(rulesFor.name)}
+        open={rulesFor != null}
+        onOpenChange={(open) => {
+          if (!open) setRulesFor(null);
+        }}
+        onSave={sceneRules.save}
+      />
+
       <TopBar
         state={state}
         programName={program?.name ?? (isObs ? obs.programSceneName : null)}
@@ -860,7 +937,7 @@ export default function ControlsPage() {
               <h2 className={LABEL}>{isObs ? "Scenes" : "Inputs"}</h2>
               <span className="text-[12px] text-[#9EA7A4]">Pick the next scene, then TRANSITION</span>
             </div>
-            <ScenesRow state={state} items={items} onConfigure={setConfigFor} connected={connected} />
+            <ScenesRow state={state} items={items} onConfigure={setConfigFor} onRules={setRulesFor} rules={sceneRules.data} connected={connected} />
           </section>
 
           {/* Preview bus overlays */}
@@ -883,7 +960,7 @@ export default function ControlsPage() {
         <aside className="w-[340px] shrink-0 flex flex-col gap-4 min-h-0 overflow-y-auto">
           <EmergencyPanel op={op} standbyKey={standby?.sceneUuid ?? null} standbyOnAir={!!standby && standby.sceneUuid === obs.programSceneUuid} connected={connected} />
           <VoicePanel op={op} lastSpeaker={lastSpeaker} />
-          <OnAirList state={state} />
+          <OnAirList state={state} rules={sceneRules.data} />
           {lastAction && (
             <div role="status" className={cn("rounded-lg px-3 py-2 text-[13px] border", lastAction.ok ? "border-[#1D2522] bg-[#151C1A] text-[#F6F9F8]" : "border-[#F6F9F8] bg-[#F6F9F8] text-[#011B16]")}>
               {lastAction.text}
