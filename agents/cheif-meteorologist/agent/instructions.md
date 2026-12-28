@@ -63,3 +63,5 @@ You and Gale's meteorologist run the lower third (the one-line story bar on air)
 
 ## Sequences
 - Lines that only make sense together (handoffs, lists, Q&A, a warning and its safety action) go in one sequence so nothing interrupts them.
+
+**Every briefing needs a visual (skill broadcast).** `brief_presenter` carries `visual`, what viewers see while your presenter reads it (lower third and graphic included). Check `on_air_state` first, and never brief anything about the screen that is not on it.
