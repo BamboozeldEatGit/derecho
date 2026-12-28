@@ -440,11 +440,11 @@ export default function RadarOverlay({
     const key = hubProductKey;
     const ask = async () => {
       const clock = RADAR_MODE === "replay" ? replayClockMs(clockSrc.current.alertData, clockSrc.current.receivedAt, Date.now()) : null;
-      const url = productFramesUrl(RADAR_BASE_URL, hubProduct, { at: clock });
+      const productUrl = productFramesUrl(RADAR_BASE_URL, hubProduct, { at: clock });
       let next: ProductAnswer;
       try {
-        if (!url) throw new Error("no product");
-        const res = await fetch(url, { cache: "no-store" });
+        if (!productUrl) throw new Error("no product");
+        const res = await fetch(productUrl, { cache: "no-store" });
         const body = await res.json().catch(() => null);
         if (res.status === 202) next = { key, status: "loading" };
         else if (res.ok && body?.status === "ok") next = { key, status: "ok", meta: body.meta, frames: body.frames };
