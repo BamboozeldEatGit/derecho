@@ -37,6 +37,8 @@ export interface PreviewTabState {
 }
 
 export interface AppState {
+  /** The hub state this copy is based on (socket-server.mjs publishState; lib/hub-state.mjs merge). */
+  hubRev?: number;
   preview: OverlayState[];
   live: OverlayState[];
   keybinds: KeybindMap;

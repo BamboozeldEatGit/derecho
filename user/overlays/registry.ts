@@ -163,13 +163,13 @@ export const overlays: OverlayConfig[] = [
   {
     id: "alert-box",
     name: "New alert box",
-    description: "Data. Top centre: drops in when a new major warning is issued (alert sync box queue), most severe first, one at a time.",
+    description: "Data. Top centre: drops in when a new major warning is issued (alert sync box queue), most severe first, one at a time. alertId (a broadcast cue) shows that alert instead, while it is in effect.",
     position: "top-center",
     priority: 60,
     animation: { enter: 600, leave: 400 },
     selfAnimated: true,
     kind: "data",
-    props: [],
+    props: [{ key: "alertId", label: "Show this alert (NWS id or key; empty: the new-warning queue)", type: "string", default: "" }],
     import: () => import("@/user/overlays/alert-box/AlertBoxOverlay").then((m) => ({ default: m.default })),
   },
   {

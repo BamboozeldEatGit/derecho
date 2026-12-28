@@ -6,6 +6,7 @@ import type { AnimationPhase } from "@/user/overlays/registry";
 import { store, type AppState, type InputOverlayConfig } from "@/lib/store";
 import { fetchVmixState } from "@/lib/vmix";
 import { ObsWebSocketClient } from "@/lib/obs";
+import { effectiveOutput } from "@/lib/overlays/output.mjs";
 
 interface OverlayState {
   id: string;
@@ -38,6 +39,23 @@ const serverSnapshot: AppState = {
   activePreviewTab: "green",
 };
 const getServerSnapshot = () => serverSnapshot;
+
+// One socket per page for render reports (the store's socket is private to the store).
+let reportSocket: { emit: (e: string, p: unknown) => void } | null = null;
+let reportPending: unknown = null;
+function reportRender(r: unknown) {
+  if (typeof window === "undefined") return;
+  reportPending = r;
+  if (reportSocket) return reportSocket.emit("render:report", r);
+  import("socket.io-client").then(({ io }) => {
+    if (reportSocket) return;
+    const sock = io("http://localhost:3002", { transports: ["websocket", "polling"] });
+    reportSocket = sock;
+    // Again every 10 s (and after a hub restart), so the hub never holds an old report as current.
+    sock.on("connect", () => reportPending && sock.emit("render:report", reportPending));
+    setInterval(() => reportPending && sock.emit("render:report", reportPending), 10_000);
+  });
+}
 
 function OverlayAnim({ phase, offsetX, offsetY, zIndex, selfAnimated, children }: {
   phase: AnimationPhase;
@@ -235,38 +253,11 @@ export default function InputStreamOutPage({
     }
   }, [storeState.sceneTransitionVideoEndedAt, isActive, storeState.broadcastMode]);
 
-  const effectiveState = useMemo(() => {
-    if (!inputKey) return { live: [] as OverlayState[], props: {} as Record<string, Record<string, any>> };
-
-    const config = storeState.inputOverlayConfigs[inputKey];
-    const result: { id: string; offsetX: number; offsetY: number }[] = [];
-
-    for (const master of storeState.live) {
-      const entry = config?.overlays?.[master.id];
-      const configHides = entry?.enabled === false;
-
-      if (configHides) continue;
-
-      if (master.enabled) {
-        result.push({ id: master.id, offsetX: master.offsetX, offsetY: master.offsetY });
-      }
-    }
-
-    const live: OverlayState[] = result.map((s) => ({ id: s.id, enabled: true, offsetX: s.offsetX, offsetY: s.offsetY }));
-
-    const props: Record<string, Record<string, any>> = {};
-    for (const s of result) {
-      const entry = config?.overlays?.[s.id];
-      const configShows = entry?.enabled === true;
-      if (isActive && configShows && showInputSpecific && entry?.props) {
-        props[s.id] = { ...entry.props, ...(storeState.liveOverlayProps[s.id] ?? {}) };
-      } else {
-        props[s.id] = { ...(storeState.liveOverlayProps[s.id] ?? {}) };
-      }
-    }
-
-    return { live, props };
-  }, [isActive, showInputSpecific, inputKey, storeState.live, storeState.liveOverlayProps, storeState.inputOverlayConfigs]);
+  // One function decides what this page draws (lib/overlays/output.mjs); the hub's on-air state uses the same one.
+  const effectiveState = useMemo(
+    () => effectiveOutput(storeState as any, inputKey, { isActive, showInputSpecific }) as { live: OverlayState[]; props: Record<string, Record<string, any>> },
+    [isActive, showInputSpecific, inputKey, storeState.live, storeState.liveOverlayProps, storeState.inputOverlayConfigs],
+  );
 
   const live = effectiveState.live;
   const liveOverlayProps = effectiveState.props;
@@ -387,6 +378,22 @@ export default function InputStreamOutPage({
     .sort((a, b) => b.config.priority - a.config.priority);
 
   const hasContent = sorted.length > 0;
+
+  // Tell the hub what this page drew (its on-air state's "rendered": the agents' state is the drawn state, not the asked-for one).
+  const reportKey = JSON.stringify([inputKey, isActive, storeState.hubRev ?? null, renderQueue.map((s) => [s.id, s.phase]), liveOverlayProps]);
+  useEffect(() => {
+    const t = setTimeout(() => {
+      reportRender({
+        path: `/${inputNumber}`,
+        inputKey,
+        active: isActive,
+        hubRev: storeState.hubRev ?? null,
+        overlays: renderQueue.map((s) => ({ id: s.id, phase: s.phase, props: liveOverlayProps[s.id] ?? {} })),
+      });
+    }, 150);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reportKey]);
 
   return (
     <div className="w-screen h-screen relative overflow-hidden" style={{ background: "transparent" }}>
