@@ -2,6 +2,7 @@ import { defineTool } from "eve/tools";
 import { z } from "zod";
 import { crewPoint } from "@/lib/show-runner/crew-point.mjs";
 import { agentHubCommand } from "@/lib/show-runner/tool-client";
+import { withOnAir } from "@/lib/broadcast/onair-client.mjs";
 import { getRadarView } from "@/lib/radar/presets";
 
 const SPEAKER = "gale" as const;
@@ -17,6 +18,6 @@ export default defineTool({
     idempotencyKey: z.string().min(1).max(200).optional().describe("One new key per intended point; reuse only to retry that same point"),
   }),
   async execute(input) {
-    return crewPoint({ speaker: SPEAKER, command: agentHubCommand, viewBounds: (id: string) => getRadarView(id)?.bounds ?? null }, input);
+    return withOnAir(agentHubCommand, "gale-presenter", await crewPoint({ speaker: SPEAKER, command: agentHubCommand, viewBounds: (id: string) => getRadarView(id)?.bounds ?? null }, input));
   },
 });

@@ -2,6 +2,7 @@ import { defineTool } from "eve/tools";
 import { z } from "zod";
 import { splitView } from "@/lib/show-runner/view-tools.mjs";
 import { agentHubCommand } from "@/lib/show-runner/tool-client";
+import { withOnAir } from "@/lib/broadcast/onair-client.mjs";
 
 const SPEAKER = "cheif" as const;
 
@@ -15,6 +16,6 @@ export default defineTool({
     layout: z.enum(["two-panel", "radar-cam", "auto"]).optional().describe("two-panel | radar-cam | auto"),
   }),
   async execute(input) {
-    return splitView({ speaker: SPEAKER, command: agentHubCommand }, input);
+    return withOnAir(agentHubCommand, "cheif-presenter", await splitView({ speaker: SPEAKER, command: agentHubCommand }, input));
   },
 });

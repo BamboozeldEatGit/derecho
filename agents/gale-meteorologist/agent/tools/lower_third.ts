@@ -2,6 +2,7 @@ import { defineTool } from "eve/tools";
 import { z } from "zod";
 import { lowerThird } from "@/lib/show-runner/lower-third.mjs";
 import { agentHubCommand } from "@/lib/show-runner/tool-client";
+import { withOnAir } from "@/lib/broadcast/onair-client.mjs";
 
 // The meteorologist is fixed by which agent has this tool.
 const MET = "gale" as const;
@@ -18,6 +19,6 @@ export default defineTool({
     showTime: z.boolean().optional().describe("Show the local time chip (default true)"),
   }),
   async execute(input) {
-    return lowerThird({ met: MET, command: agentHubCommand }, input);
+    return withOnAir(agentHubCommand, "gale-meteorologist", await lowerThird({ met: MET, command: agentHubCommand }, input));
   },
 });

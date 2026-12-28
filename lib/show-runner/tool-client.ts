@@ -22,6 +22,8 @@ export interface BriefResult {
   expiresInSeconds?: number;
   handoff?: unknown;
   error?: string;
+  /** The briefing's cue ref at the hub (the presenter shows it with visual {"brief": ref}). */
+  cueRef?: string;
 }
 
 /** Send a briefing to the show runner (POST /brief). */
@@ -32,6 +34,8 @@ export async function sendBrief(body: {
   priority: "urgent" | "queued";
   warning?: boolean;
   alertIds?: string[];
+  /** What viewers see while the presenter reads it (lib/broadcast/visual.mjs); required from the meteorologists. */
+  visual?: unknown;
 }): Promise<BriefResult> {
   const key = process.env.AGENT_API_KEY || "";
   if (!key) return { ok: false, status: 503, error: "Briefings are not configured (AGENT_API_KEY not set)" };
