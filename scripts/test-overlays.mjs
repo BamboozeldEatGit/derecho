@@ -101,7 +101,8 @@ console.log("1. Registry and props");
   const alertType = lt.props.find((p) => p.key === "alertType");
   check("alert types are NWS names, capitalised, with a none option", alertType.options[0].value === "none" && alertType.options.slice(1).every((o) => /^([A-Z][a-z]+ )+(Warning|Watch|Emergency)$/.test(o.value)), alertType.options.map((o) => o.value));
   check("every prop has a valid type and default", M.overlays.every((o) => (o.props ?? []).every((p) => ["string", "number", "boolean", "color", "select", "button"].includes(p.type) && "default" in p && (p.type !== "select" || p.options.some((x) => x.value === p.default)))));
-  check("data overlays have no presenter-facing text props", ["bug", "alert-counter", "alert-box"].every((id) => (by[id].props ?? []).every((p) => p.type !== "string")));
+  // The one string prop on a data overlay is alert-box alertId (a broadcast cue pins the box to an alert in effect; the hub checks the id against the sync): never free text.
+  check("data overlays have no presenter-facing text props (alert-box alertId is an alert id the hub checks)", ["bug", "alert-counter", "alert-box"].every((id) => (by[id].props ?? []).every((p) => p.type !== "string" || (id === "alert-box" && p.key === "alertId" && p.default === ""))));
   check("the new overlays run their own motion (selfAnimated)", ["bug", "alert-counter", "alert-box", "lower-third"].every((id) => by[id].selfAnimated === true));
   check("lower third enter 1350 ms / leave 1000 ms (Figma 72:527)", lt.animation.enter === 1350 && lt.animation.leave === 1000);
   check("stacking: radar < lower third < bug < counter < box", by.radar.priority < lt.priority && lt.priority < by.bug.priority && by.bug.priority < by["alert-counter"].priority && by["alert-counter"].priority < by["alert-box"].priority);

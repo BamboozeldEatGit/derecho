@@ -420,8 +420,8 @@ async function main() {
   await sleep(2100);
   r = await cmd(AGENT_KEY, "tab.stage", { tab: "yellow", overlayId: "Test B" });
   check("tab.stage yellow / Test B -> 200", r.status === 200, r);
-  const l1 = await cmd(AGENT_KEY, "voice.speak", { speaker: "cheif", text: "First line one two three four five six seven eight." });
-  const l2 = await cmd(AGENT_KEY, "voice.speak", { speaker: "cheif", text: "Second line with the graphic.", takeTab: "yellow" });
+  const l1 = await cmd(AGENT_KEY, "voice.speak", { visual: { same: true }, speaker: "cheif", text: "First line one two three four five six seven eight." });
+  const l2 = await cmd(AGENT_KEY, "voice.speak", { visual: { same: true }, speaker: "cheif", text: "Second line with the graphic.", takeTab: "yellow" });
   check("voice.speak with takeTab: the take waits for that line", l1.status === 200 && l2.status === 200 && l2.body.take?.deferred === true, l2.body);
   r = await cmd(AGENT_KEY, "state.get");
   check("the graphic is not live while the earlier line plays", !(r.body.live || []).some((o) => o.id === "Test B"), r.body.live);
@@ -434,8 +434,8 @@ async function main() {
   check("when the line starts, the tab is taken live", (r.body.live || []).some((o) => o.id === "Test B") && played?.ok && played.at >= startedAt, { live: r.body.live, played });
   await sleep(2100);
   r = await cmd(AGENT_KEY, "tab.stage", { tab: "purple", overlayId: "Test A", props: { title: "x" } });
-  const l3 = await cmd(AGENT_KEY, "voice.speak", { speaker: "cheif", text: "Third line one two three four five six seven." });
-  const l4 = await cmd(AGENT_KEY, "voice.speak", { speaker: "cheif", text: "Fourth line." });
+  const l3 = await cmd(AGENT_KEY, "voice.speak", { visual: { same: true }, speaker: "cheif", text: "Third line one two three four five six seven." });
+  const l4 = await cmd(AGENT_KEY, "voice.speak", { visual: { same: true }, speaker: "cheif", text: "Fourth line." });
   const tg = await cmd(AGENT_KEY, "tab.go", { tab: "purple", afterLine: "cheif" });
   check("tab.go afterLine: deferred until the presenter's latest line starts", tg.status === 200 && tg.body.deferred === true && tg.body.waitingForLine === l4.body.id, tg.body);
   const t2 = Date.now();
@@ -445,11 +445,11 @@ async function main() {
   // not the one staged for the next read.
   await sleep(2100);
   await cmd(AGENT_KEY, "tab.stage", { tab: "red", overlayId: "Test A", props: { title: "first warning" } });
-  const l5 = await cmd(AGENT_KEY, "voice.speak", { speaker: "cheif", text: `Filler line ${"one two three four five six seven eight nine ten ".repeat(6)}end.` });
-  const l6 = await cmd(AGENT_KEY, "voice.speak", { speaker: "cheif", text: "First warning read.", takeTab: "red" });
+  const l5 = await cmd(AGENT_KEY, "voice.speak", { visual: { same: true }, speaker: "cheif", text: `Filler line ${"one two three four five six seven eight nine ten ".repeat(6)}end.` });
+  const l6 = await cmd(AGENT_KEY, "voice.speak", { visual: { same: true }, speaker: "cheif", text: "First warning read.", takeTab: "red" });
   await sleep(2100);
   await cmd(AGENT_KEY, "tab.stage", { tab: "red", overlayId: "Test A", props: { title: "second warning" } });
-  const l7 = await cmd(AGENT_KEY, "voice.speak", { speaker: "cheif", text: "Second warning read.", takeTab: "red" });
+  const l7 = await cmd(AGENT_KEY, "voice.speak", { visual: { same: true }, speaker: "cheif", text: "Second warning read.", takeTab: "red" });
   check("two queued reads take the same tab, both still waiting when the second graphic is staged", l5.status === 200 && l6.body.take?.deferred && l7.body.take?.deferred && !events.some((e) => e.type === "voice.started" && e.id === l6.body.id), [l6.body, l7.body]);
   const t3 = Date.now();
   while (!events.some((e) => e.type === "take.played" && e.lineId === l6.body.id) && Date.now() - t3 < 30000) await sleep(50);

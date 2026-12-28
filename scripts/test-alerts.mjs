@@ -637,7 +637,7 @@ async function hubTests() {
     check("alerts.fact: the fact sheet by id, without the raw text or the headline zone", f1.status === 200 && f1.body.factSheet.expires.spoken === "4:15 PM Central" && f1.body.factSheet.places.length === 7 && !("text" in f1.body.factSheet) && !("headline" in f1.body.factSheet), f1.body);
     const f404 = await cmd("alerts.fact", { id: "urn:nope" });
     check("alerts.fact: unknown id -> 404", f404.status === 404);
-    const blocked = await cmd("voice.speak", { speaker: "cheif", text: "Tornado Warning for Coffee County, Alabama until 5:15 PM Eastern.", priority: "urgent", alertId: cfa.id });
+    const blocked = await cmd("voice.speak", { visual: { same: true }, speaker: "cheif", text: "Tornado Warning for Coffee County, Alabama until 5:15 PM Eastern.", priority: "urgent", alertId: cfa.id });
     check("voice.speak through the hub: a line in the office's zone is blocked before any audio (422 + fact sheet)", blocked.status === 422 && blocked.body.blocked && blocked.body.reasons?.[0]?.rule === "zone" && blocked.body.factSheet?.expires?.spoken === "4:15 PM Central", blocked.body);
     const { readFileSync: rfs, existsSync: ex } = await import("node:fs");
     const glog = join(ROOT, "logs", "guard.log");
@@ -650,7 +650,7 @@ async function hubTests() {
     check("alerts.synced: the sync's alerts in effect (its ticker), with the radar view's polygons marked", syn.status === 200 && syn.body.known && syn.body.inEffect.length === data.ticker.items.length && syn.body.inEffect.length > 0 && Array.isArray(syn.body.inView) && syn.body.totals?.all === data.counter.totals.all, syn.body);
     const rcIn = await cmd("alerts.recap", { endedWithinMinutes: 0 });
     check("alerts.recap carries inEffect: every alert the sync has in effect, fact sheet or not", rcIn.status === 200 && rcIn.body.inEffect.length === data.ticker.items.length && rcIn.body.inEffect.every((x) => x.id && x.event && Array.isArray(x.areas)), rcIn.body.inEffect);
-    const noAl = await cmd("voice.speak", { speaker: "cheif", text: "No alerts to report from this radar view." });
+    const noAl = await cmd("voice.speak", { visual: { same: true }, speaker: "cheif", text: "No alerts to report from this radar view." });
     check("voice.speak through the hub: 'no alerts' while the sync has alerts in effect is blocked", noAl.status === 422 && noAl.body.reasons?.some((r) => r.rule === "no-alerts"), noAl.body);
     await sleep(1500); // the agent command rate limit: leave the later checks their budget
     good.s.emit("data:alert.end", { type: "alert.end", kind: "cancel", reason: "cancelled", id: cfa.id, key: fs.key, event: cfa.event, areas: ["Coffee, AL"], endedAreas: ["Coffee, AL"], mode: "replay", factSheet: buildFactSheet(cfa, { status: "cancel", nowMs: Date.parse(cfa.sent) + 25 * 60_000 }) });

@@ -240,11 +240,11 @@ console.log("\n6. Hub: on-air check, voice.status, voice.stop, voice.level");
   const levels = [];
   operator.on("voice.level", (e) => levels.push(e));
 
-  const g = await cmd("voice.speak", { speaker: "gale", text: "Hi, I'm Gale." });
+  const g = await cmd("voice.speak", { visual: { same: true }, speaker: "gale", text: "Hi, I'm Gale." });
   assert(g.status === 409 && /not on air/.test(g.body.error), "Gale not on air → 409");
-  const gu = await cmd("voice.speak", { speaker: "gale", text: "Warning!", priority: "urgent" });
+  const gu = await cmd("voice.speak", { visual: { same: true }, speaker: "gale", text: "Warning!", priority: "urgent" });
   assert(gu.status === 403 && /Only Cheif reads warnings/.test(gu.body.error), "Gale urgent → refused with a clear error");
-  const c = await cmd("voice.speak", { speaker: "cheif", text: "You're watching Derecho. Highs near 55°F." });
+  const c = await cmd("voice.speak", { visual: { same: true }, speaker: "cheif", text: "You're watching Derecho. Highs near 55°F." });
   assert(c.status === 200 && c.body.ok && c.body.mode === "dry-run" && c.body.spoken.includes("fifty-five degrees"), "Cheif on air → queued in dry-run, normalised");
   const st = await cmd("voice.status", {});
   assert(st.status === 200 && st.body.onAir === "cheif" && st.body.mode === "dry-run" && "usage" in st.body && "queue" in st.body, "voice.status: queue, current speaker, mode, usage");
@@ -256,28 +256,28 @@ console.log("\n6. Hub: on-air check, voice.status, voice.stop, voice.level");
 
   const stopAgent = await cmd("voice.stop", {});
   assert(stopAgent.status === 403, "voice.stop needs the admin key");
-  await cmd("voice.speak", { speaker: "cheif", text: "One. Two. Three. Four. Five." });
+  await cmd("voice.speak", { visual: { same: true }, speaker: "cheif", text: "One. Two. Three. Four. Five." });
   const stop = await cmd("voice.stop", {}, ADMIN);
   assert(stop.status === 200 && stop.body.ok, "voice.stop with the admin key");
 
   const onAir = await new Promise((r) => operator.emit("voice:set-on-air", "gale", r));
   assert(onAir.ok && onAir.onAir === "gale", "operator hands the air to Gale");
-  const g2 = await cmd("voice.speak", { speaker: "gale", text: "Thanks, Cheif." });
-  const c2 = await cmd("voice.speak", { speaker: "cheif", text: "Back to me." });
+  const g2 = await cmd("voice.speak", { visual: { same: true }, speaker: "gale", text: "Thanks, Cheif." });
+  const c2 = await cmd("voice.speak", { visual: { same: true }, speaker: "cheif", text: "Back to me." });
   assert(g2.status === 200 && c2.status === 409, "now Gale may speak and Cheif gets 409");
 
   // The operator desk (/controls): stop now and mute, on the default namespace.
   await sleep(1100); // the hub allows 10 commands a second
   const stopped = new Promise((r) => operator.once("voice.stopped", r));
-  await cmd("voice.speak", { speaker: "gale", text: "One. Two. Three. Four. Five. Six." });
+  await cmd("voice.speak", { visual: { same: true }, speaker: "gale", text: "One. Two. Three. Four. Five. Six." });
   const opStop = await new Promise((r) => operator.emit("voice:stop-all", r));
   const stopEvt = await Promise.race([stopped, sleep(2000).then(() => null)]);
   const afterStop = await cmd("voice.status", {});
   assert(opStop.ok && stopEvt && afterStop.body?.queue?.length === 0, "operator voice:stop-all stops the line and clears the queue (voice.stopped)");
   if (afterStop.body?.queue?.length !== 0) console.log("   voice.status after stop:", afterStop.status, JSON.stringify(afterStop.body).slice(0, 300));
   const mute = await new Promise((r) => operator.emit("voice:set-on-air", null, r));
-  const gm = await cmd("voice.speak", { speaker: "gale", text: "Muted?" });
-  const cm = await cmd("voice.speak", { speaker: "cheif", text: "Muted?" });
+  const gm = await cmd("voice.speak", { visual: { same: true }, speaker: "gale", text: "Muted?" });
+  const cm = await cmd("voice.speak", { visual: { same: true }, speaker: "cheif", text: "Muted?" });
   assert(mute.ok && mute.onAir === null && gm.status === 409 && cm.status === 409, "operator mute (nobody on air): both presenters get 409");
   const opStatus = await new Promise((r) => operator.emit("voice:get-status", r));
   assert(opStatus.onAir === null && Array.isArray(opStatus.queue), "operator voice:get-status shows who is on air and the queue");
@@ -639,13 +639,15 @@ for (const a of ["cheif", "gale"]) {
   const { speakSequence } = await import("../lib/presenters/speak.mjs");
   const sent = [];
   const command = async (c, a) => { sent.push([c, a]); return { ok: true, status: 200, body: { id: "s1" } }; };
-  const ok = await speakSequence({ speaker: "gale", command }, { text: "Over to Cheif.", lines: [{ text: "Thanks, Gale.", speaker: "cheif" }, { text: "And back." }], sequenceKind: "handoff" });
-  assert(ok.ok && sent.length === 1 && sent[0][1].lines.map((l) => l.speaker).join() === "gale,cheif,gale" && sent[0][1].owner === "gale", "lines[] keeps per-line speakers; the first line and unnamed lines are the calling agent");
+  const same = { same: true };
+  const ok = await speakSequence({ speaker: "gale", command }, { text: "Over to Cheif.", visual: { overlays: { crew: "on" } }, lines: [{ text: "Thanks, Gale.", speaker: "cheif", visual: same }, { text: "And back.", visual: same }], sequenceKind: "handoff" });
+  const seqSent = () => sent.filter((x) => x[0] === "voice.sequence");
+  assert(ok.ok && seqSent().length === 1 && sent[0][1].lines.every((l) => l.visual) && sent[0][1].lines.map((l) => l.speaker).join() === "gale,cheif,gale" && sent[0][1].owner === "gale", "lines[] keeps per-line speakers; the first line and unnamed lines are the calling agent");
   for (const bad of ["Cheif", "chief", "narrator", "", null]) {
     const r = await speakSequence({ speaker: "gale", command }, { text: "Over to Cheif.", lines: [{ text: "Thanks.", speaker: bad }] });
     assert(r.ok === false && r.status === 400 && /exactly "cheif" or "gale"/.test(r.error), `lines[] speaker ${JSON.stringify(bad)} refused`);
   }
-  assert(sent.length === 1, "a refused lines[] speaker never reaches the hub");
+  assert(seqSent().length === 1, "a refused lines[] speaker never reaches the hub");
 }
 
 // ---------------------------------------------------------------------------
@@ -785,7 +787,7 @@ console.log("\n13. Kokoro engine (VOICE_ENGINE=kokoro, the default): mocked serv
   // No agent:set-enabled here: AGENT_MODE_ON_START=on starts the hub with Agent Mode on.
   const clips = [];
   op.on("voice:audio", (clip) => { clips.push(clip); setTimeout(() => op.emit("voice:played", { id: clip.id, seq: clip.seq }), 5); });
-  const sp = await realFetch(`http://localhost:${HUB2}/agent/command`, { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer k" }, body: JSON.stringify({ command: "voice.speak", args: { speaker: "cheif", text: "Cheif here. Highs near 55°F." } }) });
+  const sp = await realFetch(`http://localhost:${HUB2}/agent/command`, { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer k" }, body: JSON.stringify({ command: "voice.speak", args: { speaker: "cheif", text: "Cheif here. Highs near 55°F.", visual: { same: true } } }) });
   const spb = await sp.json();
   assert(sp.status === 200 && spb.mode === "live", "live voice.speak accepted with no ElevenLabs key (Agent Mode on at start via AGENT_MODE_ON_START=on)");
   const t7 = Date.now();
